@@ -1,0 +1,21 @@
+## Interface: 70300
+## Author: Izy (inspired by the old Party Ability Bars (PAB))
+## URL: http://www.curseforge.com/wow/addons/att
+## Title: Ability Team Tracker
+## Version: r20
+## Notes: Track cooldowns of your party members (Legion 7.3.5).
+## OptionalDeps: Masque
+## SavedVariables: ATTDB
+## SavedVariablesPerCharacter: ATTCharDB
+
+libs\LibStub.lua
+libs\LibATTButtonFlash.xml
+libs\MSA-ATTDropDownMenu.lua
+libs\LibATTButtonGlow.lua
+libs\LibATTSimpleOptions.lua
+
+Spells\spell_lib_defaults.lua
+Spells\spell_lib_modif.lua
+Spells\spell_lib_import.lua
+
+ATT.lua
