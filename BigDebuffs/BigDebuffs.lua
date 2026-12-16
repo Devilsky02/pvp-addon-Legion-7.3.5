@@ -395,7 +395,7 @@ local function ObserveTotem(self, event, source, dest, spell)
             if totemSummons[dest] ~= row then return end
             totemSummons[dest]=nil; ForgetTotemSource(dest); RefreshTotemTimers(self)
         end) end
-    elseif event == "UNIT_DIED" or event == "UNIT_DESTROYED" or event == "SPELL_INSTAKILL" then
+    elseif event == "UNIT_DIED" or event == "UNIT_DESTROYED" or event == "UNIT_DISSIPATES" or event == "SPELL_INSTAKILL" then
         totemAuraSources[dest] = nil
         if totemSummons[dest] then
             totemSummons[dest]=nil; ForgetTotemSource(dest); RefreshTotemTimers(self)
@@ -1302,6 +1302,15 @@ end
 
 -- CLEU is a high-frequency event. Filter it at the native frame boundary,
 -- before forwarding anything to the core; no AceEvent dispatcher for CLEU.
+-- Some interrupting spells also have a separately displayed aura. Normalize
+-- only combat-log interrupt/miss IDs; never normalize UnitDebuff spell IDs.
+local function InterruptEventSpell(event, id)
+    if event == "SPELL_INTERRUPT" or event == "SPELL_MISSED" then
+        if id == 91807 then return 91802 end -- direct interrupt and root of Shambling Rush
+        if id == 31935 then return 231665 end -- Avenger's Shield: separate silence entry
+    end
+    return id
+end
 local function CombatLogOnEvent(frame, event, timestamp, subevent, ...)
 	local bd = BigDebuffs
     if subevent == "SPELL_AURA_APPLIED" or subevent == "SPELL_AURA_REFRESH" or subevent == "SPELL_AURA_REMOVED" then
@@ -1316,13 +1325,13 @@ local function CombatLogOnEvent(frame, event, timestamp, subevent, ...)
         if totemDuration[spell] then ObserveTotem(bd, subevent, select(2, ...), select(6, ...), spell) end
         return
     end
-    if subevent == "UNIT_DIED" or subevent == "UNIT_DESTROYED" or subevent == "SPELL_INSTAKILL" then
+    if subevent == "UNIT_DIED" or subevent == "UNIT_DESTROYED" or subevent == "UNIT_DISSIPATES" or subevent == "SPELL_INSTAKILL" then
         ObserveTotem(bd, subevent, nil, select(6, ...))
     end
-    if subevent ~= "SPELL_INTERRUPT" and subevent ~= "SPELL_CAST_SUCCESS" and subevent ~= "SPELL_MISSED" and subevent ~= "UNIT_DIED" and subevent ~= "UNIT_DESTROYED" then return end
+    if subevent ~= "SPELL_INTERRUPT" and subevent ~= "SPELL_CAST_SUCCESS" and subevent ~= "SPELL_MISSED" and subevent ~= "UNIT_DIED" and subevent ~= "UNIT_DESTROYED" and subevent ~= "UNIT_DISSIPATES" and subevent ~= "SPELL_INSTAKILL" then return end
 	if subevent == "SPELL_INTERRUPT" or subevent == "SPELL_CAST_SUCCESS" or subevent == "SPELL_MISSED" then
 		local spellID = select(10, ...)
-		if subevent == "SPELL_INTERRUPT" and spellID == 31935 then spellID = 231665 end
+		spellID = InterruptEventSpell(subevent, spellID)
 		local spell = bd.Spells[spellID]
 		if not spell or spell.type ~= "interrupts" then return end
 	else
@@ -1604,8 +1613,15 @@ local function InterruptDuration(unit, base)
     for i = 1, 40 do
         local name, _, _, _, _, duration, expires, _, _, _, id = RawUnitBuff(unit, i)
         if not name then break end
-        if reductionBuffIDs[id] and type(duration) == "number" and duration > 0 and type(expires) == "number" and expires > now and expires - duration < now - 0.15 then
-            return base * 0.3
+        if reductionBuffIDs[id] then
+            -- Casting Circle is an area aura with unlimited SpellDuration (-1).
+            -- It is not triggered by an interrupt, unlike the concentration buffs.
+            if id == 221705 and (expires == 0 or (AuraTime(expires) and expires > now)) then
+                return base * 0.3
+            end
+            if AuraTime(duration) and duration > 0 and AuraTime(expires) and expires > now and expires - duration < now - 0.15 then
+                return base * 0.3
+            end
         end
     end
     -- Preserve the legacy Legion specialization estimate when identity is known.
@@ -1695,7 +1711,7 @@ end
 function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     if not self.active or (not self.db.profile.unitFrames.enabled and not self.db.profile.raidFrames.enabled and not self.db.profile.nameplates.enabled) then return end
     local _, sourceGUID, _,_,_, destGUID, _,_,_, spellId, _, _, _, _, extraSchool = ...
-    if event == "UNIT_DIED" or event == "UNIT_DESTROYED" then
+    if event == "UNIT_DIED" or event == "UNIT_DESTROYED" or event == "UNIT_DISSIPATES" or event == "SPELL_INSTAKILL" then
         if destGUID then
             self.units[destGUID] = nil
             if self.channelEvidence then self.channelEvidence[destGUID] = nil end
@@ -1705,8 +1721,7 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
         end
         return
     end
-    -- 31935 also exists as a silence aura; keep its aura entry intact.
-    if event == "SPELL_INTERRUPT" and spellId == 31935 then spellId = 231665 end
+    spellId = InterruptEventSpell(event, spellId)
     local spell = spellId and self.Spells[spellId]
     if not destGUID or not spell or spell.type ~= "interrupts" or not spell.duration then return end
     local now = GetTime()
@@ -1999,6 +2014,12 @@ end
 -- Resolve a displayed aura variant to the parent spell used for options and priority.
 -- Invalid/missing parent IDs must never crash live UNIT_AURA events.
 local aliasRoots = {}
+-- Some catalog entries are settings roots or non-aura effects. The flag is
+-- checked on the actual ID, not the resolved root, so valid children still render.
+local function IsNonAura(id)
+    local spell = BigDebuffs.Spells[id]
+    return spell and spell.notAura
+end
 function BigDebuffs:ResolveSpell(id)
     local actual = self.Spells[id]
     if not actual then return end
@@ -2021,6 +2042,7 @@ function BigDebuffs:ResolveSpell(id)
 end
 
 function BigDebuffs:GetDebuffSize(id, dispellable, instanceType, resolvedSpell, resolvedCustom)
+	if IsNonAura(id) then return end
 	local spell, custom = resolvedSpell, resolvedCustom
 	if not spell then local _, record, override = self:ResolveSpell(id); spell, custom = record, override end
 	local raid = self.db.profile.raidFrames
@@ -2052,12 +2074,14 @@ function BigDebuffs:GetDebuffSize(id, dispellable, instanceType, resolvedSpell, 
 end
 
 function BigDebuffs:GetDebuffPriority(id)
+	if IsNonAura(id) then return 0 end
 	local _, spell, custom = self:ResolveSpell(id)
 	if not spell then return 0 end
 	return (custom and custom.priority) or self.db.profile.priority[spell.type] or 0
 end
 
 function BigDebuffs:GetAuraPriority(id, arena)
+	if IsNonAura(id) then return end
 	local _, spell, custom = self:ResolveSpell(id)
 	if not spell or (spell.arenaOnly and not arena) or not self.db.profile.unitFrames[spell.type] then return end
 	if custom and custom.unitFrames == 0 then return end
@@ -2191,7 +2215,7 @@ function BigDebuffs:ShowBigDebuffs(frame)
 			local dispellable = self:IsDispellable(dispelType, unit)
 			local _, record, custom = self:ResolveSpell(id)
 			local size = self:GetDebuffSize(id, dispellable, instanceType, record, custom)
-            local excluded = (custom and (custom.raidFrames == 0 or custom.size == 0)) or (record and (record.arenaOnly or (record.noraidFrames and not (custom and custom.raidFrames == 1))))
+            local excluded = IsNonAura(id) or (custom and (custom.raidFrames == 0 or custom.size == 0)) or (record and (record.arenaOnly or (record.noraidFrames and not (custom and custom.raidFrames == 1))))
             if size and not friendlySmokeBomb then
 				big = true
 				AddCandidate(list, pool, i, size, expires and expires > 0 and expires - now or math.huge, (custom and custom.priority) or (record and self.db.profile.priority[record.type]) or 0)
@@ -2600,7 +2624,7 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
                 nativeCount = nativeCount + 1
             elseif texture and (expires == nil or (AuraTime(expires) and (expires == 0 or expires > now))) then
                 local _, record, custom = BigDebuffs:ResolveSpell(id)
-                local allowed = not (custom and custom.raidFrames == 0) and not (record and record.noraidFrames and not (custom and custom.raidFrames == 1))
+                local allowed = not IsNonAura(id) and not (custom and custom.raidFrames == 0) and not (record and record.noraidFrames and not (custom and custom.raidFrames == 1))
                 local priority
                 if raid.showAllClassBuffs and record and allowed and not record.arenaOnly then
                     priority = BigDebuffs:GetDebuffPriority(id)
@@ -2750,6 +2774,7 @@ local function ResolvePlateAnchor(plate)
 	if not plate.UnitFrame and not plate.unitFrame and not plate.kui and not plate.TPFrame and not plate.extended and plate.GetFrameLevel and plate.GetHeight then return plate, plate end
 end
 function BigDebuffs:GetNameplatesPriority(id)
+	if IsNonAura(id) then return end
 	local _, spell, custom = self:ResolveSpell(id)
 	if not spell or spell.arenaOnly or not self.db.profile.nameplates[spell.type] then return end
 	if custom and custom.nameplates == 0 then return end

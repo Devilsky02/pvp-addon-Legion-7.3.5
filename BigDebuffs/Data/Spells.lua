@@ -579,3 +579,26 @@ local auraCategories={
 for id,category in pairs(auraCategories) do
  if data.Spells[id] then data.Spells[id].type=category end
 end
+
+-- RC36: actual applied auras verified against the supplied Legion DB2.
+data.Spells[97463] = {type = "buffs_defensive", parent = 97462} -- Commanding Shout: applied health buff
+data.Spells[228050].type = "immunities" -- Guardian of the Forgotten Queen: full immunity aura, not mitigation
+
+-- RC37: keep passive talent IDs as settings roots, but do not render them
+-- as active control/mitigation. Actual applied auras have their own IDs.
+for _, id in ipairs({204080, 198064, 207289, 235314}) do
+    data.Spells[id].notAura = true
+end
+-- 207289 is a passive talent in 7.3.5 (not the later active cooldown).
+data.Spells[207290] = {type = "buffs_offensive", parent = 207289}
+-- Inner Focus has two separate auras: a stored critical-strike bonus and
+-- a five-second immunity to silence/interrupts. Do not display the first as a save.
+data.Spells[196762].type = "buffs_other"
+data.Spells[196773] = {type = "immunities_spells"}
+-- Ultimate Sacrifice's periodic damage on the paladin is not mitigation.
+data.Spells[199450].type = "buffs_other"
+-- Actual Vengeance defensive auras (not the cast IDs).
+data.Spells[203819] = {type = "buffs_defensive"} -- Demon Spikes
+-- Fiery Brand reduces only damage dealt by the marked enemy to the DH caster.
+data.Spells[207744] = {type = "buffs_defensive"}
+data.Spells[207771] = {type = "buffs_defensive", parent = 207744}
