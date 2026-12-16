@@ -1,4 +1,4 @@
-# PvP Addons Collection — WoW Legion 7.3.5
+# PvP Addons Collection — WoW Legion 7.3.5 Uwow (x100 / fun)
 
 Сборник адаптированных PvP-аддонов для **World of Warcraft: Legion (7.3.5)**.
 
