@@ -51,12 +51,6 @@
 
 ---
 
-### Как установить / Installation
-1. Нажмите зелёную кнопку **`<> Code`** вверху страницы и выберите **`Download ZIP`**.
-2. Распакуйте архив и скопируйте нужные папки аддонов в директорию игры: `World of Warcraft\Interface\AddOns\`.
-
----
-
 ### English Disclaimer
 * **AI-Assisted Port:** I am not a developer. All modifications were made with the help of Artificial Intelligence (AI) purely for personal use. I am sharing this collection in case anyone wants to pick it up, fix potential bugs, and continue development.
 * **Testing Environment:** All changes were made and tested exclusively on the **Uwow (x100 / fun)** private server, so behavior on other servers may vary. Due to limited time, no full PvP testing (arenas or duels) was conducted—only basic in-game checks.
