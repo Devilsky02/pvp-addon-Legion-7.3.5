@@ -12,8 +12,8 @@
 
 | Папка аддона | Что делает (Описание) | Оригинал / Credits |
 | :--- | :--- | :--- |
-| **AbilityTeamTracker** | Отслеживание кулдаунов способностей группы | [Ability Team Tracker на CurseForge](https://curseforge.com) |
-| **НазваниеАддона2** | Краткое описание | [Оригинал на CurseForge](-)|
+| **AbilityTeamTracker** | Отслеживание кулдаунов способностей группы | [Ability Team Tracker-imedia на CurseForge](https://curseforge.com) |
+| **Sarena** | улучшенные арена фреймы | [Sarena-stako04 на CurseForge](https://www.curseforge.com/wow/addons/sarena)|
 <details>
 <summary><b>AbilityTeamTracker (ATT)</b> — Отслеживание кулдаунов группы (нажмите, чтобы открыть описание)</summary>
 
