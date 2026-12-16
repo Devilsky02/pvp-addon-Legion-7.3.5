@@ -11,7 +11,7 @@
 | Папка аддона | Что делает (Описание) | Оригинал / Credits |
 | :--- | :--- | :--- |
 | **AbilityTeamTracker** | Отслеживание кулдаунов способностей группы | [Ability Team Tracker на CurseForge](https://www.curseforge.com/wow/addons/att) |
-| **НазваниеАддона2** | Краткое описание | [Оригинал на CurseForge](https://www.curseforge.com/) |
+| **-** | Краткое описание | [-) |
 
 ---
 
