@@ -12,9 +12,9 @@
 
 | Папка аддона | Что делает (Описание) | Оригинал / Credits |
 | :--- | :--- | :--- |
-| **AbilityTeamTracker** | Отслеживание кулдаунов способностей группы | [Ability Team Tracker-imedia на CurseForge](https://curseforge.com) |
-| **Sarena** | улучшенные арена фреймы | [Sarena-stako04 на CurseForge](https://www.curseforge.com/wow/addons/sarena])|
-| **BigDebuffs** | Увеличивает значки важных эффектов контроля на стандартных рамках и портретах | [BigDebuffs-Jordons на CurseForge](https://www.curseforge.com/wow/addons/bigdebuffs)|
+| **AbilityTeamTracker порт с патча 9.2.7** | Отслеживание кулдаунов способностей группы  | [Ability Team Tracker-imedia на CurseForge](https://curseforge.com) |
+| **Sarena исправление багов** | улучшенные арена фреймы | [Sarena-stako04 на CurseForge](https://www.curseforge.com/wow/addons/sarena])|
+| **BigDebuffs дорработки с патча 9.2.7** | Увеличивает значки важных эффектов контроля на стандартных рамках и портретах | [BigDebuffs-Jordons на CurseForge](https://www.curseforge.com/wow/addons/bigdebuffs)|
 <details>
 <summary><b>AbilityTeamTracker (ATT)</b> — Отслеживание кулдаунов группы (нажмите, чтобы открыть описание)</summary>
 
