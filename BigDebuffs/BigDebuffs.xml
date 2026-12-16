@@ -1,0 +1,81 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.blizzard.com/wow/ui/
+..\FrameXML\UI.xsd">
+    <Button name="BigDebuffsUnitFrameTemplate" parent="UIParent" hidden="true" dontSavePosition="true" virtual="true">
+        <Size>
+            <AbsDimension x="36" y="36"/>
+        </Size>
+        <Anchors>
+            <Anchor point="CENTER"/>
+        </Anchors>
+        <NormalTexture name="$parentNormalTexture" parentKey="NormalTexture" file="Interface\Buttons\UI-Quickslot2">
+            <Anchors>
+                <Anchor point="TOPLEFT" x="-15" y="15"/>
+                <Anchor point="BOTTOMRIGHT" x="15" y="-15"/>
+            </Anchors>
+        </NormalTexture>
+        <HighlightTexture/>
+        <PushedTexture/>
+        <Layers>
+            <Layer level="ARTWORK">
+                <Texture name="$parentIcon" parentKey="icon" setAllPoints="true"/>
+            </Layer>
+            <Layer level="OVERLAY">
+                <FontString name="$parentName" inherits="GameFontNormalSmall" justifyH="CENTER">
+                    <Anchors><Anchor point="BOTTOM" x="0" y="-12"/></Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Cooldown name="$parentCooldown" inherits="CooldownFrameTemplate" parentKey="cooldown" reverse="true" drawBling="false" drawEdge="false" hidden="true">
+                <Size x="36" y="36"/>
+                <Anchors>
+                    <Anchor point="CENTER" x="0" y="-1"/>
+                </Anchors>
+            </Cooldown>
+        </Frames>
+        <Scripts>
+            <OnDragStart>
+                if BigDebuffs and BigDebuffs.test and not InCombatLockdown() and not self.anchor and not self.bdPreviewFallback then self:StartMoving(); self.bdMoving = true end
+            </OnDragStart>
+            <OnDragStop>
+                if self.bdMoving then
+                    self.bdMoving = nil
+                    self:StopMovingOrSizing()
+                    if BigDebuffs and BigDebuffs.test and not InCombatLockdown() then BigDebuffs:SaveUnitFramePosition(self) end
+                end
+            </OnDragStop>
+            <OnHide>
+                self.tooltipHover = nil
+                if GameTooltip and (not GameTooltip.IsForbidden or not GameTooltip:IsForbidden()) and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            </OnHide>
+        </Scripts>
+    </Button>
+    <Button name="BigDebuffsRaidDebuffTemplate" inherits="CompactAuraTemplate" virtual="true" hidden="true">
+        <Layers>
+            <Layer level="OVERLAY">
+                <Texture name="$parentBorder" parentKey="border" file="Interface\Buttons\UI-Debuff-Overlays">
+                    <Anchors>
+                        <Anchor point="TOPLEFT"><Offset x="-1" y="1"/></Anchor>
+                        <Anchor point="BOTTOMRIGHT"><Offset x="1" y="-1"/></Anchor>
+                    </Anchors>
+                    <TexCoords left="0.296875" right="0.5703125" top="0" bottom="0.515625"/>
+                </Texture>
+            </Layer>
+        </Layers>
+    </Button>
+    <Button name="BigDebuffsExtraBuffTemplate" inherits="CompactAuraTemplate" virtual="true" hidden="true"/>
+    <Button name="BigDebuffsNameplateTemplate" parent="UIParent" hidden="true" virtual="true" dontSavePosition="true">
+        <Size x="40" y="40"/>
+        <Layers>
+            <Layer level="OVERLAY">
+                <Texture name="$parentIcon" parentKey="icon" setAllPoints="true"/>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Cooldown name="$parentCooldown" parentKey="cooldown" inherits="CooldownFrameTemplate" reverse="true" drawEdge="false" drawBling="false" hidden="true" setAllPoints="true"/>
+        </Frames>
+        <Scripts>
+            <OnHide>if GameTooltip and (not GameTooltip.IsForbidden or not GameTooltip:IsForbidden()) and GameTooltip:IsOwned(self) then GameTooltip:Hide() end</OnHide>
+        </Scripts>
+    </Button>
+</Ui>
