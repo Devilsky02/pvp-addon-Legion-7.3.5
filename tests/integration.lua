@@ -1965,4 +1965,101 @@ test('FrameSort spacing input rejects NaN and keeps unchanged values stable',fun
     for name,v in pairs(globals) do _G[name]=v.old end
 end)
 
+
+test('FrameSort preserves cleared sort mode selections across database upgrades',function()
+    local a,db=configurationFixture()
+    local o=db.Options.Sorting
+    o.World.PlayerSortMode="";o.World.GroupSortMode=""
+    o.Dungeon.PlayerSortMode="None";o.Dungeon.GroupSortMode="Role"
+    o.EnemyArena.GroupSortMode=""
+    eq(a.Configuration.Upgrader:UpgradeDb(db),true)
+    eq(o.World.PlayerSortMode,"None");eq(o.World.GroupSortMode,"")
+    eq(o.Dungeon.PlayerSortMode,"None");eq(o.Dungeon.GroupSortMode,"Role")
+    eq(o.EnemyArena.GroupSortMode,"")
+    eq(a.Configuration.Upgrader:UpgradeDb(db),true)
+    eq(o.World.PlayerSortMode,"None");eq(o.World.GroupSortMode,"")
+end)
+
+local function sortPanelFixture()
+    local a,db=configurationFixture();a.DB=db
+    local c=a.Configuration;c.Panels={};c.VerticalSpacing=12;c.HorizontalSpacing=50
+    local frames={}
+    local function noop() end
+    local function make()
+        local f={scripts={},shown=true,checked=false}
+        function f:SetScript(e,fn) self.scripts[e]=fn end
+        function f:HookScript(e,fn) self.scripts[e]=fn end
+        function f:SetChecked(v) self.checked=not not v end
+        function f:GetChecked() return self.checked end
+        function f:SetShown(v) self.shown=not not v end
+        function f:SetText(v) self.text=v end
+        function f:CreateFontString() return make() end
+        f.Text={SetText=noop,SetFontObject=noop}
+        return setmetatable(f,{__index=function(_,k) if k:match("^Set") then return noop end end})
+    end
+    a.WoW.Api.CreateFrame=function() local f=make();frames[#frames+1]=f;return f end
+    a.WoW.Api.GetLocale=function() return "ruRU" end
+    a.Locale={Current=setmetatable({},{__index=function(_,k) return k end})}
+    c.MultilineTextBlock=function() return {} end
+    local callbacks={}
+    c.RegisterConfigurationChangedCallback=function(_,fn) callbacks[#callbacks+1]=fn end
+    c.NotifyChanged=function() for _,fn in ipairs(callbacks) do fn() end end
+    return a,frames
+end
+
+test('FrameSort ordering menu reflects replaced config and invalidates cache before callbacks',function()
+    local a=sortPanelFixture()
+    local c=a.Configuration
+    local ddls={}
+    c.Dropdown=function(_,panel,items,get,set)
+        local d={get=get,set=set,SetPoint=function() end}
+        function d:FrameSortRefresh() self.value=get() end
+        ddls[#ddls+1]=d;d:FrameSortRefresh();return d
+    end
+    local invalidated,runs=0,0
+    a.Modules.Sorting={Comparer={InvalidateCache=function() invalidated=invalidated+1 end}}
+    a.Modules.Run=function() runs=runs+1 end
+    load("FrameSort/Configuration/Panels/Ordering.lua","FrameSort",a)
+    local p=c.Panels.SpecOrdering:Build({name="FrameSort"})
+    c:RegisterConfigurationChangedCallback(function() eq(invalidated,runs+1) end)
+    ddls[1].set(2)
+    eq(invalidated,1);eq(runs,1);eq(ddls[1].value,2);eq(ddls[2].value,1)
+    ddls[1].set(2);eq(runs,1)
+    a.DB.Options.Sorting.Ordering={Tanks=5,Healers=4,Casters=3,Hunters=2,Melee=1}
+    p.scripts.OnShow();eq(ddls[1].value,5);eq(ddls[5].value,1)
+end)
+
+test('FrameSort sorting method panel tracks reload reminder and rejects combat changes',function()
+    local a,frames=sortPanelFixture()
+    local combat,reloads=false,0
+    a.WoW.Api.InCombatLockdown=function() return combat end
+    a.WoW.Api.ReloadUI=function() reloads=reloads+1 end
+    load("FrameSort/Configuration/Panels/SortingMethod.lua","FrameSort",a)
+    local p=a.Configuration.Panels.SortingMethod:Build({name="FrameSort"})
+    local secure,traditional,reload=frames[2],frames[3],frames[4]
+    eq(secure.checked,true);eq(traditional.checked,false);eq(reload.shown,false)
+    traditional:SetChecked(true);traditional.scripts.OnClick()
+    eq(a.DB.Options.Sorting.Method,"Traditional");eq(secure.checked,false);eq(reload.shown,true)
+    combat=true;secure:SetChecked(true);secure.scripts.OnClick()
+    eq(a.DB.Options.Sorting.Method,"Traditional");eq(secure.checked,false)
+    reload.scripts.OnClick();eq(reloads,0)
+    combat=false;secure:SetChecked(true);secure.scripts.OnClick()
+    eq(a.DB.Options.Sorting.Method,"Secure");eq(reload.shown,false);eq(traditional.checked,false)
+    secure:SetChecked(false);secure.scripts.OnClick();eq(secure.checked,true)
+end)
+
+test('FrameSort keybinding labels match all Legion binding declarations',function()
+    local a=sortPanelFixture()
+    local xml=read("FrameSort/Bindings.xml")
+    local declarations={}
+    local count=0
+    for name in xml:gmatch('<Binding name="([^"]+)"') do declarations[name]=true;count=count+1 end
+    local source=read("FrameSort/Configuration/Panels/Keybindings.lua")
+    local names=0
+    for name in source:gmatch('_G%["BINDING_NAME_([^"]+)"%]') do
+        eq(declarations[name],true);declarations[name]=nil;names=names+1
+    end
+    eq(count,30);eq(names,count);eq(next(declarations),nil)
+end)
+
 print('Integration contracts: '..count..' passed')
