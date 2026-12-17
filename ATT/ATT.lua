@@ -572,8 +572,10 @@ function A.readTalents(m,remote)
   for _,id in ipairs(A.LegionModifierIDs) do
    if not A.talentControlled(m,id) and not A.LegionArtifactTraitIDs[id] and not A.LegionItemModifiers[id] and not A.LegionSetModifiers[id] and A.known(id) then selected[id]=true end
   end
-  local ranks=A:LegionArtifactRankSnapshot(m.spec); m.ranks=ranks or {}
-  for id in pairs(A.LegionArtifactTraitSpecs[m.spec] or {}) do if not A.talentControlled(m,id) and not m.ranks[id] and not A.LegionRankedArtifactTraits[id] and A.known(id) then selected[id]=true end end
+  local ranks,artifactStatus=A:LegionArtifactRankSnapshot(m.spec); m.ranks=ranks or {}
+  if artifactStatus~='noMatchingArtifact' then
+   for id in pairs(A.LegionArtifactTraitSpecs[m.spec] or {}) do if not A.talentControlled(m,id) and not m.ranks[id] and not A.LegionRankedArtifactTraits[id] and A.known(id) then selected[id]=true end end
+  end
  end
  if not m.pvpInstance then
   local equipped={};for i=1,19 do local id=A.call(GetInventoryItemID,unit,i);if id then equipped[id]=true end end
