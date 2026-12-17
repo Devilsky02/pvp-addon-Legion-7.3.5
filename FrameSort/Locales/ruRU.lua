@@ -300,11 +300,11 @@ L["Copy Log"] = "Копировать журнал"
 L["Can't do that during combat."] = "Невозможно сделать это в бою."
 
 -- # Nameplates screen #
-L["Nameplates"] = "Индикаторы здоровья"
-L["Friendly Nameplates"] = "Индикаторы союзников"
-L["Enemy Nameplates"] = "Индикаторы врагов"
+L["Nameplates"] = "Неймплейты"
+L["Friendly Nameplates"] = "Неймплейты союзников"
+L["Enemy Nameplates"] = "Неймплейты противников"
 L["NameplatesBlurb"] = [[
-Заменяет текст индикаторов имён Blizzard и Platynator на переменные FrameSort.
+Заменяет имена над головами игроков на неймплейтах Blizzard и Platynator.\nПоддерживаются участники группы и противники арены. Рамки группы не изменяются.\nФормат $name показывает обычное имя; $framenumber — номер рамки.
 \n
 Поддерживаемые переменные:
   - $framenumber
