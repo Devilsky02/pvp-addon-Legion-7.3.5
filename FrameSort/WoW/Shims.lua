@@ -58,17 +58,23 @@ wow.CreateFrame = function(frameType, name, parent, template, id)
     return frame
 end
 
-wow.RegisterAttributeDriver = wow.RegisterAttributeDriver
-    or function(frame, attribute, conditional)
-        local attributeWithoutState = string.gsub(attribute, "state%-", "")
-        wow.RegisterStateDriver(frame, attributeWithoutState, conditional)
+-- Legion's state driver can emulate only attributes in the state-* namespace.
+-- Do not advertise a driver when the underlying secure API is absent.
+if type(wow.RegisterAttributeDriver) ~= "function" and type(wow.RegisterStateDriver) == "function" then
+    wow.RegisterAttributeDriver = function(frame, attribute, conditional)
+        local state = type(attribute) == "string" and attribute:match("^state%-(.+)$")
+        if not state then error("Unsupported attribute driver: " .. tostring(attribute), 2) end
+        return wow.RegisterStateDriver(frame, state, conditional)
     end
+end
 
-wow.UnregisterAttributeDriver = wow.UnregisterAttributeDriver
-    or function(frame, attribute)
-        local attributeWithoutState = string.gsub(attribute, "state%-", "")
-        wow.UnregisterStateDriver(frame, attributeWithoutState)
+if type(wow.UnregisterAttributeDriver) ~= "function" and type(wow.UnregisterStateDriver) == "function" then
+    wow.UnregisterAttributeDriver = function(frame, attribute)
+        local state = type(attribute) == "string" and attribute:match("^state%-(.+)$")
+        if not state then error("Unsupported attribute driver: " .. tostring(attribute), 2) end
+        return wow.UnregisterStateDriver(frame, state)
     end
+end
 
 -- for unit tests
 wow.CopyTable = wow.CopyTable

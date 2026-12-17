@@ -98,25 +98,35 @@ M.IsInstanceBrawl = function()
     return false
 end
 
+local function ValidInteger(value, minimum, maximum)
+    return type(value) == "number" and value == value and value >= minimum and value <= maximum
+        and value == math.floor(value)
+end
+
+local function ValidSpec(value)
+    return not wow.issecretvalue(value) and ValidInteger(value, 1, 2147483647)
+end
+
 ---@return number
 M.ArenaOpponentsCount = function()
     if not M.IsInstanceArena() then return 0 end
     -- prefer GetNumArenaOpponentSpecs as it seems reliable
-    if capabilities.HasSpecializations() and capabilities.HasEnemySpecSupport() and wow.GetNumArenaOpponentSpecs then
+    if capabilities.HasSpecializations() and capabilities.HasEnemySpecSupport() and type(wow.GetNumArenaOpponentSpecs) == "function" then
         local specCount = wow.GetNumArenaOpponentSpecs()
 
         -- a bot arena hands back no specs at all
-        if type(specCount) == "number" and specCount > 0 then
+        if ValidInteger(specCount, 1, 5) then
             return specCount
         end
     end
 
-    if wow.GetNumArenaOpponents then
+    if type(wow.GetNumArenaOpponents) == "function" then
         -- GetNumArenaOpponents sometimes lies and returns a greater number
         -- e.g. reports 4 enemies in 3v3
         -- seems to be related to pet classes where ally pets are classified as enemies for a split second
         local enemyCount = wow.GetNumArenaOpponents()
-        if type(enemyCount) ~= "number" or enemyCount ~= enemyCount or enemyCount < 0 then return 0 end
+        if not ValidInteger(enemyCount, 0, 40) then return 0 end
+        enemyCount = math.min(enemyCount, 5)
 
         -- compare our friendly group size to get a somewhat reasonable guestimate
         local allyCount = addon.WoW.WowEx.GroupMembersCount()
@@ -134,26 +144,21 @@ end
 
 ---@return number
 M.GroupMembersCount = function()
-    if wow.GetNumGroupMembers then
-        return wow.GetNumGroupMembers()
+    if type(wow.GetNumGroupMembers) == "function" then
+        local count = wow.GetNumGroupMembers()
+        return ValidInteger(count, 0, 40) and count or 0
     end
 
-    if wow.GetNumRaidMembers then
+    if type(wow.GetNumRaidMembers) == "function" then
         local count = wow.GetNumRaidMembers()
-
-        if count > 0 then
-            return count
-        end
+        if ValidInteger(count, 1, 40) then return count end
     end
 
-    if wow.GetNumPartyMembers then
+    if type(wow.GetNumPartyMembers) == "function" then
         local count = wow.GetNumPartyMembers()
-
-        if count > 0 then
-            return count
-        end
+        -- Legacy GetNumPartyMembers excludes the player.
+        if ValidInteger(count, 1, 4) then return count + 1 end
     end
-
     return 0
 end
 
@@ -161,12 +166,12 @@ end
 ---@param id number
 ---@return number|nil
 M.GetArenaOpponentSpecSafe = function(id)
-    if type(id) ~= "number" then
+    if not ValidInteger(id, 1, 5) then
         fsLog:Error("WowEx:GetArenaOpponentSpecSafe() - id must be a number, instead received %s.", type(id))
         return nil
     end
 
-    if not wow.GetArenaOpponentSpec then
+    if type(wow.GetArenaOpponentSpec) ~= "function" then
         return nil
     end
 
@@ -174,7 +179,7 @@ M.GetArenaOpponentSpecSafe = function(id)
 
     -- a secret is dropped here rather than passed on: comparing one errors, so a caller could
     -- never tell it apart from a real spec id, nor cache it without moving the error
-    if not spec or wow.issecretvalue(spec) or spec == 0 then
+    if not ValidSpec(spec) then
         return nil
     end
 
@@ -190,7 +195,7 @@ M.GetInspectSpecializationSafe = function(unit)
         return nil
     end
 
-    if not wow.GetInspectSpecialization then
+    if type(wow.GetInspectSpecialization) ~= "function" then
         return nil
     end
 
@@ -198,7 +203,7 @@ M.GetInspectSpecializationSafe = function(unit)
 
     -- a unit the client will not let an addon identify answers with a secret spec, and a
     -- mouseover of a stranger is the everyday way to get one; see GetArenaOpponentSpecSafe
-    if not spec or wow.issecretvalue(spec) or spec == 0 then
+    if not ValidSpec(spec) then
         return nil
     end
 
@@ -214,7 +219,7 @@ M.UnitGroupRolesAssignedSafe = function(unit)
         return nil
     end
 
-    if not wow.UnitGroupRolesAssigned then
+    if type(wow.UnitGroupRolesAssigned) ~= "function" then
         return nil
     end
 
@@ -222,7 +227,8 @@ M.UnitGroupRolesAssignedSafe = function(unit)
 
     -- once we've tainted execution the client answers with a secret role, and comparing
     -- one errors, so it's dropped here; see GetArenaOpponentSpecSafe
-    if not role or wow.issecretvalue(role) then
+    if wow.issecretvalue(role) or (role ~= M.Role.None and role ~= M.Role.Tank
+        and role ~= M.Role.Healer and role ~= M.Role.Dps) then
         return nil
     end
 
@@ -241,7 +247,7 @@ M.UnitGUIDSafe = function(unit)
     -- player/pet name rather than a unit token (e.g. a hooked NotifyInspect call)
     local ok, guid = pcall(wow.UnitGUID, unit)
 
-    if not ok then
+    if not ok or wow.issecretvalue(guid) or type(guid) ~= "string" or guid == "" then
         return nil
     end
 

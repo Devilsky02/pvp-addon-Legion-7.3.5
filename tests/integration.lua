@@ -1394,4 +1394,87 @@ test('FrameSort BGE tracks arena and roster hooks independently',function()
     BattleGroundEnemies=old
 end)
 
+
+test('FrameSort Legion driver shim requires real StateDriver and only maps state attributes',function()
+    local a={WoW={Api={CreateFrame=function() return {} end}}}
+    load("FrameSort/WoW/Shims.lua","FrameSort",a)
+    eq(a.WoW.Api.RegisterAttributeDriver,nil);eq(a.WoW.Api.UnregisterAttributeDriver,nil)
+    local frame={}
+    local registered,removed=0,0
+    local api={CreateFrame=function() return {} end,
+        RegisterStateDriver=function(f,state,condition)
+            eq(f,frame);eq(state,"framesort-state-run");eq(condition,"[combat] combat; peace");registered=registered+1
+        end,
+        UnregisterStateDriver=function(f,state) eq(f,frame);eq(state,"framesort-state-run");removed=removed+1 end}
+    load("FrameSort/WoW/Shims.lua","FrameSort",{WoW={Api=api}})
+    api.RegisterAttributeDriver(frame,"state-framesort-state-run","[combat] combat; peace")
+    api.UnregisterAttributeDriver(frame,"state-framesort-state-run")
+    eq(registered,1);eq(removed,1)
+    eq(pcall(api.RegisterAttributeDriver,frame,"not-state-run","x"),false)
+    eq(pcall(api.UnregisterAttributeDriver,frame,"state-"),false)
+    eq(registered,1);eq(removed,1)
+end)
+
+test('FrameSort Legion capabilities detect actual callable APIs',function()
+    local api={GetArenaOpponentSpec=true,GetSpecializationInfoByID=function() end,GetNumArenaOpponents=function() end}
+    local a={WoW={Api=api}}
+    load("FrameSort/WoW/Capabilities.lua","FrameSort",a)
+    local c=a.WoW.Capabilities
+    eq(c.HasEnemySpecSupport(),false);eq(c.HasSpecializations(),false);eq(c.CanGetArenaNameplates(),false)
+    api.GetArenaOpponentSpec=function() end
+    api.GetSpecialization=function() end;api.GetSpecializationInfo=function() end
+    eq(c.HasEnemySpecSupport(),true);eq(c.HasSpecializations(),true)
+    api.GetNumArenaOpponents=nil;api.GetNumArenaOpponentSpecs=true
+    eq(c.HasEnemySpecSupport(),false)
+    api.GetNumArenaOpponentSpecs=function() end;eq(c.HasEnemySpecSupport(),true)
+    api.GetBuildInfo=function() return "7.3.5","26972","",70300 end
+    api.C_NamePlate={GetNamePlateForUnit=function() end}
+    eq(c.CanGetArenaNameplates(),true)
+end)
+
+test('FrameSort Legion arena and group counts reject malformed API samples',function()
+    local specCount,enemyCount,groupCount=3,4,3
+    local api={IsInInstance=function() return true,"arena" end,
+        GetNumArenaOpponentSpecs=function() return specCount end,GetNumArenaOpponents=function() return enemyCount end,
+        GetNumGroupMembers=function() return groupCount end,issecretvalue=function() return false end}
+    local a={WoW={Api=api,Capabilities={HasSpecializations=function() return true end,HasEnemySpecSupport=function() return true end}},Logging={Log={Error=function() end}}}
+    load("FrameSort/WoW/WowEx.lua","FrameSort",a)
+    local w=a.WoW.WowEx
+    eq(w.ArenaOpponentsCount(),3)
+    for _,bad in ipairs({0,-1,2.5,6,math.huge,0/0,"3"}) do
+        specCount=bad;eq(w.ArenaOpponentsCount(),3)
+    end
+    specCount=0;groupCount=0;enemyCount=6;eq(w.ArenaOpponentsCount(),5)
+    enemyCount=2.5;eq(w.ArenaOpponentsCount(),0)
+    for _,bad in ipairs({-1,1.5,41,math.huge,0/0,"3"}) do
+        groupCount=bad;eq(w.GroupMembersCount(),0)
+    end
+    api.GetNumGroupMembers=nil;api.GetNumRaidMembers=function() return 0 end
+    api.GetNumPartyMembers=function() return 2 end
+    eq(w.GroupMembersCount(),3)
+    api.GetNumPartyMembers=function() return 0 end;eq(w.GroupMembersCount(),0)
+    w.MockInstance(false,"none");eq(w.ArenaOpponentsCount(),0)
+end)
+
+test('FrameSort safe unit metadata rejects invalid specs roles and GUIDs',function()
+    local spec,role,guid=256,"HEALER","Player-1"
+    local api={GetArenaOpponentSpec=function() return spec end,GetInspectSpecialization=function() return spec end,
+        UnitGroupRolesAssigned=function() return role end,UnitGUID=function() return guid end,
+        issecretvalue=function() return false end}
+    local a={WoW={Api=api,Capabilities={}},Logging={Log={Error=function() end}}}
+    load("FrameSort/WoW/WowEx.lua","FrameSort",a)
+    local w=a.WoW.WowEx
+    eq(w.GetArenaOpponentSpecSafe(1),256);eq(w.GetInspectSpecializationSafe("party1"),256)
+    for _,bad in ipairs({0,-1,2.5,math.huge,0/0,"256",true}) do
+        spec=bad;eq(w.GetArenaOpponentSpecSafe(1),nil);eq(w.GetInspectSpecializationSafe("party1"),nil)
+    end
+    spec=256;eq(w.GetArenaOpponentSpecSafe(0),nil);eq(w.GetArenaOpponentSpecSafe(6),nil)
+    eq(w.UnitGroupRolesAssignedSafe("party1"),"HEALER")
+    role="UNKNOWN";eq(w.UnitGroupRolesAssignedSafe("party1"),nil)
+    role="NONE";eq(w.UnitGroupRolesAssignedSafe("party1"),"NONE")
+    eq(w.UnitGUIDSafe("party1"),"Player-1")
+    guid="";eq(w.UnitGUIDSafe("party1"),nil);guid=17;eq(w.UnitGUIDSafe("party1"),nil)
+    api.UnitGUID=function() error("invalid unit") end;eq(w.UnitGUIDSafe("party1"),nil)
+end)
+
 print('Integration contracts: '..count..' passed')
