@@ -11,13 +11,14 @@ addon.Language.LuaEx = M
 ---@param chain table<string> list of properties to evaluate
 ---@return any
 function M:SafeGet(root, chain)
-    if not root or not chain then
+    if type(chain) ~= "table" or root == nil then
         return nil
     end
 
     local next = root
 
     for _, k in ipairs(chain) do
+        if type(next) ~= "table" then return nil end
         next = next[k]
 
         if next == nil then

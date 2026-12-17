@@ -3,7 +3,6 @@ local _, addon = ...
 
 ---@class Enumerable
 ---@field Next function
----@field State table
 local M = {}
 local metatable = {
     __index = M,
@@ -29,20 +28,13 @@ function M:From(auto)
                 return auto.Next(auto)
             end
         else
-            local iterator, elements, index = ipairs(auto)
-            enumerable.State = {
-                Iterator = iterator,
-                Elements = elements,
-                Index = index,
-            }
+            local index, finished = 0, false
             enumerable.Next = function()
-                if #enumerable.State.Elements == 0 then
-                    return nil
-                end
-
-                local nextIndex, next = iterator(enumerable.State.Elements, enumerable.State.Index)
-                enumerable.State.Index = nextIndex
-                return next
+                if finished then return nil end
+                index = index + 1
+                local item = rawget(auto, index)
+                if item == nil then finished = true end
+                return item
             end
         end
     else
@@ -118,7 +110,7 @@ function M:Where(predicate)
     local iterator = function()
         local next = self.Next()
 
-        while next and not predicate(next) do
+        while next ~= nil and not predicate(next) do
             next = self.Next()
         end
 
@@ -135,20 +127,22 @@ end
 function M:Nth(n, predicate)
     assert(predicate ~= nil)
 
-    local found = 0
+    if type(n) ~= "number" or n < 1 or n ~= math.floor(n) or n == math.huge then return nil end
+    local found, index = 0, 0
 
     while n > found do
         local item = self.Next()
 
-        if not item then
+        if item == nil then
             return nil
         end
+        index = index + 1
 
         if predicate(item) then
             found = found + 1
 
             if n == found then
-                return item
+                return item, index
             end
         end
     end
@@ -164,13 +158,13 @@ function M:First(predicate)
     local index = 1
 
     if predicate then
-        while next and not predicate(next) do
+        while next ~= nil and not predicate(next) do
             next = self.Next()
             index = index + 1
         end
     end
 
-    return next, next and index or nil
+    return next, next ~= nil and index or nil
 end
 
 ---Returns the last instance that matches the predicate.
@@ -182,7 +176,7 @@ function M:Last(predicate)
     local last = nil
     local lastIndex = 1
 
-    while next do
+    while next ~= nil do
         if not predicate or predicate(next) then
             last = next
             lastIndex = nextIndex
@@ -192,7 +186,7 @@ function M:Last(predicate)
         nextIndex = nextIndex + 1
     end
 
-    return last, last and lastIndex or nil
+    return last, last ~= nil and lastIndex or nil
 end
 
 ---Returns true if any item matches the predicate, or if no predicate is provided then returns true if any item exists.
@@ -214,7 +208,7 @@ function M:All(predicate)
         return false
     end
 
-    while next do
+    while next ~= nil do
         if not predicate(next) then
             return false
         end
@@ -255,65 +249,53 @@ end
 ---@param valueSelector? fun(item: any): any
 ---@return any? item
 function M:Min(valueSelector)
-    local items = self:ToTable()
-
-    if #items == 0 then
-        return nil
-    end
-
-    local minItem = items[1]
-    local minValue = valueSelector and valueSelector(minItem) or minItem
-
-    for i = 2, #items do
-        local nextItem = items[i]
-        local min = valueSelector and valueSelector(nextItem) or nextItem
-
-        if min < minValue then
-            minItem = nextItem
-            minValue = min
+    local best = self.Next()
+    if best == nil then return nil end
+    local bestValue = best
+    if valueSelector then bestValue = valueSelector(best) end
+    local item = self.Next()
+    while item ~= nil do
+        local value = item
+        if valueSelector then value = valueSelector(item) end
+        if value < bestValue then
+            best, bestValue = item, value
         end
+        item = self.Next()
     end
-
-    return minItem
+    return best
 end
 
 ---Returns the item with the maximum value.
 ---@param valueSelector? fun(item: any): any
 ---@return any? item
 function M:Max(valueSelector)
-    local items = self:ToTable()
-
-    if #items == 0 then
-        return nil
-    end
-
-    local maxItem = items[1]
-    local maxValue = valueSelector and valueSelector(maxItem) or maxItem
-
-    for i = 2, #items do
-        local nextItem = items[i]
-        local max = valueSelector and valueSelector(nextItem) or nextItem
-
-        if max > maxValue then
-            maxItem = nextItem
-            maxValue = max
+    local best = self.Next()
+    if best == nil then return nil end
+    local bestValue = best
+    if valueSelector then bestValue = valueSelector(best) end
+    local item = self.Next()
+    while item ~= nil do
+        local value = item
+        if valueSelector then value = valueSelector(item) end
+        if value > bestValue then
+            best, bestValue = item, value
         end
+        item = self.Next()
     end
-
-    return maxItem
+    return best
 end
 
 ---Sums a sequence.
 ---@param valueSelector? fun(item: any): number
 ---@return number
 function M:Sum(valueSelector)
-    local items = self:ToTable()
-    local sum = 0
-
-    for _, item in ipairs(items) do
-        sum = sum + ((valueSelector and valueSelector(item)) or item)
+    local sum, item = 0, self.Next()
+    while item ~= nil do
+        local value = item
+        if valueSelector then value = valueSelector(item) end
+        sum = sum + value
+        item = self.Next()
     end
-
     return sum
 end
 
@@ -342,7 +324,7 @@ function M:ToTable()
     local items = {}
     local next = self.Next()
 
-    while next do
+    while next ~= nil do
         items[#items + 1] = next
         next = self.Next()
     end
@@ -354,13 +336,14 @@ end
 ---@param count number
 ---@return Enumerable
 function M:Take(count)
-    if count == 0 then
+    if type(count) ~= "number" or count ~= count or count < 1 then
         return M:From({})
     end
 
+    count = math.floor(count)
     local taken = 0
     local iterator = function()
-        if taken == count then
+        if taken >= count then
             return nil
         end
 
@@ -384,15 +367,13 @@ function M:ToDictionary(keySelector, valueSelector)
     assert(keySelector ~= nil)
     assert(valueSelector ~= nil)
 
-    local items = self:ToTable()
     local dict = {}
-
-    for index, item in ipairs(items) do
+    local index, item = 1, self.Next()
+    while item ~= nil do
         local key = keySelector(item, index)
-        local existingItem = dict[key]
-        local value = valueSelector(item, index, existingItem)
-
-        dict[key] = value
+        dict[key] = valueSelector(item, index, dict[key])
+        index = index + 1
+        item = self.Next()
     end
 
     return dict
@@ -421,7 +402,7 @@ function M:Concat(other)
         if not finishedFirst then
             local item = self.Next()
 
-            if item then
+            if item ~= nil then
                 return item
             end
 
