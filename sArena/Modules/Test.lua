@@ -115,7 +115,13 @@ function sArenaMixin:Test()
     end
 end
 function sArenaMixin:HideTest()
-    if InCombatLockdown() or select(2, IsInInstance()) == "arena" then return end
+    if select(2, IsInInstance()) == "arena" or not self.testing then return end
+    if InCombatLockdown() then
+        self.pendingHideTest = true
+        self:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
+    self.pendingHideTest = nil
     self.testing = false
     for i = 1, 3 do
         local frame = self["arena"..i]
