@@ -1477,4 +1477,78 @@ test('FrameSort safe unit metadata rejects invalid specs roles and GUIDs',functi
     api.UnitGUID=function() error("invalid unit") end;eq(w.UnitGUIDSafe("party1"),nil)
 end)
 
+
+local function frameUnitFixture()
+    local api={MAX_PARTY_MEMBERS=4,MAX_RAID_MEMBERS=40,
+        UnitIsUnit=function(unit,other) return unit==other end,
+        UnitIsFriend=function() return true end,UnitIsEnemy=function() return false end,
+        issecretvalue=function() return false end}
+    local a={WoW={Api=api,WowEx={},Capabilities={}},Collections={},
+        Logging={Log={Error=function() end,Warning=function() end,Bug=function() end}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/WoW/Unit.lua","FrameSort",a)
+    load("FrameSort/WoW/Frame.lua","FrameSort",a)
+    return a.WoW.Frame,a.WoW.Unit
+end
+
+test('FrameSort resolves valid secure unit attributes and invalidates frame cache after reassignment',function()
+    local f=frameUnitFixture()
+    local attr="party1pet"
+    local reads=0
+    local frame={unit=true,GetAttribute=function(_,key) eq(key,"unit");reads=reads+1;return attr end}
+    eq(f:GetFrameUnit(frame),"partypet1")
+    frame.unit="";eq(f:GetFrameUnit(frame),"partypet1")
+    frame.unit="raid2";eq(f:GetFrameUnit(frame),"raid2")
+    frame.unit=nil;reads=0
+    f:BeginPass()
+    eq(f:GetFrameUnit(frame),"partypet1")
+    attr="arena2";eq(f:GetFrameUnit(frame),"partypet1");eq(reads,1)
+    f:InvalidatePass();eq(f:GetFrameUnit(frame),"arena2");eq(reads,2)
+    attr=nil;f:InvalidatePass();eq(f:GetFrameUnit(frame),nil)
+    attr="arena3";eq(f:GetFrameUnit(frame),nil)
+    f:EndPass();eq(f:GetFrameUnit(frame),"arena3")
+    eq(f:GetFrameUnit({GetName=function() return "CompactArenaFramePet2" end}),"arenapet2")
+    eq(f:GetFrameUnit({GetName=function() return 123 end}),nil)
+end)
+
+test('FrameSort excludes invalid geometry and inaccessible frames without reading their attributes',function()
+    local f=frameUnitFixture()
+    local function frame(name,top,left)
+        return {unit="party1",GetName=function() return name end,
+            GetTop=function() return top end,GetLeft=function() return left end,IsVisible=function() return true end}
+    end
+    local valid=frame("Member1",0,-10)
+    local invalid=frame("Member2",math.huge,2)
+    local nan=frame("Member3",2,0/0)
+    local wrong=frame("Member4","50",2)
+    local forbidden={IsForbidden=function() return true end,GetAttribute=function() error("forbidden attribute read") end}
+    local inaccessible={IsForbidden=function() error("inaccessible frame") end}
+    local c={IsVisible=function() return true end,GetChildren=function() return valid,invalid,nan,wrong,forbidden,inaccessible end}
+    local frames=f:ExtractUnitFrames(c)
+    eq(#frames,1);eq(frames[1],valid)
+    eq(f:GetFrameUnit(forbidden),nil);eq(f:GetFrameUnit(inaccessible),nil)
+    local hidden={IsForbidden=function() return true end,GetChildren=function() error("forbidden children read") end}
+    eq(#f:ExtractUnitFrames(hidden,false,false),0)
+    local group=frame("CompactRaidGroup1",10,0)
+    local invalidGroup=frame("CompactRaidGroup2",0/0,0)
+    c.GetChildren=function() return group,invalidGroup end
+    c.IsVisible=function() return false end
+    eq(#f:ExtractGroups(c,true),0)
+    local groups=f:ExtractGroups(c,false);eq(#groups,1);eq(groups[1],group)
+end)
+
+test('FrameSort pet and target owner helpers only transform matching unit tokens',function()
+    local _,u=frameUnitFixture()
+    eq(u:PetOwner("party2pet"),"party2");eq(u:PetOwner("RAIDPET4"),"raid4")
+    eq(u:PetOwner("arenapet3"),"arena3");eq(u:PetOwner("playerpet"),"player")
+    eq(u:PetOwner("peterson"),"peterson");eq(u:PetOwner("pet"),"player")
+    eq(u:PetFor("PARTY2",false),"partypet2")
+    eq(u:PetFor("arena3pet",true),"arenapet3")
+    eq(u:PetFor(12,false),"none")
+    eq(u:TargetOwner("raid4targettarget"),"raid4")
+    eq(u:TargetOwner("target"),"target");eq(u:TargetOwner("targetdummy"),"targetdummy")
+    eq(u:IsPet(true),false);eq(u:IsRaidTarget({}),false)
+    eq(u:IsPlayer(12),false);eq(u:IsFriendlyUnit({}),false);eq(u:IsEnemyUnit(""),false)
+end)
+
 print('Integration contracts: '..count..' passed')
