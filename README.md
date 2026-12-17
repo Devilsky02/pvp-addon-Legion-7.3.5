@@ -86,3 +86,5 @@ CI validates Lua 5.1, XML, TOC, selected integration and data contracts, and
 ZIP integrity/reproducibility. This is not a native client combat or taint test.
 Original distribution permissions and required license notices must be reviewed
 before publishing a public release; this build process does not publish one.
+
+See [upstream license and distribution review](DISTRIBUTION.md) for the component-specific notices and unresolved permissions. No collection-wide license is implied.
