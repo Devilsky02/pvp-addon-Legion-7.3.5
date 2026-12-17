@@ -657,7 +657,7 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
                 if spellID==235963 and not record then return end
                 if not duplicate then
                     Engine:Evidence(state,spellID,now)
-                    Engine:Effects(state,spellID,now,function(changed) SyncEnemyCooldown(self,state,changed) end,timestamp)
+                    Engine:Effects(state,spellID,now,function(changed) SyncEnemyCooldown(self,state,changed) end,timestamp,destGUID)
                 end
             end
             if duplicate then SyncEnemyCooldown(self,state,record); return end
