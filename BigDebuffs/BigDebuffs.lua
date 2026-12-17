@@ -309,18 +309,6 @@ local function TotemTime(id, duration, expires, caster, unit)
     -- Do not resurrect an explicitly expired aura or guess an unknown caster.
     if not summon or (expires ~= nil and expires ~= 0) then return duration, expires end
     local guid = caster and UnitGUID(caster)
-    if guid and guid == UnitGUID("player") and type(GetTotemInfo) == "function" then
-        local spellName = GetSpellInfo(summon)
-        local foundStart, foundDuration, matches
-        matches = 0
-        for slot=1,4 do
-            local have, name, start, length = GetTotemInfo(slot)
-            if have and spellName and name == spellName and AuraTime(start) and start <= now and AuraTime(length) and length > 0 and start+length > now then
-                matches = matches+1; foundStart, foundDuration = start, length
-            end
-        end
-        if matches == 1 then return foundDuration, foundStart+foundDuration, "own totem" end
-    end
     local direct = guid and totemSummons[guid]
     if direct and direct.spell == summon and direct.expires > now then
         return direct.duration, direct.expires, "summon estimate (totem GUID)"
@@ -339,6 +327,22 @@ local function TotemTime(id, duration, expires, caster, unit)
         end
     end
     if match then return match.duration, match.expires, "summon estimate (aura event)" end
+    -- Target-specific combat-log evidence outranks an owner-wide totem slot.
+    -- If the observed sources conflict with the caster, do not attach another
+    -- summon from the same spell to an aura which may belong to someone else.
+    if sources then return duration, expires end
+    if guid and guid == UnitGUID("player") and type(GetTotemInfo) == "function" then
+        local spellName = GetSpellInfo(summon)
+        local foundStart, foundDuration, matches
+        matches = 0
+        for slot=1,4 do
+            local have, name, start, length = GetTotemInfo(slot)
+            if have and spellName and name == spellName and AuraTime(start) and start <= now and AuraTime(length) and length > 0 and start+length > now then
+                matches = matches+1; foundStart, foundDuration = start, length
+            end
+        end
+        if matches == 1 then return foundDuration, foundStart+foundDuration, "own totem" end
+    end
     return duration, expires
 end
 -- Rare totem changes only; coalesce a refresh instead of adding per-frame polling.
