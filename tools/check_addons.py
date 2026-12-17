@@ -1,6 +1,8 @@
 """Validate Legion addons without redistributing client files."""
 import argparse
 import collections
+import hashlib
+import json
 import pathlib
 import re
 import subprocess
@@ -16,11 +18,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--luac', default='luac5.1')
     parser.add_argument('--package', type=pathlib.Path)
+    parser.add_argument('--source-revision', help='Full Git commit SHA of the checked-out source')
     args = parser.parse_args()
+    if args.source_revision and not re.fullmatch(r'[0-9a-f]{40}', args.source_revision):
+        parser.error('--source-revision must be a full lowercase Git SHA')
     errors, counts = [], collections.Counter()
     graph = {}
     load_graph = collections.defaultdict(set)
     addon_files = {}
+    addon_versions = {}
     version = subprocess.run([args.luac, '-v'], capture_output=True, text=True, check=True)
     assert 'Lua 5.1.5' in version.stdout + version.stderr, 'Lua 5.1.5 is required'
 
@@ -52,6 +58,9 @@ def main():
                 elif line.strip() and not line.lstrip().startswith('#'):
                     reference(toc, line.strip())
             counts['toc'] += 1
+            addon_versions[name] = fields.get('version')
+            if not addon_versions[name]:
+                errors.append(f'{name}: Version metadata missing')
             if fields.get('interface') != '70300':
                 errors.append(f'{name}: Interface must be 70300')
             for key in ('dependencies', 'requireddeps', 'deps', 'optionaldeps'):
@@ -123,18 +132,30 @@ def main():
         if any(destination.is_relative_to(ROOT / name) for name in ADDONS):
             raise SystemExit('Package output must be outside all addon folders')
         destination.mkdir(parents=True, exist_ok=True)
+        packages = []
         for name in ADDONS:
             target = destination / f'{name}-Legion.zip'
             expected = [path.relative_to(ROOT).as_posix() for path in addon_files[name]]
             with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
                 for path in addon_files[name]:
-                    archive.write(path, path.relative_to(ROOT))
+                    # Fixed timestamps and permissions: independent of checkout mtime.
+                    info = zipfile.ZipInfo(path.relative_to(ROOT).as_posix(), (1980, 1, 1, 0, 0, 0))
+                    info.create_system = 3
+                    info.external_attr = 0o100644 << 16
+                    archive.writestr(info, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
             with zipfile.ZipFile(target) as archive:
                 if archive.namelist() != expected or archive.testzip() is not None:
                     raise SystemExit(f'{target.name}: archive contents failed validation')
                 if f'{name}/{name}.toc' not in expected:
                     raise SystemExit(f'{target.name}: addon TOC missing')
-            print(f'Package verified: {target.name} ({len(expected)} files)')
+            digest = hashlib.sha256(target.read_bytes()).hexdigest()
+            packages.append(dict(addon=name, version=addon_versions[name], file=target.name,
+                                 files=len(expected), bytes=target.stat().st_size, sha256=digest))
+            print(f'Package verified: {target.name} ({len(expected)} files) SHA256 {digest}')
+        manifest = dict(client='7.3.5', interface=70300, source_revision=args.source_revision,
+                        channel='release-candidate', packages=packages)
+        (destination / 'manifest.json').write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+        (destination / 'SHA256SUMS').write_text(''.join(f"{p['sha256']}  {p['file']}\n" for p in packages), encoding='ascii')
     print('Static checks passed (not a WoW API or taint simulation).')
 
 
