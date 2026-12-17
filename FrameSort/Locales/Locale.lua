@@ -8,7 +8,7 @@ local M = addon.Locale
 local function DefaultIndex(_, key)
     local language = addon.Locale[locale]
 
-    if not language then
+    if type(language) ~= "table" then
         fsLog:ErrorOnce("Incorrect locale settings, locale = %s.", locale)
 
         language = addon.Locale.enUS
@@ -18,7 +18,7 @@ local function DefaultIndex(_, key)
 
     if not entry and locale ~= "enUS" then
         fsLog:WarnOnce("Missing translation for key '%s' and locale '%s'", key, locale)
-        return key
+        return (addon.Locale.enUS and addon.Locale.enUS[key]) or key
     end
 
     return entry or key
@@ -31,7 +31,7 @@ function M:Init()
         locale = wow.GetLocale()
     end
 
-    if not locale or locale == "" then
+    if type(locale) ~= "string" or type(M[locale]) ~= "table" then
         locale = "enUS"
     end
 
