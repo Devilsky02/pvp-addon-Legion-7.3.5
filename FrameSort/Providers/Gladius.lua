@@ -4,7 +4,6 @@ local fsFrame = addon.WoW.Frame
 local fsProviders = addon.Providers
 local fsCompare = addon.Modules.Sorting.Comparer
 local fsLuaEx = addon.Language.LuaEx
-local fsEnumerable = addon.Collections.Enumerable
 local fsLog = addon.Logging.Log
 local wow = addon.WoW.Api
 local wowEx = addon.WoW.WowEx
@@ -65,7 +64,7 @@ function M:Containers()
     end
 
     if not Gladius then
-        return
+        return containers
     end
 
     local function getFrames()
@@ -74,17 +73,12 @@ function M:Containers()
         local testCount = fsLuaEx:SafeGet(Gladius, { "testCount" })
         local count = isTest and testCount or wowEx.ArenaOpponentsCount()
 
-        return fsEnumerable
-            :From({
-                ---@diagnostic disable: undefined-global
-                GladiusButtonFramearena1,
-                GladiusButtonFramearena2,
-                GladiusButtonFramearena3,
-                GladiusButtonFramearena4,
-                GladiusButtonFramearena5,
-            })
-            :Take(count)
-            :ToTable()
+        local frames = {}
+        for i = 1, math.min(5, math.max(0, tonumber(count) or 0)) do
+            local frame = _G["GladiusButtonFramearena"..i]
+            if frame then frames[#frames+1] = frame end
+        end
+        return frames
     end
 
     local charKey = wow.UnitName("player") .. " - " .. wow.GetRealmName()
@@ -104,10 +98,11 @@ function M:Containers()
 
             -- refer to Gladius.lua:581
             local scale = arena1 and arena1:GetEffectiveScale() or 1
+            if type(scale) ~= "number" or scale <= 0 or scale ~= scale then scale = 1 end
             local x = (fsLuaEx:SafeGet(Gladius, { "db", "x", "arena1" }) or 0) / scale
             local y = (fsLuaEx:SafeGet(Gladius, { "db", "y", "arena1" }) or 0) / scale
 
-            y = y - (arena1 and arena1:GetHeight())
+            y = y - (arena1 and arena1:GetHeight() or 0)
 
             return { X = x, Y = y }
         end,
@@ -152,10 +147,11 @@ function M:Init()
     end
 
     if not Gladius then
+        useEvents = true
         return
     end
 
-    if Gladius.UpdateUnit then
+    if type(Gladius.UpdateUnit) == "function" then
         wow.hooksecurefunc(Gladius, "UpdateUnit", OnUpdateUnit)
     else
         fsLog:Bug("Gladius:UpdateUnit is nil.")
