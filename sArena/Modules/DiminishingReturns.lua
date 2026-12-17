@@ -48,13 +48,13 @@ function sArenaFrameMixin:FinishDR(frame)
     local now = GetTime()
     if now + 0.05 < frame.drEnd then return end
     frame.drEnd, frame.severity, frame.lastApplied, frame.confirmedAuras, frame.lastControlEnd = nil, 1, nil, nil, nil
-    frame.lastDRSpell = nil
+    frame.lastDRSpell, frame.drPackets = nil, nil
     if frame.activeAuras then wipe(frame.activeAuras) end
     frame:Hide()
     self:UpdateDRPositions()
 end
 
-function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID)
+function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID, timestamp)
     local profile = self.parent.db.profile
     local category = drList[spellID] or (spellID == 287712 and profile.uwowCustomRacials and "Stun")
     if not category or not profile.drCategories[category] then return end
@@ -65,6 +65,21 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID)
     local active = frame.activeAuras
     if not active then active = {}; frame.activeAuras = active end
     local key = tostring(spellID) .. ":" .. (sourceGUID or "?")
+    local applying = combatEvent == "SPELL_AURA_APPLIED" or combatEvent == "SPELL_AURA_REFRESH"
+    local removing = combatEvent == "SPELL_AURA_REMOVED" or combatEvent == "SPELL_AURA_BROKEN" or combatEvent == "SPELL_AURA_BROKEN_SPELL"
+    if not applying and not removing then return end
+    -- Ignore exact stamped duplicates, including packets interleaved with
+    -- another cast or removal. Unstamped clients keep the legacy heuristic.
+    if type(timestamp) == "number" and (applying or frame.drEnd) then
+        local packets = frame.drPackets or {}; frame.drPackets = packets
+        for i = #packets, 1, -1 do
+            local p = packets[i]
+            if currTime-p.at > 1 then table.remove(packets,i)
+            elseif p.stamp == timestamp and p.key == key and p.event == combatEvent then return end
+        end
+        if #packets >= 32 then table.remove(packets,1) end
+        packets[#packets+1] = {stamp=timestamp,key=key,event=combatEvent,at=currTime}
+    end
     -- Remove only the matching aura; overlapping control must not shorten DR.
     if combatEvent == "SPELL_AURA_REMOVED" or combatEvent == "SPELL_AURA_BROKEN" or combatEvent == "SPELL_AURA_BROKEN_SPELL" then
         if not frame.drEnd then return end
@@ -130,8 +145,9 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID)
     if previous and previous <= currTime and combatEvent == "SPELL_AURA_APPLIED" and (not last or currTime - last > 0.1) then previous = nil end
     local severity = frame.severity or 1
     -- A genuine refresh is another application; suppress identical duplicate CLEU bursts.
-    local newApplication = not previous or (combatEvent == "SPELL_AURA_REFRESH" and (not last or currTime - last > 0.1))
-    if previous and last and currTime - last <= 0.1 then newApplication = false end
+    local stamped = type(timestamp) == "number"
+    local newApplication = not previous or (combatEvent == "SPELL_AURA_REFRESH" and (stamped or not last or currTime - last > 0.1))
+    if not stamped and previous and last and currTime - last <= 0.1 then newApplication = false end
     if newApplication then
         frame.lastApplied = frame.lastApplied or {}
         frame.lastApplied[key] = currTime
@@ -192,16 +208,27 @@ function sArenaFrameMixin:RefreshDRDurations()
                     end
                 end
             end
-            -- Unknown caster: only use a matching unambiguous observed spell.
-            if not active[key] and not guid then
-                local prefix, match = tostring(spellID) .. ":", nil
+            -- Unknown caster: do not assign a duration to the wrong source.
+            -- Ambiguous visible auras also cannot prove a confirmed aura vanished.
+            if not guid then
+                local prefix, match, count = tostring(spellID) .. ":", nil, 0
                 for k in pairs(active) do
                     if k:sub(1, #prefix) == prefix then
-                        if match then match = nil; break end
-                        match = k
+                        match = k; count = count + 1
                     end
                 end
-                key = match
+                if count > 1 then
+                    seen[frame] = seen[frame] or {}
+                    for k in pairs(active) do
+                        if k:sub(1, #prefix) == prefix then
+                            -- Preserve prior confirmation only; do not promote
+                            -- an unobserved caster to a confirmed one.
+                            if frame.confirmedAuras and frame.confirmedAuras[k] then seen[frame][k] = true end
+                        end
+                    end
+                    key = nil
+                elseif count == 1 then key = match
+                else key = nil end
             end
             if key and active[key] then
                 seen[frame] = seen[frame] or {}
@@ -283,7 +310,7 @@ function sArenaFrameMixin:ResetDRCategory(category)
         frame.drEnd, frame.lastApplied, frame.confirmedAuras, frame.lastControlEnd = nil, nil, nil, nil
         frame.Cooldown:Clear()
         frame.severity = 1
-        frame.lastDRSpell = nil
+        frame.lastDRSpell, frame.drPackets = nil, nil
         if frame.activeAuras then wipe(frame.activeAuras) end
         frame:Hide()
         self:UpdateDRPositions()
