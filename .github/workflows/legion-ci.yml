@@ -1,0 +1,30 @@
+name: Legion addon checks
+
+on:
+  push:
+    branches: [main, 'audit/**']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Lua 5.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.1
+          lua5.1 -v
+          luac5.1 -v
+      - name: Check Lua, XML, TOC and load paths
+        run: python3 tools/check_addons.py
+      - name: Check cross-addon integration contracts
+        run: lua5.1 tests/integration.lua .
