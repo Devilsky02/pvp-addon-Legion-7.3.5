@@ -685,9 +685,17 @@ local function ValidateOptions(options)
     local sorting, defaultSorting = options.Sorting, defaults.Sorting
     if not EnumContains(fsConfig.SortingMethod, sorting.Method) then sorting.Method = defaultSorting.Method end
     local function ValidateArea(area, fallback)
-        if not EnumContains(fsConfig.GroupSortMode, area.GroupSortMode) then area.GroupSortMode = fallback.GroupSortMode end
-        if fallback.PlayerSortMode and not EnumContains(fsConfig.PlayerSortMode, area.PlayerSortMode) then
-            area.PlayerSortMode = fallback.PlayerSortMode
+        -- The original panel allows all group mode checkboxes to be unchecked.
+        -- Its empty string means the comparator's literal-token fallback.
+        if area.GroupSortMode ~= "" and not EnumContains(fsConfig.GroupSortMode, area.GroupSortMode) then
+            area.GroupSortMode = fallback.GroupSortMode
+        end
+        if fallback.PlayerSortMode then
+            if area.PlayerSortMode == "" then
+                area.PlayerSortMode = fsConfig.PlayerSortMode.None
+            elseif not EnumContains(fsConfig.PlayerSortMode, area.PlayerSortMode) then
+                area.PlayerSortMode = fallback.PlayerSortMode
+            end
         end
     end
     for _, key in ipairs({"World", "Dungeon", "Raid", "EnemyArena"}) do

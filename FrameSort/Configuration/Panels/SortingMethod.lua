@@ -15,7 +15,7 @@ function M:Build(parent)
     local secure = wow.CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
     -- not sure why, but checkbox left seems to be off by about 4 units by default
     secure:SetPoint("TOPLEFT", panel, verticalSpacing - 4, -verticalSpacing + 4)
-    secure.Text:SetText(L["Secure"] .. (wow.GetLocale() == "ruRU" and " (Legion)" or " (Legion)"))
+    secure.Text:SetText(L["Secure"] .. " (Legion)")
     secure.Text:SetFontObject("GameFontNormalLarge")
     secure:SetChecked(addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure)
 
@@ -42,22 +42,28 @@ function M:Build(parent)
     reloadButton:SetScript("OnClick", function()
         if not wow.InCombatLockdown() then wow.ReloadUI() end
     end)
-    reloadButton:SetShown(false)
+    local initialMethod = addon.DB.Options.Sorting.Method
+    local function Refresh()
+        local method = addon.DB.Options.Sorting.Method
+        secure:SetChecked(method == fsConfig.SortingMethod.Secure)
+        traditional:SetChecked(method == fsConfig.SortingMethod.Traditional)
+        local changed = method ~= initialMethod
+        reloadReminder:SetShown(changed)
+        reloadButton:SetShown(changed)
+    end
 
     local function setSortingMethod(method)
-        if method == fsConfig.SortingMethod.Secure then
-            traditional:SetChecked(false)
-        elseif method == fsConfig.SortingMethod.Traditional then
-            secure:SetChecked(false)
+        if not wow.InCombatLockdown() then
+            addon.DB.Options.Sorting.Method = method
         end
-
-        addon.DB.Options.Sorting.Method = method
-        reloadButton:SetShown(true)
+        Refresh()
     end
+    panel:HookScript("OnShow", Refresh)
+    Refresh()
 
     secure:SetScript("OnClick", function()
         if not secure:GetChecked() then
-            secure:SetChecked(true)
+            Refresh()
             return
         end
 
@@ -66,7 +72,7 @@ function M:Build(parent)
 
     traditional:SetScript("OnClick", function()
         if not traditional:GetChecked() then
-            traditional:SetChecked(true)
+            Refresh()
             return
         end
 

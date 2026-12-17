@@ -30,6 +30,7 @@ function M:Build(parent)
     local function setValue(type, value)
         -- grab the current order
         local config = addon.DB.Options.Sorting.Ordering
+        if config[type] == value then return end
         local toSwap = nil
 
         -- find the existing item to be swapped
@@ -48,12 +49,8 @@ function M:Build(parent)
         local currentValue = config[type]
         config[type] = value
         config[toSwap] = currentValue
-        fsConfig:NotifyChanged()
         fsCompare:InvalidateCache()
-
-        for _, ddl in ipairs(all) do
-            ddl:FrameSortRefresh()
-        end
+        fsConfig:NotifyChanged()
 
         modules:Run()
     end
@@ -68,13 +65,12 @@ function M:Build(parent)
         ddl:SetPoint("LEFT", label, "RIGHT", horizontalSpacing)
     end
 
-    local orderingConfig = addon.DB.Options.Sorting.Ordering
     local tanksLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontWhite")
     tanksLabel:SetPoint("TOPLEFT", description, "BOTTOMLEFT", 0, -verticalSpacing * 2)
     tanksLabel:SetText(L["Tanks"])
 
     local tanks = fsConfig:Dropdown(panel, items, function()
-        return orderingConfig.Tanks
+        return addon.DB.Options.Sorting.Ordering.Tanks
     end, function(value)
         setValue("Tanks", value)
     end)
@@ -86,7 +82,7 @@ function M:Build(parent)
     healersLabel:SetText(L["Healers"])
 
     local healers = fsConfig:Dropdown(panel, items, function()
-        return orderingConfig.Healers
+        return addon.DB.Options.Sorting.Ordering.Healers
     end, function(value)
         setValue("Healers", value)
     end)
@@ -98,7 +94,7 @@ function M:Build(parent)
     castersLabel:SetText(L["Casters"])
 
     local casters = fsConfig:Dropdown(panel, items, function()
-        return orderingConfig.Casters
+        return addon.DB.Options.Sorting.Ordering.Casters
     end, function(value)
         setValue("Casters", value)
     end)
@@ -110,7 +106,7 @@ function M:Build(parent)
     huntersLabel:SetText(L["Hunters"])
 
     local hunters = fsConfig:Dropdown(panel, items, function()
-        return orderingConfig.Hunters
+        return addon.DB.Options.Sorting.Ordering.Hunters
     end, function(value)
         setValue("Hunters", value)
     end)
@@ -122,7 +118,7 @@ function M:Build(parent)
     meleeLabel:SetText(L["Melee"])
 
     local melee = fsConfig:Dropdown(panel, items, function()
-        return orderingConfig.Melee
+        return addon.DB.Options.Sorting.Ordering.Melee
     end, function(value)
         setValue("Melee", value)
     end)
@@ -130,6 +126,11 @@ function M:Build(parent)
     setup(melee, meleeLabel)
 
     all = { tanks, healers, casters, hunters, melee }
+    local function Refresh()
+        for _, ddl in ipairs(all) do ddl:FrameSortRefresh() end
+    end
+    panel:HookScript("OnShow", Refresh)
+    fsConfig:RegisterConfigurationChangedCallback(Refresh)
 
     return panel
 end
