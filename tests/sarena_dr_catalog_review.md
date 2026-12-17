@@ -66,3 +66,20 @@ Baseline DR blob 3bb99a93de02c18f7b10eb602a16e1fd1083329b; BigDebuffs blob df49b
 | 213427 | cc | — | Pending aura/DR evidence; no automatic import |
 | 199042 | roots | — | Pending aura/DR evidence; no automatic import |
 | 221792 | cc | — | Pending aura/DR evidence; no automatic import |
+
+
+## Second pass: historical Legion DRData snapshot
+
+Source: [DRData-1.0 fork, 13 September 2017](https://github.com/vendethiel/DRData-1.0/blob/caa9074b0ccc778258f89f912522084a06ea90c0/DRData-1.0.lua). This is community data from the Legion era, not UWoW server code. The seven IDs below already exist in the port's BigDebuffs and sArena portrait catalogs and were among the client IDs checked in the first pass. Restore their ordinary DR mappings on this basis:
+
+| Aura | Category | Note |
+|---|---|---|
+| 209790 | Incapacitate | Freezing Arrow |
+| 199683 | Silence | Last Word |
+| 200166 | Stun | Metamorphosis landing stun; not cast 191427 |
+| 207171 | Stun | Winter is Coming |
+| 120086 | Stun | Fists of Fury legacy aura |
+| 232055 | Stun | Fists of Fury 7.1 aura; not channel 113656 |
+| 228600 | Root | Glacial Spike applied root |
+
+The [DRData project changelog](https://www.curseforge.com/wow/addons/drdata-1-0/files/2749116) records the Fists of Fury ID change in October 2016 and explicitly records removal of Ice Nova from DR tracking in July 2016. Do not import its modern retail DR category into Legion without contrary Legion-era evidence. The [January 2017 UWoW changelog](https://www.legionbugs.com/post/ispravleniya-yanvar-2017) mentions 228600 but does not establish its DR group. No new UWoW-specific category changes are established by this pass. Retain current Mind Control, Harpoon, Wild Charge, Infernal and other disputed entries pending specific evidence; the historical library is not an authority for every entry. Legion Plus balance changes excluded. Main DR table grows from 133 to 140. The remaining cross-catalog rows above are historical baseline candidates, not an automatic import list.
