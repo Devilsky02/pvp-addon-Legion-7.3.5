@@ -159,7 +159,7 @@ function M:SpecTypeKey(specType)
 end
 
 function M:Init()
-    if not wow.GetClassInfo or not wow.GetSpecializationInfoForClassID then
+    if type(wow.GetClassInfo) ~= "function" or type(wow.GetSpecializationInfoForClassID) ~= "function" then
         -- can happen in older wow clients and unit tests
         return
     end
@@ -167,23 +167,27 @@ function M:Init()
     -- the reason we build this at runtime instead of pre-computing is because GetSpecializationInfoForClassID returns localised spec names
     -- and so does GetBattlefieldScore() so we need the localised spec name for lookup
 
-    -- currently evokers
+    -- Legion has twelve classes.
     local maxClass = 12
+    M.SpecNameLookup = {}
+    M.TooltipLookup = {}
 
     for classID = 1, maxClass do
         local className, classToken = wow.GetClassInfo(classID)
 
-        if classToken then
+        if type(classToken) == "string" and type(className) == "string" then
             M.SpecNameLookup[classToken] = M.SpecNameLookup[classToken] or {}
 
             -- GetNumSpecializationsForClassIDdoesn't exist in TBC, so just use 5 as a fallback
-            local numSpecs = wow.GetNumSpecializationsForClassID and wow.GetNumSpecializationsForClassID(classID) or 5
-            numSpecs = numSpecs or 0
+            local numSpecs = type(wow.GetNumSpecializationsForClassID) == "function" and wow.GetNumSpecializationsForClassID(classID) or 5
+            if type(numSpecs) ~= "number" or numSpecs ~= numSpecs or numSpecs < 0 or numSpecs > 5 then numSpecs = 0 end
+            numSpecs = math.floor(numSpecs)
 
             for index = 1, numSpecs do
                 local specId, specName = wow.GetSpecializationInfoForClassID(classID, index)
 
-                if specId and specName and specName ~= "" then
+                local info = type(specId) == "number" and M.SpecIdLookup[specId]
+                if info and info.ClassId == classID and type(specName) == "string" and specName ~= "" then
                     M.SpecNameLookup[classToken][specName] = specId
                     M.TooltipLookup[specName .. " " .. className] = specId
                 end

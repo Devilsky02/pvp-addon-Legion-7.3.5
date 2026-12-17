@@ -671,9 +671,91 @@ function M:UpgradeToVersion26(options)
     return true
 end
 
+local function Finite(value)
+    return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function EnumContains(enum, value)
+    for _, item in pairs(enum) do if item == value then return true end end
+    return false
+end
+
+local function ValidateOptions(options)
+    local defaults = fsConfig.DbDefaults.Options
+    local sorting, defaultSorting = options.Sorting, defaults.Sorting
+    if not EnumContains(fsConfig.SortingMethod, sorting.Method) then sorting.Method = defaultSorting.Method end
+    local function ValidateArea(area, fallback)
+        if not EnumContains(fsConfig.GroupSortMode, area.GroupSortMode) then area.GroupSortMode = fallback.GroupSortMode end
+        if fallback.PlayerSortMode and not EnumContains(fsConfig.PlayerSortMode, area.PlayerSortMode) then
+            area.PlayerSortMode = fallback.PlayerSortMode
+        end
+    end
+    for _, key in ipairs({"World", "Dungeon", "Raid", "EnemyArena"}) do
+        ValidateArea(sorting[key], defaultSorting[key])
+    end
+    ValidateArea(sorting.Arena.Twos, defaultSorting.Arena.Twos)
+    ValidateArea(sorting.Arena.Default, defaultSorting.Arena.Default)
+    if sorting.Miscellaneous.PlayerRoleSort ~= fsConfig.PlayerSortMode.Top
+        and sorting.Miscellaneous.PlayerRoleSort ~= fsConfig.PlayerSortMode.None then
+        sorting.Miscellaneous.PlayerRoleSort = defaultSorting.Miscellaneous.PlayerRoleSort
+    end
+
+    -- Preserve each valid unique role position, using default order only to fill holes.
+    local keys = {"Tanks", "Healers", "Casters", "Hunters", "Melee"}
+    local occupied, missing = {}, {}
+    for _, key in ipairs(keys) do
+        local rank = sorting.Ordering[key]
+        if Finite(rank) and rank == math.floor(rank) and rank >= 1 and rank <= #keys and not occupied[rank] then
+            occupied[rank] = true
+        else
+            missing[#missing + 1] = key
+        end
+    end
+    local index = 1
+    for rank = 1, #keys do
+        if not occupied[rank] then
+            sorting.Ordering[missing[index]] = rank
+            index = index + 1
+        end
+    end
+    for key in pairs(sorting.Ordering) do
+        if defaultSorting.Ordering[key] == nil then sorting.Ordering[key] = nil end
+    end
+
+    -- Preserve the order of known Legion specs, including sparse saved arrays.
+    local specs = fsConfig.Specs
+    if specs then
+        for _, key in ipairs(keys) do
+            local source = sorting.SpecPriority[key]
+            local indices, seen, result = {}, {}, {}
+            for i in pairs(source) do
+                if Finite(i) and i >= 1 and i == math.floor(i) then indices[#indices + 1] = i end
+            end
+            table.sort(indices)
+            for _, i in ipairs(indices) do
+                local id = source[i]
+                local info = Finite(id) and specs:GetSpecInfo(id)
+                if info and specs:SpecTypeKey(info.Type) == key and not seen[id] then
+                    result[#result + 1], seen[id] = id, true
+                end
+            end
+            sorting.SpecPriority[key] = result
+        end
+    end
+    -- Do not clamp finite spacing: the public API also supports custom values.
+    for _, key in ipairs({"Party", "Raid", "EnemyArena"}) do
+        for _, axis in ipairs({"Horizontal", "Vertical"}) do
+            if not Finite(options.Spacing[key][axis]) then options.Spacing[key][axis] = defaults.Spacing[key][axis] end
+        end
+    end
+end
+
 ---Upgrades saved variables database to the current version.
 function M:UpgradeDb(db)
+    if type(db) ~= "table" or type(db.Options) ~= "table" then return false end
     local options = db.Options
+    if options.Version ~= nil and (not Finite(options.Version) or options.Version < 1
+        or options.Version ~= math.floor(options.Version)) then return false end
 
     if options.Version and options.Version > fsConfig.DbDefaults.Options.Version then
         -- they are running a version ahead of us
@@ -695,7 +777,7 @@ function M:UpgradeDb(db)
 
         fsLog:Debug("Upgrading options to version %s.", nextVersion)
 
-        if not next(M, options) then
+        if not next(M, options) or options.Version ~= nextVersion then
             isCorrupt = true
             break
         end
@@ -710,6 +792,7 @@ function M:UpgradeDb(db)
 
     -- add any missing defaults
     AddMissing(db, fsConfig.DbDefaults)
+    ValidateOptions(options)
 
     -- make sure the tables match in terms of their keys
     isCorrupt = not HasSameKeys(options, fsConfig.DbDefaults.Options)
