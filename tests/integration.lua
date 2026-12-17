@@ -1084,14 +1084,15 @@ end)
 local function comparerFixture()
     local f={specReads=0,lookupReads=0,missing={},specs={arena1=63,arena2=65,arena3=73,party1=65,party2=63,party3=73,player=63},
         mode="Role",playerMode="None",reverse=false}
-    local roleFor={[63]="DAMAGER",[65]="HEALER",[73]="TANK"}
-    local classFor={[63]=8,[65]=2,[73]=1}
+    local roleFor={[63]="DAMAGER",[65]="HEALER",[73]="TANK",[66]="TANK",[71]="DAMAGER"}
+    local classFor={[63]=8,[65]=2,[73]=1,[66]=2,[71]=1}
+    f.roles={};f.classes={}
     local function spec(u) f.specReads=f.specReads+1;return f.specs[u] end
     local addon={WoW={Api={GetTimePreciseSec=function() return 1 end,UnitExists=function(u) return not f.missing[u] end,
         UnitIsUnit=function(a,b) return a==b end,UnitName=function(u) return u end,
-        UnitClass=function(u) return nil,nil,classFor[f.specs[u]] end,
+        UnitClass=function(u) return nil,nil,f.classes[u] or classFor[f.specs[u]] end,
         GetSpecializationInfoByID=function(id) return id,nil,nil,nil,roleFor[id] end},
-        WowEx={Role={Tank="TANK",Healer="HEALER",Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u) return roleFor[f.specs[u]] end},
+        WowEx={Role={Tank="TANK",Healer="HEALER",Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u) return f.roles[u] or roleFor[f.specs[u]] end},
         Capabilities={HasRoleAssignments=function() return true end},
         Unit={IsPet=function(_,u) return u:find("pet",1,true)~=nil end,IsPlayer=function(_,u) return u=="player" end,
             IsRaidTarget=function() return false end,PetOwner=function(_,u) return (u:gsub("pet","")) end}},
@@ -1107,6 +1108,7 @@ local function comparerFixture()
     addon.Configuration.Specs.GetSpecInfo=function(self,id) f.lookupReads=f.lookupReads+1;return original(self,id) end
     load("FrameSort/Modules/Sorting/Comparer.lua","FrameSort",addon)
     f.c=addon.Modules.Sorting.Comparer
+    f.config=addon.DB.Options.Sorting
     f.c.FriendlySortMode=function() return true,f.playerMode,f.mode,f.reverse end
     f.c.EnemySortMode=function() return true,f.mode,f.reverse end
     return f
@@ -3424,6 +3426,51 @@ test('sArena localized labels are measured without clipping and reserve room',fu
     local button=control("Button","Enable or disable the test mode");fit(button);assert(button.frame.width>170);eq(button.width,nil)
     local wide=control("CheckBox","Hide all other harmful effects",340);fit(wide);eq(wide.width,nil)
     local before=measure;long.width="fill";fit(long);eq(measure,before);eq(hosts,1)
+end)
+
+
+test('FrameSort assigned DPS cannot inherit tank rank from missing or conflicting specs',function()
+    local f=comparerFixture()
+    f.config.Ordering={Tanks=1,Healers=2,Casters=3,Melee=4,Hunters=5}
+    f.specs.party1=nil;f.classes.party1=1;f.roles.party1="DAMAGER"
+    f.specs.party2=66;f.roles.party2="TANK"
+    f.specs.party3=65;f.roles.party3="HEALER"
+    local t={"party1","party2","party3","player"}
+    local function check(expected)
+        local compare=f.c:SortFunction(t)
+        strictOrder(compare,t);table.sort(t,compare);eq(table.concat(t,","),expected)
+    end
+    check("party2,party3,player,party1")
+    f.specs.party1=73 -- stale Protection specialization, assigned DPS
+    check("party2,party3,player,party1")
+    f.roles.party2="NONE" -- known Protection Paladin without assigned role
+    check("party2,party3,player,party1")
+    local _,_,all,dps=f.c:CombatOrdering()
+    eq(all[1],1);eq(dps[1],4);eq(dps[2],4)
+    f.config.Ordering={Tanks=5,Healers=2,Casters=3,Melee=1,Hunters=4}
+    f.c:InvalidateCache()
+    _,_,all,dps=f.c:CombatOrdering()
+    eq(dps[1],1);eq(dps[2],1)
+    check("party1,party3,player,party2")
+end)
+
+test('FrameSort restricted role keys respect assigned role and DPS-only fallback',function()
+    local src=read("FrameSort/Modules/Sorting/SecureDynamic.lua")
+    local a=assert(src:find("                local r=roles[u];",1,true))
+    local b=assert(src:find('                if mode=="Role" and not c',a,true))
+    local make=assert(loadstring("local self,roles,classes,specs,u,player=...;local e={}\n"..src:sub(a,b-1).."\nreturn e"))
+    local attrs={DynamicTank=1,DynamicHealer=2,DynamicClassOrder1=1,DynamicClassOrder2=1,
+        DynamicDpsClassOrder1=4,DynamicDpsClassOrder2=4,DynamicSpecClass73=1,DynamicSpecRole73="TANK",
+        DynamicSpecOrder73=1,DynamicSpecPriority73=1,DynamicSpecClass66=2,DynamicSpecRole66="TANK",
+        DynamicSpecOrder66=1,DynamicSpecPriority66=2}
+    local manager={GetAttribute=function(_,k) return attrs[k] end}
+    local roles={party1="DAMAGER",party2="TANK"}
+    local classes={party1=1,party2=2}
+    local specs={party2=66}
+    local function key(u) return make(manager,roles,classes,specs,u,"player") end
+    eq(key("party1").Category,4);eq(key("party2").Category,1)
+    specs.party1=73;eq(key("party1").Category,4);eq(key("party1").Priority,999)
+    roles.party2=nil;eq(key("party2").Category,1);eq(key("party2").HasRole,0)
 end)
 
 print('Integration contracts: '..count..' passed')
