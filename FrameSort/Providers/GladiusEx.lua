@@ -32,7 +32,8 @@ local function CalculateSpace(container)
 
     local first = frames[1]
     local second = frames[2]
-    local vertical = first:GetBottom() - second:GetTop()
+    local bottom, top = first:GetBottom(), second:GetTop()
+    local vertical = type(bottom) == "number" and type(top) == "number" and bottom - top or 0
 
     return {
         Horizontal = 0,
