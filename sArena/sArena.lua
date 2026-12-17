@@ -155,6 +155,7 @@ end
 
 function sArenaMixin:OnEvent(event, ...)
     if ( event == "PLAYER_REGEN_ENABLED" ) then
+        if InCombatLockdown() then return end
         self:UnregisterEvent("PLAYER_REGEN_ENABLED")
         self:PrepareSecureVisibility()
         UpdateBlizzVisibility(select(2, IsInInstance()))
@@ -163,6 +164,10 @@ function sArenaMixin:OnEvent(event, ...)
             self.dragging = nil
             if moving.isMoving then moving:StopMovingOrSizing(); moving.isMoving = false end
             if self.layoutdb and not self.pendingLayout then self.pendingLayout = db.profile.currentLayout end
+        end
+        if self.pendingHideTest then
+            self.pendingHideTest = nil
+            self:HideTest()
         end
         if self.pendingLayout then
             local layout = self.pendingLayout
@@ -187,6 +192,7 @@ function sArenaMixin:OnEvent(event, ...)
     elseif ( event == "PLAYER_ENTERING_WORLD" ) then
         local _, instanceType = IsInInstance()
         self.testing = false
+        self.pendingHideTest = nil
         self:PrepareSecureVisibility()
         if InCombatLockdown() then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
         UpdateBlizzVisibility(instanceType)
@@ -254,7 +260,8 @@ local function IsolateOptions(group)
 end
 
 function sArenaMixin:QueueLayout(layout)
-    self.pendingLayout = layout or (db and db.profile.currentLayout) or "BlizzArena"
+    -- A setting-only refresh must not replace an explicitly queued layout.
+    self.pendingLayout = layout or self.pendingLayout or (db and db.profile.currentLayout) or "BlizzArena"
     self:RegisterEvent("PLAYER_REGEN_ENABLED")
 end
 
@@ -634,6 +641,7 @@ function sArenaFrameMixin:OnEvent(event, eventUnit, arg1)
         self:UpdateVisible()
         self:UpdatePlayer()
     elseif ( event == "PLAYER_REGEN_ENABLED" ) then
+        if InCombatLockdown() then return end
         self:UnregisterEvent("PLAYER_REGEN_ENABLED")
         self:UpdateVisible()
         if self.pendingDRPositions then self:UpdateDRPositions() end
