@@ -12,10 +12,11 @@ A collection of adapted PvP addons for **World of Warcraft: Legion (7.3.5)**.
 
 | Addon Folder | Function (Description) | Original / Credits |
 | :--- | :--- | :--- |
-| **AbilityTeamTracker (ported from patch 9.2.7)** | Tracks party/team ability cooldowns | [Ability Team Tracker by imedia on CurseForge](https://curseforge.com) |
+| **AbilityTeamTracker (ported from patch 9.2.7)** | Tracks party/team ability cooldowns | [Ability Team Tracker by imedia on CurseForge](https://www.curseforge.com/wow/addons/att) |
 | **Sarena (bug-fixed version)** | Enhanced arena frames | [Sarena by stako04 on CurseForge](https://www.curseforge.com/wow/addons/sarena) |
 | **BigDebuffs (modified from patch 9.2.7)** | Enlarges icons for important crowd-control effects on default unit frames and portraits | [BigDebuffs by Jordons on CurseForge](https://www.curseforge.com/wow/addons/bigdebuffs) | 
-| **FrameSort (ported from patch 12.1.0)** | Enlarges icons for important crowd-control effects on default unit frames and portraits | [FrameSort by Verz on CurseForge](https://www.curseforge.com/wow/addons/framesort) |  
+| **FrameSort (ported from patch 12.1.0)** | Sorts party, raid and arena frames; supports secure targeting and keybindings | [FrameSort by Verz on CurseForge](https://www.curseforge.com/wow/addons/framesort) |  
+| **OmniBar (Legion adaptation)** | Tracks enemy cooldowns, interrupts and important PvP abilities | [OmniBar by Jordon on CurseForge](https://www.curseforge.com/wow/addons/omnibar) |
 <details>
 <summary><b>AbilityTeamTracker (ATT)</b> — Отслеживание кулдаунов группы (нажмите, чтобы открыть описание)</summary>
 
