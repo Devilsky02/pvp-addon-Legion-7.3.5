@@ -3,6 +3,7 @@ local _, addon = ...
 local fsEnumerable = addon.Collections.Enumerable
 local fsCompare = addon.Modules.Sorting.Comparer
 local fsSort = addon.Modules.Sorting
+local fsRun = addon.Modules
 local fsConfig = addon.Configuration
 local fsFrame = addon.WoW.Frame
 local fsProviders = addon.Providers
@@ -22,6 +23,7 @@ local playerSortModes = {
     "Middle",
     "Bottom",
     "Hidden",
+    "None",
 }
 ---@type GroupSortMode[]
 local groupSortModes = {
@@ -47,7 +49,7 @@ local function ValidatePlayerSortMode(mode)
     if not fsEnumerable:From(playerSortModes):Any(function(x)
         return x == mode
     end) then
-        error("Invalid player sort mode: " .. (mode or "nil"))
+        error("Invalid player sort mode: " .. tostring(mode))
     end
 end
 
@@ -56,7 +58,7 @@ local function ValidateGroupSortMode(mode)
     if not fsEnumerable:From(groupSortModes):Any(function(x)
         return x == mode
     end) then
-        error("Invalid group sort mode: " .. (mode or "nil"))
+        error("Invalid group sort mode: " .. tostring(mode))
     end
 end
 
@@ -79,20 +81,21 @@ local function AreaOptions(area)
         return { sorting.Arena.Default }
     end
 
-    local table = addon.DB.Options.Sorting[area]
-
-    if table then
-        return { table }
+    if area == "Arena - 3v3" or area == "Arena - 5v5" then
+        return { sorting.Arena.Default }
+    end
+    if area == "World" or area == "Raid" or area == "Dungeon" or area == "EnemyArena" then
+        return { sorting[area] }
     end
 
-    error("Invalid area: " .. (area or "nil"))
+    error("Invalid area: " .. tostring(area))
 end
 
 ---Register a callback to invoke after sorting has been performed.
 ---@param callback function
 function M.Sorting:RegisterPostSortCallback(callback)
-    if not callback then
-        error("Callback function must not be nil.")
+    if type(callback) ~= "function" then
+        error("Callback must be a function.")
         return
     end
 
@@ -150,12 +153,13 @@ function M.Options:SetPlayerSortMode(area, mode)
 
     local options = AreaOptions(area)
 
+    if area == "EnemyArena" then error("EnemyArena has no player sort mode.") end
     for _, table in ipairs(options) do
         table.PlayerSortMode = mode
     end
 
     fsConfig:NotifyChanged()
-    fsSort:Run()
+    fsRun:Run()
 end
 
 ---Sets the group sort mode.
@@ -171,7 +175,7 @@ function M.Options:SetGroupSortMode(area, mode)
     end
 
     fsConfig:NotifyChanged()
-    fsSort:Run()
+    fsRun:Run()
 end
 
 ---Gets the group sort mode.
@@ -192,6 +196,7 @@ end
 ---@param area Area
 ---@param enabled boolean
 function M.Options:SetEnabled(area, enabled)
+    if type(enabled) ~= "boolean" then error("enabled must be boolean.") end
     local options = AreaOptions(area)
 
     for _, table in ipairs(options) do
@@ -200,9 +205,7 @@ function M.Options:SetEnabled(area, enabled)
 
     fsConfig:NotifyChanged()
 
-    if enabled then
-        fsSort:Run()
-    end
+    fsRun:Run()
 end
 
 ---Enables/disables reverse sorting.
@@ -216,6 +219,7 @@ end
 ---@param area Area
 ---@param reverse boolean
 function M.Options:SetReverse(area, reverse)
+    if type(reverse) ~= "boolean" then error("reverse must be boolean.") end
     local options = AreaOptions(area)
 
     for _, table in ipairs(options) do
@@ -223,7 +227,7 @@ function M.Options:SetReverse(area, reverse)
     end
 
     fsConfig:NotifyChanged()
-    fsSort:Run()
+    fsRun:Run()
 end
 
 ---Enables/disables logging.
