@@ -209,4 +209,53 @@ test('OmniBar reduction deduplication preserves unstamped and independent source
     engine:Effects(s,999999,102,notify,200,'A')
     eq(#s.effectPackets,1)
 end)
+
+-- Real ATT cast dispatcher with deliberately synthetic starting timers.
+local attModel={
+    index={[900001]={class='MONK',spellID=900001}},
+    spellcast_shared_cdstart={},
+    canonical=function(_,id) return id end,
+    num=function(v,lo,hi) return type(v)=='number' and v>=lo and v<=hi end,
+    modifierRank=function() return nil end,
+    talentControlled=function() return false end,
+    specMatches=function() return true end,
+    model=function() return 20,2 end,
+}
+slice('ATT/ATT.lua','local max,min,floor=math.max,math.min,math.floor','local function soul(m,id,t)','local A = ...',attModel)
+local function monk()
+    local m=attModel.newMember('monk','party1','MONK')
+    m.spec=268
+    m.states[115399]={charges=0,max=1,duration=120,endAt=220}
+    return m
+end
+test('ATT repeated CLEU trigger cannot reduce cooldown twice',function()
+    local m=monk()
+    attModel.cast(m,121253,'CLEU','monk',100,1,'enemy')
+    eq(m.states[115399].endAt,216)
+    attModel.cast(m,121253,'CLEU','monk',100.01,1,'enemy')
+    eq(m.states[115399].endAt,216)
+    attModel.cast(m,121253,'CLEU','monk',100.02,2,'enemy')
+    eq(m.states[115399].endAt,212)
+end)
+test('ATT repeated CLEU after matching UNIT packet is ignored',function()
+    local m=monk()
+    attModel.cast(m,121253,'UNIT','monk',100)
+    attModel.cast(m,121253,'CLEU','monk',100.01,1,'enemy')
+    attModel.cast(m,121253,'CLEU','monk',100.02,1,'enemy')
+    eq(m.states[115399].endAt,216)
+end)
+test('ATT duplicate protection preserves independent spends and bounds history',function()
+    local m=monk()
+    attModel.cast(m,900001,'CLEU','monk',100,1,'enemy')
+    eq(m.states[900001].charges,1)
+    attModel.cast(m,900001,'CLEU','monk',100.01,1,'enemy')
+    eq(m.states[900001].charges,1)
+    attModel.cast(m,900001,'CLEU','monk',100.02,2,'enemy')
+    eq(m.states[900001].charges,0)
+    eq(m.states[900001].endAt,120)
+    for i=1,40 do attModel.cast(m,999999,'CLEU','monk',100.03,100+i,'enemy') end
+    eq(#m.castPackets,32)
+    attModel.cast(m,999999,'CLEU','monk',102,200,'enemy')
+    eq(#m.castPackets,1)
+end)
 print('Integration contracts: '..count..' passed')
