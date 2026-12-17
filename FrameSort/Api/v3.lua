@@ -31,6 +31,7 @@ local playerSortModes = {
     Middle = true,
     Bottom = true,
     Hidden = true,
+    None = true,
 }
 
 local groupSortModes = {
@@ -132,8 +133,12 @@ end
 ---@param fn function the function to run
 ---@param name string name of the function for logging purposes
 ---@return any result this is technically not true as it can return multiple values, but doing this to ignore intellisense issues.
+local function Pack(...)
+    return { n = select("#", ...), ... }
+end
+
 local function SafeCall(fn, name)
-    local results = { pcall(fn) }
+    local results = Pack(pcall(fn))
 
     if not results[1] then
         fsLog:Error("Api.v3.%s - error: %s.", name or "nil", tostring(results[2]))
@@ -141,7 +146,7 @@ local function SafeCall(fn, name)
     end
 
     ---@diagnostic disable-next-line: redundant-return-value
-    return unpack(results, 2)
+    return unpack(results, 2, results.n)
 end
 
 ---Register a callback to be invoked after sorting has been performed.
@@ -268,6 +273,7 @@ function M.Options:SetPlayerSortMode(area, mode)
             return false
         end
 
+        if area == "EnemyArena" then return false end
         options.PlayerSortMode = mode
 
         fsConfig:NotifyChanged()
@@ -388,9 +394,7 @@ function M.Options:SetEnabled(area, enabled)
 
         fsConfig:NotifyChanged()
 
-        if enabled then
-            fsRun:Run()
-        end
+        fsRun:Run()
         return true
     end, "Options:SetEnabled") or false
 end
@@ -490,12 +494,12 @@ function M.Options:SetSpacing(area, horizontal, vertical)
         return false
     end
 
-    if type(horizontal) ~= "number" then
+    if type(horizontal) ~= "number" or horizontal ~= horizontal or math.abs(horizontal) == math.huge then
         fsLog:Error("Api.v3.Options:SetSpacing was passed an invalid parameter: horizontal = %s.", tostring(horizontal))
         return false
     end
 
-    if type(vertical) ~= "number" then
+    if type(vertical) ~= "number" or vertical ~= vertical or math.abs(vertical) == math.huge then
         fsLog:Error("Api.v3.Options:SetSpacing was passed an invalid parameter: vertical = %s.", tostring(vertical))
         return false
     end
