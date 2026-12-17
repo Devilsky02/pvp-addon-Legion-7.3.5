@@ -580,11 +580,14 @@ function E:LegionArtifactRankSnapshot(specID,capture)
     local equipped=GetInventoryItemID and GetInventoryItemID("player",16)
     local link,key=fingerprint(),profileKey(specID)
     local keep=self.LegionArtifactTraitSpecs[specID]
-    if not equipped or not link or not key or not keep then return nil end
+    -- A known non-artifact weapon is negative evidence even if its item
+    -- link is temporarily unavailable. Do not allow a stale spellbook
+    -- passive to override the equipment check.
     if self:LegionArtifactEquipmentStatus(specID)==false then
         self:LegionInvalidateArtifactSnapshot(specID)
         return {},"noMatchingArtifact"
     end
+    if not equipped or not link or not key or not keep then return nil end
     if type(capture)~="table" then capture=self:LegionReadArtifact(false,specID) end
     if type(capture)=="table" and capture.complete and type(capture.powers)=="table" and (capture.itemID==equipped or capture.altItemID==equipped) then
         local snapshot,consistent={},true
