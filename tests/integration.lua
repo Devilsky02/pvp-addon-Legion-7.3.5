@@ -300,4 +300,81 @@ test('ATT shared brew samples are scoped to Brewmaster and reject invalid data',
     eq(attModel.applySample(m,115308,8,18,2,4,100),true)
     eq(m.states[119582],nil)
 end)
+
+-- Guardian Angel: a confirmed primary cast may qualify for the already
+-- configured 90s remaining cooldown, not an arbitrary secondary aura.
+local guardianATT={
+    index={[47788]={class='PRIEST',spellID=47788}},
+    spellcast_shared_cdstart={},members={},pets={},summons={},
+    canonical=function(_,id) return id end,
+    num=function(v,lo,hi) return type(v)=='number' and v>=lo and v<=hi end,
+    modifierRank=function(m,id) return m.talents[id] and 1 end,
+    talentControlled=function() return false end,
+    specMatches=function() return true end,
+    model=function() return 240,1 end,
+}
+slice('ATT/ATT.lua','local max,min,floor=math.max,math.min,math.floor','\nend\ndo\n\nlocal function now()','local A = ...',guardianATT)
+local savedGetTime=GetTime
+local clock=100
+GetTime=function() return clock end
+local function packet(t,event,src,dest,id,extra)
+    clock=t
+    guardianATT.combat(t,event,false,src,'',0,0,dest,'',0,0,id,'',0,extra)
+end
+local function guardianPriest()
+    local m=guardianATT.newMember('priest','party1','PRIEST')
+    m.spec=257;m.talents[200209]=true
+    guardianATT.members={priest=m}
+    return m
+end
+local function near(a,b) assert(math.abs(a-b)<.0001,tostring(a)..' ~= '..tostring(b)) end
+test('ATT Guardian Spirit requires confirmed primary target and keeps UNIT pairing',function()
+    local m=guardianPriest()
+    guardianATT.cast(m,47788,'UNIT','priest',100)
+    packet(100.05,'SPELL_CAST_SUCCESS','priest','primary',47788)
+    packet(100.1,'SPELL_AURA_APPLIED','priest','primary',47788)
+    packet(100.11,'SPELL_AURA_APPLIED','priest','secondary',47788)
+    eq(m.marks['guardian:secondary'],nil)
+    packet(105,'SPELL_AURA_REFRESH','priest','primary',47788)
+    packet(110.1,'SPELL_AURA_REMOVED','priest','primary',47788)
+    packet(110.2,'SPELL_AURA_REMOVED','priest','primary',47788)
+    guardianATT.finalizePriority(m,110.5)
+    near(m.states[47788].endAt,200.1)
+end)
+test('ATT Guardian Spirit secondary expiry or sacrifice cannot shorten primary cooldown',function()
+    local m=guardianPriest()
+    packet(100,'SPELL_CAST_SUCCESS','priest','primary',47788)
+    packet(100.1,'SPELL_AURA_APPLIED','priest','primary',47788)
+    packet(100.1,'SPELL_AURA_APPLIED','priest','secondary',47788)
+    packet(110.1,'SPELL_AURA_REMOVED','priest','secondary',47788)
+    guardianATT.finalizePriority(m,110.5)
+    eq(m.states[47788].endAt,340)
+    packet(110.1,'SPELL_AURA_REMOVED','priest','primary',47788)
+    packet(110.2,'SPELL_HEAL','priest','primary',48153)
+    guardianATT.finalizePriority(m,110.6)
+    eq(m.states[47788].endAt,340)
+end)
+test('ATT Guardian Spirit dispel cancels pending expiry',function()
+    local m=guardianPriest()
+    packet(100,'SPELL_CAST_SUCCESS','priest','primary',47788)
+    packet(100.1,'SPELL_AURA_APPLIED','priest','primary',47788)
+    packet(110.1,'SPELL_AURA_REMOVED','priest','primary',47788)
+    packet(110.2,'SPELL_DISPEL','enemy','primary',12345,47788)
+    guardianATT.finalizePriority(m,110.6)
+    eq(m.states[47788].endAt,340)
+end)
+GetTime=savedGetTime
+test('OmniBar Guardian Spirit duplicate removals preserve original expiry',function()
+    local bar={zone='arena'}
+    local s=engine:Get(bar,'priest',100)
+    s.spec=257;s.auras[200209]=true
+    rules.guardian=47788
+    local c={key=47788,id=47788,spent=1,max=1,duration=240,finish=340,lastAt=100,dest='primary'}
+    s.spells[47788]=c
+    engine:TargetAura(bar,s,47788,'primary',true,100.1)
+    engine:TargetAura(bar,s,47788,'primary',false,110.1)
+    engine:TargetAura(bar,s,47788,'primary',false,110.7)
+    engine:FinalizeGuardian(bar,110.8,function() end)
+    near(c.finish,200.1)
+end)
 print('Integration contracts: '..count..' passed')

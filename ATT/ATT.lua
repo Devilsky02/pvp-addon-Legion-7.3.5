@@ -336,6 +336,12 @@ function A.cast(m,raw,source,actor,t,stamp,dest)
   q[#q+1]={stamp=stamp,raw=raw,actor=guid,dest=dest,at=t}
  end
  if raw==195901 or raw==195710 or raw==208683 then A.medallionEvent(m,raw,t);return end
+ -- The UNIT event may already have started the cooldown, but only CLEU
+ -- identifies the actual recipient. Record the primary target before pairing.
+ if raw==47788 and m.spec==257 and source=='CLEU' and actor==m.guid and type(dest)=='string' and dest~='' then
+  m.guardianCast={dest=dest,at=t}
+  for key,mark in pairs(m.marks) do if mark.guardian then m.marks[key]=nil end end
+ end
  if seenCast(m,raw,source,actor or m.guid,t) then return end
  local id=A.canonical(m,raw); if raw==21169 then id=20608 end
  local e=A.index[id]
@@ -396,8 +402,12 @@ local function auraEvent(m,event,id,dest,stack,t)
  -- to the existing periodic sweep to allow heal/dispel event ordering.
  if m.spec==257 and id==47788 and dest then
   local key='guardian:'..dest;local mark=m.marks[key]
-  if apply then m.marks[key]={id=id,dest=dest,at=t,guardian=true}
-  elseif remove and mark then
+  if apply then
+   local cast=m.guardianCast
+   if cast and cast.dest==dest and t>=cast.at and t-cast.at<=.6 and not mark then
+    m.marks[key]={id=id,dest=dest,at=t,guardian=true,cast=cast}
+   end
+  elseif remove and mark and not mark.removed then
    if selected(m,200209) and t-mark.at>=9.8 and t-mark.at<=10.5 then mark.removed=t
    else m.marks[key]=nil end
   end
@@ -423,7 +433,7 @@ function A.finalizePriority(m,t)
  for key,mark in pairs(m.marks) do
   if mark.guardian and mark.removed and t-mark.removed>=.3 then
    local st=m.states[47788]
-   if selected(m,200209) and st and st.endAt and st.endAt>mark.removed+90 and (not st.castAt or st.castAt<=mark.at+.5) and not (st.authoritative and st.sampleAt and st.sampleAt>=mark.removed) then
+   if mark.cast==m.guardianCast and selected(m,200209) and st and st.endAt and st.endAt>mark.removed+90 and (not st.castAt or st.castAt<=mark.at+.5) and not (st.authoritative and st.sampleAt and st.sampleAt>=mark.removed) then
     -- Do not lengthen a shorter existing cooldown (e.g. honor talent).
     red(m,47788,st.endAt-(mark.removed+90),t)
    end
@@ -593,7 +603,7 @@ end
 function A.updateLocal()
  local m=A.player;if not m then return end
  local spec=playerSpec();if A.specOwner[spec]~=m.class then spec=m.spec end
- if spec~=m.spec then m.spec=spec;m.states={};m.observed={};m.ranks={};m.talents={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.chargeMismatch={};m.auras={};m.marks={};m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={};A.lastSent={} end
+ if spec~=m.spec then m.spec=spec;m.states={};m.observed={};m.ranks={};m.talents={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.chargeMismatch={};m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={};A.lastSent={} end
  A.context(m);m.haste=A.call(UnitSpellHaste,'player') or A.call(GetHaste) or 0
  A.readTalents(m,false);A.sampleSoon=true;A.sendMetaSoon=true
 end
@@ -674,7 +684,7 @@ function A.inspectReady(guid)
  if not m or UnitGUID(m.unit)~=guid then return end
  local spec=A.call(GetInspectSpecialization,m.unit)
  if A.specOwner[spec]==m.class then
-  if m.spec and m.spec~=spec then m.states={};m.observed={};m.talents={};m.ranks={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
+  if m.spec and m.spec~=spec then m.states={};m.observed={};m.talents={};m.ranks={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
   m.spec=spec;A.context(m);A.readTalents(m,true);A.inspectNext[guid]=now()+30
  else A.inspectNext[guid]=now()+8 end
  -- INSPECT_READY is broadcast. Clear only on the next frame, only if our request still owns the buffer.
@@ -870,7 +880,7 @@ function A.receive(prefix,message,ch,sender)
      end
     end
    end
-   if m.spec and m.spec~=p.spec then m.states={};m.observed={};m.talentChoices={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
+   if m.spec and m.spec~=p.spec then m.states={};m.observed={};m.talentChoices={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
    m.spec=p.spec;m.grantedTalents=p.granted;A.commitTalents(m,p.talents);m.ranks=p.ranks;m.haste=p.haste;m.metaAt=t;m.pvp=p.pvp or m.pvpInstance
    m.remotePvp=p.pvp;m.remotePvpAt=t;m.pendingMeta=nil;m.dirty=true;return
   end
@@ -1469,7 +1479,7 @@ end
 
 function ATT:PLAYER_ENTERING_WORLD()
  PlayerGUID=UnitGUID('player');local _,kind=IsInInstance();local old=A.instanceKind;A.instanceKind=kind
- if old and old~='arena' and kind=='arena' then for _,m in pairs(A.members) do m.states={};m.dedup={};m.auras={};m.marks={};m.glows={};m.medallionEvent=nil;m.medallionFallback=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.dirty=true end;A.lastSent={};A.auraCache={};A.auraDirty={};A.glowSoon=true end
+ if old and old~='arena' and kind=='arena' then for _,m in pairs(A.members) do m.states={};m.dedup={};m.auras={};m.marks={};m.guardianCast=nil;m.glows={};m.medallionEvent=nil;m.medallionFallback=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.dirty=true end;A.lastSent={};A.auraCache={};A.auraDirty={};A.glowSoon=true end
  self:UpdateGroup();self:Dampening()
 end
 
