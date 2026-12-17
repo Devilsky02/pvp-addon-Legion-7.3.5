@@ -1685,7 +1685,7 @@ end
 function BigDebuffs:ChannelStopped(_, unit)
     local guid = UnitGUID(unit)
     local row = guid and self.channelEvidence and self.channelEvidence[guid]
-    if row then row.stopped = GetTime() end
+    if row then row.stopped = row.stopped or GetTime() end
 end
 function BigDebuffs:TryChannelFallback(guid, row)
     if row.queued or not row.interrupted or not row.castAt or not row.ends or row.ambiguous then return end
@@ -1696,6 +1696,8 @@ function BigDebuffs:TryChannelFallback(guid, row)
         if not self.active or not self.cleuRegistered or not self.channelEvidence or self.channelEvidence[guid] ~= row or row.ambiguous then return end
         local confirmed = self.recentInterrupt and self.recentInterrupt[guid]
         if confirmed and math.abs(confirmed-row.castAt) < 0.6 then return end
+        -- Evidence may have changed since the callback was queued.
+        if not row.castAt or not row.interrupted or not row.ends or math.abs(row.interrupted-row.castAt) > 0.20 or row.ends <= row.interrupted + 0.15 then return end
         if not row.stopped or math.abs(row.stopped-row.interrupted) > 0.25 then return end
         local spell = self.Spells[row.spellId]
         if spell and spell.duration then
@@ -1709,7 +1711,7 @@ function BigDebuffs:ChannelInterrupted(_, unit)
     local guid = UnitGUID(unit)
     local row = guid and self.channelEvidence and self.channelEvidence[guid]
     if not row or not row.ends then return end
-    row.interrupted = GetTime()
+    row.interrupted = row.interrupted or GetTime()
     self:TryChannelFallback(guid, row)
 end
 function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
@@ -1740,9 +1742,14 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     if event == "SPELL_CAST_SUCCESS" then
         local row = self.channelEvidence and self.channelEvidence[destGUID]
         if not row or not row.ends or row.ends <= now + 0.15 then return end
-        if row.castAt and now-row.castAt < 0.3 and (row.source ~= sourceGUID or row.spellId ~= spellId) then row.ambiguous = true; return end
+        if row.castAt and now-row.castAt < 0.3 then
+            -- Preserve the first receipt of an exact stamped cast; any other
+            -- competing cast makes the fallback attribution ambiguous.
+            if type(timestamp) == "number" and row.castStamp == timestamp and row.source == sourceGUID and row.spellId == spellId then return end
+            row.ambiguous = true; return
+        end
         if row.missAt and math.abs(now-row.missAt) < 0.3 and row.missSource == sourceGUID and row.missSpell == spellId then row.ambiguous = true; return end
-        row.castAt, row.source, row.spellId = now, sourceGUID, spellId
+        row.castAt, row.source, row.spellId, row.castStamp = now, sourceGUID, spellId, timestamp
         row.duration = InterruptDuration(self:FindInterruptUnit(destGUID), spell.duration)
         self:TryChannelFallback(destGUID, row)
         return
