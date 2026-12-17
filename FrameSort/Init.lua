@@ -7,16 +7,26 @@ local fsLog = addon.Logging.Log
 function addon:InitDB()
     fsLog:Debug("Loading saved variables.")
 
-    if type(FrameSortDB) ~= "table" then FrameSortDB = wow.CopyTable(addon.Configuration.DbDefaults) end
-    if type(FrameSortDB.Options) ~= "table" then FrameSortDB.Options = wow.CopyTable(addon.Configuration.DbDefaults.Options) end
-    local ok, success = pcall(addon.Configuration.Upgrader.UpgradeDb, addon.Configuration.Upgrader, FrameSortDB)
+    local defaults = addon.Configuration.DbDefaults
+    local original = FrameSortDB
+    local candidate = original
+    if type(original) ~= "table" then
+        candidate = wow.CopyTable(defaults)
+    elseif type(original.Options) ~= "table" or original.Options.Version ~= defaults.Options.Version then
+        -- Legacy migrations are destructive. Upgrade a copy so failure retains the original.
+        candidate = wow.CopyTable(original)
+    end
+    local ok, success = pcall(addon.Configuration.Upgrader.UpgradeDb, addon.Configuration.Upgrader, candidate)
     if not ok or not success then
-        fsLog:Critical("Saved variables are corrupt, resetting to default settings.")
-
-        FrameSortDB = wow.CopyTable(addon.Configuration.DbDefaults)
+        if original ~= nil then FrameSortDBBackup = original end
+        fsLog:Critical("Saved variables are incompatible; using defaults. Previous database retained in FrameSortDBBackup.")
+        candidate = wow.CopyTable(defaults)
+    elseif original ~= nil and type(original) ~= "table" then
+        FrameSortDBBackup = original
     end
 
-    addon.DB = FrameSortDB
+    FrameSortDB = candidate
+    addon.DB = candidate
 end
 
 ---Initialises the addon.
