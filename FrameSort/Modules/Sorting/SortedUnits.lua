@@ -473,7 +473,8 @@ function M:FrameNumberForUnit(unit)
         local isUnitOrSecret = wow.UnitIsUnit(u, resolvedUnit)
 
         if not wow.issecretvalue(isUnitOrSecret) and isUnitOrSecret then
-            return index, resolvedUnit
+            -- Return the stable group/arena token, not a recycled nameplate token.
+            return index, u
         end
     end
 

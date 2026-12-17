@@ -171,6 +171,7 @@ local Run = [=[
                     elseif mode=="Role" and x.PlayerRole~=y.PlayerRole then less=x.PlayerRole<y.PlayerRole
                     elseif mode=="Role" and x.Priority~=y.Priority then less=x.Priority<y.Priority
                     elseif mode=="Role" and x.Class~=y.Class then less=x.Class<y.Class
+                    elseif mode=="" then less=u<v
                     else
                         local un=tonumber(strmatch(u,"%d+")) or 0
                         local vn=tonumber(strmatch(v,"%d+")) or 0
@@ -454,7 +455,9 @@ function M:Prepare(m,frames,expected)
     if wow.InCombatLockdown() then return false end
     manager=m; M:Disarm()
     local enabled,playerMode,mode,reverse=sorting.Comparer:FriendlySortMode()
-    if not enabled or not (mode=="Group" or mode=="Alphabetical" or mode=="Role") then return false end
+    -- The UI intentionally permits all group-mode boxes to be unchecked.
+    -- Match Comparer: its empty mode is a lexical token order, not disabled sorting.
+    if not enabled or not (mode=="" or mode=="Group" or mode=="Alphabetical" or mode=="Role") then return false end
     if not addon.Modules.Macro:AllowsDynamicCombat("Friendly") then return false end
     local units=sorting.SortedUnits
     if units.PublishCombatCycles then
