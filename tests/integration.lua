@@ -1854,4 +1854,115 @@ test('FrameSort configuration callbacks reject invalid and duplicate registratio
     a.Configuration:NotifyChanged();eq(count,2)
 end)
 
+
+test('FrameSort failed legacy migrations retain a single original database backup',function()
+    local a,db=configurationFixture()
+    local saved,savedBackup=FrameSortDB,FrameSortDBBackup
+    local original={Options={Version=25,Locale="ruRU"},marker="original"}
+    FrameSortDB=original;FrameSortDBBackup=nil
+    local critical=0
+    a.Logging.Log.Critical=function() critical=critical+1 end
+    a.WoW.WowEx={}
+    local u=a.Configuration.Upgrader
+    u.UpgradeDb=function(self,candidate)
+        candidate.Options.Locale="changed"
+        return false
+    end
+    slice("FrameSort/Init.lua","function addon:InitDB()","---Initialises the addon.","local addon, wow, fsLog = ...",a,a.WoW.Api,a.Logging.Log)
+    a:InitDB()
+    eq(FrameSortDBBackup,original);eq(original.Options.Locale,"ruRU")
+    eq(FrameSortDB.Options.Version,26);eq(a.DB,FrameSortDB);eq(critical,1)
+    u.UpgradeDb=function() return true end
+    a:InitDB();eq(FrameSortDBBackup,original);eq(critical,1)
+    FrameSortDB,FrameSortDBBackup=saved,savedBackup
+end)
+
+test('FrameSort spec priority panel completes lists and cancels hidden drags',function()
+    local a,db=configurationFixture();a.DB=db
+    local c=a.Configuration
+    c.Panels={};c.VerticalSpacing=12
+    c.SettingsSize=function() return 600,600 end
+    c.MultilineTextBlock=function() return {} end
+    local change
+    c.Dropdown=function(_,parent,items,get,set) change=set;return {SetPoint=function() end} end
+    local notified=0;c.NotifyChanged=function() notified=notified+1 end
+    local runs=0;a.Modules.Run=function() runs=runs+1 end
+    a.Modules.Sorting={Comparer={InvalidateCache=function() end}}
+    a.Locale={Current=setmetatable({},{__index=function(_,key) return key end})}
+    local frames={}
+    local function noop() end
+    local function make()
+        local f={scripts={},shown=true}
+        local mt={__index=function(self,k)
+            if k=="CreateTexture" or k=="CreateFontString" then return function() return make() end end
+            if k:match("^[A-Z]") then return noop end
+        end}
+        function f:SetScript(event,fn) self.scripts[event]=fn end
+        function f:Hide() self.shown=false end
+        function f:Show() self.shown=true end
+        function f:IsShown() return self.shown end
+        function f:GetTop() return 400 end
+        function f:GetBottom() return 20 end
+        return setmetatable(f,mt)
+    end
+    local wow=a.WoW.Api
+    wow.CreateFrame=function() local f=make();frames[#frames+1]=f;return f end
+    wow.UIParent={GetEffectiveScale=function() return 1 end}
+    wow.GetCursorPosition=function() return 100,100 end
+    wow.GetSpecializationInfoByID=function() return nil end
+    db.Options.Sorting.SpecPriority.Tanks={581,581,99999,65}
+    load("FrameSort/Configuration/Panels/SpecPriority.lua","FrameSort",a)
+    local panel=c.Panels.SpecPriority:Build({name="FrameSort"})
+    local order=db.Options.Sorting.SpecPriority.Tanks
+    eq(#order,6);eq(order[1],581)
+    local row,ghost
+    for _,f in ipairs(frames) do if f.scripts.OnDragStart and not row then row=f end end
+    assert(row)
+    row.scripts.OnDragStart()
+    for _,f in ipairs(frames) do if f.scripts.OnUpdate then ghost=f end end
+    assert(ghost);panel.scripts.OnHide()
+    eq(ghost.scripts.OnUpdate,nil);eq(ghost.shown,false)
+    row.scripts.OnDragStop();eq(order[1],581);eq(runs,0)
+    row.scripts.OnDragStart();change(c.Specs.Type.Healer)
+    eq(ghost.scripts.OnUpdate,nil);eq(#db.Options.Sorting.SpecPriority.Healers,6)
+    row.scripts.OnDragStop();eq(runs,0);eq(notified,0)
+end)
+
+test('FrameSort spacing input rejects NaN and keeps unchanged values stable',function()
+    local a,db=configurationFixture();a.DB=db
+    local s=a.Configuration;s.Panels={};s.VerticalSpacing=12;s.TextBlock=function() return {} end
+    local calls=0;s.NotifyChanged=function() calls=calls+1 end
+    s.RegisterConfigurationChangedCallback=function(_,fn) assert(type(fn)=="function") end
+    local schedules=0
+    a.Scheduling={Scheduler={RunWhenCombatEnds=function() schedules=schedules+1 end}}
+    a.Modules.Sorting={Run=function() end}
+    a.Locale={Current=setmetatable({},{__index=function(_,key) return key end})}
+    local globals={}
+    local function noop() end
+    local function make(name)
+        local f={scripts={},text="",value=0}
+        local mt={__index=function(_,k) if k=="CreateFontString" then return function() return make() end end if k:match("^Set") then return noop end end}
+        function f:GetName() return name end
+        function f:SetScript(event,fn) self.scripts[event]=fn end
+        function f:SetText(value) self.text=tostring(value) end
+        function f:GetText() return self.text end
+        function f:SetValue(value) self.value=value end
+        function f:SetFontObject(value) self.font=value end
+        return setmetatable(f,mt)
+    end
+    a.WoW.Api.CreateFrame=function(_,name)
+        local f=make(name)
+        if name then globals[name]={old=_G[name]};_G[name]=f end
+        return f
+    end
+    load("FrameSort/Configuration/Panels/Spacing.lua","FrameSort",a)
+    s.Panels.Spacing:Build({name="FrameSort"})
+    local slider=_G.FrameSortSldPartyXSpacing
+    slider.scripts.OnValueChanged(slider,0,true);eq(calls,0)
+    slider.scripts.OnValueChanged(slider,0/0,true);eq(calls,0);eq(slider.EditBox.font,"GameFontRed")
+    slider.scripts.OnValueChanged(slider,5,true);eq(db.Options.Spacing.Party.Horizontal,5);eq(calls,1);eq(schedules,1)
+    slider.scripts.OnValueChanged(slider,5,true);eq(calls,1)
+    for name,v in pairs(globals) do _G[name]=v.old end
+end)
+
 print('Integration contracts: '..count..' passed')

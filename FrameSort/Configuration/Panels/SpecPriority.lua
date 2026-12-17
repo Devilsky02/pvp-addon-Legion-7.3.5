@@ -27,6 +27,8 @@ local listFrame
 
 local dragIndex = nil
 local dropIndex = nil
+local dragOrder = nil
+local EnsureRows
 
 local rows = {}
 local dragGhost = nil
@@ -48,15 +50,8 @@ local function SpecName(specId)
     local class = spec and wow.GetClassInfo and wow.GetClassInfo(spec.ClassId)
     local _, name
     if wow.GetSpecializationInfoByID then _, name = wow.GetSpecializationInfoByID(specId) end
-    if class and name then return string.format("%s - %s", class, name) end
-    return name or string.format("Spec Id %d", specId)
-end
-
-local function HasSpec(specId)
-    if not fsSpecs:GetSpecInfo(specId) then return false end
-    if not wow.GetSpecializationInfoByID then return true end
-    local id, name = wow.GetSpecializationInfoByID(specId)
-    return id == specId and name ~= nil
+    if type(class) == "string" and type(name) == "string" then return string.format("%s - %s", class, name) end
+    return type(name) == "string" and name or string.format("Spec Id %d", specId)
 end
 
 local function Move(tbl, from, to)
@@ -87,12 +82,19 @@ local function EnsureDbOrder(specType)
 
     local priority = addon.DB.Options.Sorting.SpecPriority[key]
 
-    if #priority > 0 then
-        return priority
+    local seen, write = {}, 1
+    local count = #priority
+    for i = 1, count do
+        local id = priority[i]
+        local info = fsSpecs:GetSpecInfo(id)
+        if info and info.Type == specType and not seen[id] then
+            priority[write], seen[id] = id, true
+            write = write + 1
+        end
     end
-
+    for i = write, count do priority[i] = nil end
     for _, info in ipairs(fsSpecs.Specs) do
-        if info.Type == specType and info.SpecId and HasSpec(info.SpecId) then
+        if info.Type == specType and not seen[info.SpecId] then
             priority[#priority + 1] = info.SpecId
         end
     end
@@ -201,8 +203,14 @@ local function GetDropIndex(order)
     return math.min(#order + 1, math.max(1, slot))
 end
 
+local function CancelDrag()
+    dragIndex, dropIndex, dragOrder = nil, nil, nil
+    if dragGhost then dragGhost:Hide(); dragGhost:SetScript("OnUpdate", nil) end
+    if insertLine then insertLine:Hide() end
+end
+
 local function UpdateDragVisuals()
-    if not dragIndex then
+    if not dragIndex or not dragOrder then
         return
     end
 
@@ -216,7 +224,7 @@ local function UpdateDragVisuals()
     dragGhost:ClearAllPoints()
     dragGhost:SetPoint("CENTER", wow.UIParent, "BOTTOMLEFT", x + 30, y)
 
-    local order = EnsureDbOrder(selectedType)
+    local order = dragOrder
     dropIndex = GetDropIndex(order)
 
     if not dropIndex then
@@ -259,12 +267,7 @@ local function Refresh()
         return
     end
 
-    -- clean up the db if we have existing unknown specs
-    for i = #order, 1, -1 do
-        if not HasSpec(order[i]) then
-            table.remove(order, i)
-        end
-    end
+    EnsureRows(#order)
 
     for i = 1, #order do
         local row = rows[i]
@@ -335,6 +338,8 @@ local function CreateRow(index, list)
 
         assert(dragGhost)
 
+        CancelDrag()
+        dragOrder = EnsureDbOrder(selectedType)
         dragIndex = row.SpecIndex
         dropIndex = row.SpecIndex
 
@@ -344,6 +349,7 @@ local function CreateRow(index, list)
 
         dragGhost.Text:SetTextColor(r, g, b)
         dragGhost.Text:SetText(SpecName(row.SpecId))
+        dragGhost:SetScript("OnUpdate", UpdateDragVisuals)
         dragGhost:Show()
 
         UpdateDragVisuals()
@@ -357,13 +363,10 @@ local function CreateRow(index, list)
         assert(dragGhost)
         assert(insertLine)
 
-        dragGhost:Hide()
-        insertLine:Hide()
-
-        local order = EnsureDbOrder(selectedType)
-        if dropIndex and dropIndex ~= dragIndex then
-            -- swap the items
-            Move(order, dragIndex, dropIndex)
+        local order, from, to = dragOrder, dragIndex, dropIndex
+        CancelDrag()
+        if order and to and to ~= from and to ~= from + 1 then
+            Move(order, from, to)
 
             -- reset the spec order cache
             fsCompare:InvalidateCache()
@@ -375,15 +378,13 @@ local function CreateRow(index, list)
             fsRun:Run()
         end
 
-        dragIndex = nil
-        dropIndex = nil
         Refresh()
     end)
 
     return row
 end
 
-local function EnsureRows(count)
+EnsureRows = function(count)
     -- create missing rows
     for i = (#rows + 1), count do
         rows[i] = CreateRow(i, listFrame)
@@ -439,7 +440,7 @@ function M:Build(parent)
     dragGhost:SetFrameStrata("TOOLTIP")
     dragGhost:SetSize(260, 22)
     dragGhost:Hide()
-    dragGhost:SetScript("OnUpdate", UpdateDragVisuals)
+    panel:SetScript("OnHide", CancelDrag)
 
     dragGhost.Text = dragGhost:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     dragGhost.Text:SetPoint("LEFT", 8, 0)
@@ -457,9 +458,8 @@ function M:Build(parent)
     local ddType = fsConfig:Dropdown(panel, types, function()
         return selectedType
     end, function(value)
+        CancelDrag()
         selectedType = value
-        local order = EnsureDbOrder(selectedType)
-        EnsureRows(#order)
         Refresh()
     end, function(value)
         return SpecTypeLabel(value)
@@ -472,7 +472,8 @@ function M:Build(parent)
     reset:SetPoint("TOPLEFT", listFrame, "BOTTOMLEFT", 0, -fsConfig.VerticalSpacing)
     reset:SetText(L["Reset this type"])
     reset:SetScript("OnClick", function()
-        -- reset to default  order
+        CancelDrag()
+        -- reset to default order
         ResetDbOrder(selectedType)
 
         -- refresh the rows
@@ -488,8 +489,6 @@ function M:Build(parent)
         fsRun:Run()
     end)
 
-    local order = EnsureDbOrder(selectedType)
-    EnsureRows(#order)
     Refresh()
     return panel
 end

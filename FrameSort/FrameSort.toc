@@ -11,7 +11,7 @@
 ## Notes-zhTW: 將玩家框架放置在團隊/團隊框架的頂部/中間/底部（可配置）。
 ## Author: Verz
 ## Version: 7.18.13-Legion-UWoW-R10-SecureRecovery
-## SavedVariables: FrameSortDB
+## SavedVariables: FrameSortDB, FrameSortDBBackup
 ## IconTexture: Interface\AddOns\FrameSort\Media\icon.blp
 ## OptionalDeps: ATT, Uwow_AIO_Fix, SortGroup, sArena, BattleGroundEnemies, Cell, ElvUI, Gladdy, Gladius, GladiusEx, Grid2, ShadowedUnitFrames
 ## X-Curse-Project-ID: 709847
