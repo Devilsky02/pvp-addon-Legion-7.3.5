@@ -104,3 +104,50 @@ for aura,summon in pairs(data.TotemAuras) do
     assert(type(data.TotemSummonDurations[summon])=="number" and data.TotemSummonDurations[summon]>0)
 end
 print("PASS warning/priority lists and totem aura-to-summon links")
+
+-- Totem fallback is an estimate, never a replacement for a real aura timer.
+-- Run the actual source tracker and resolver without frames or game API.
+local clock=100
+GetTime=function() return clock end
+local guids={player="owner",target="recipient",totem="t1",other="otherOwner"}
+UnitGUID=function(unit) return guids[unit] end
+GetSpellInfo=function(id) return tostring(id) end
+GetTotemInfo=function(slot)
+    if slot==1 then return true,"98008",99,6 end
+    return false
+end
+local first=assert(source:find("local function AuraTime(value)",1,true))
+local refresh=assert(source:find("local function RefreshTotemTimers(self)",first,true))
+local observe=assert(source:find("local function ObserveTotem(self,",refresh,true))
+local last=assert(source:find("function BigDebuffs:TotemUpdate()",observe,true))
+local timer,record=assert(loadstring("local data=...\n"..source:sub(first,refresh-1).."\nlocal function RefreshTotemTimers() end\n"..source:sub(observe,last-1).."\nreturn TotemTime,ObserveTotem","@BigDebuffs/totems"))(data)
+local function checkTimer(id,d,e,caster,unit,expectedD,expectedE,expectedSource)
+    local actualD,actualE,actualSource=timer(id,d,e,caster,unit)
+    eq(actualD,expectedD);eq(actualE,expectedE);eq(actualSource,expectedSource)
+end
+local owner={}
+checkTimer(98007,4,103,"player","target",4,103,"aura")
+checkTimer(98007,4,99,"player","target",4,99,nil)
+checkTimer(98007,0,0,"player","target",6,105,"own totem")
+checkTimer(98007,0,0,nil,"target",0,0,nil)
+record(owner,"SPELL_SUMMON","owner","t1",98008)
+record(owner,"SPELL_AURA_APPLIED","t1","recipient",98007)
+clock=101
+-- Target-specific summon started at 100, unlike the owner slot.
+checkTimer(98007,0,0,"player","target",6,106,"summon estimate (aura event)")
+checkTimer(98007,0,0,"totem","target",6,106,"summon estimate (totem GUID)")
+record(owner,"SPELL_SUMMON","otherOwner","t2",98008)
+record(owner,"SPELL_AURA_APPLIED","t2","recipient",98007)
+checkTimer(98007,0,0,nil,"target",0,0,nil)
+checkTimer(98007,0,0,"player","target",6,106,"summon estimate (aura event)")
+record(owner,"SPELL_AURA_REMOVED","t1","recipient",98007)
+-- Remaining source belongs to someone else; do not substitute own slot.
+checkTimer(98007,0,0,"player","target",0,0,nil)
+checkTimer(98007,0,0,nil,"target",6,107,"summon estimate (aura event)")
+record(owner,"UNIT_DESTROYED",nil,"t2")
+checkTimer(98007,0,0,nil,"target",0,0,nil)
+clock=107
+checkTimer(98007,0,0,"totem","target",0,0,nil)
+checkTimer(999999,0,0,"player","target",0,0,nil)
+print("PASS totem timer precedence, target ownership, ambiguity, expiry and destruction")
+
