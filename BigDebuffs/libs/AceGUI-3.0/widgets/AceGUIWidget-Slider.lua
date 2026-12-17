@@ -2,7 +2,7 @@
 Slider Widget
 Graphical Slider, like, for Range values.
 -------------------------------------------------------------------------------]]
-local Type, Version = "Slider", 26
+local Type, Version = "Slider", 27
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -140,7 +140,7 @@ Methods
 local methods = {
 	["OnAcquire"] = function(self)
 		self:SetWidth(200)
-		self:SetHeight(44)
+		self:SetHeight(48)
 		self:SetDisabled(false)
 		self:SetIsPercent(nil)
 		self:SetSliderValues(0,100,1)
@@ -244,7 +244,7 @@ local function Constructor()
 	label:SetPoint("TOPLEFT")
 	label:SetPoint("TOPRIGHT")
 	label:SetJustifyH("CENTER")
-	label:SetHeight(15)
+	label:SetHeight(16)
 
 	local slider = CreateFrame("Slider", nil, frame)
 	slider:SetOrientation("HORIZONTAL")
@@ -252,7 +252,7 @@ local function Constructor()
 	slider:SetHitRectInsets(0, 0, -10, 0)
 	slider:SetBackdrop(SliderBackdrop)
 	slider:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
-	slider:SetPoint("TOP", label, "BOTTOM")
+	slider:SetPoint("TOP", label, "BOTTOM", 0, -2)
 	slider:SetPoint("LEFT", 3, 0)
 	slider:SetPoint("RIGHT", -3, 0)
 	slider:SetValue(0)
@@ -290,7 +290,7 @@ local function Constructor()
 		lowtext     = lowtext,
 		hightext    = hightext,
 		editbox     = editbox,
-		alignoffset = 25,
+		alignoffset = 26,
 		frame       = frame,
 		type        = Type
 	}
