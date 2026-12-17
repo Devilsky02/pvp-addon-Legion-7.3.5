@@ -42,6 +42,8 @@ local function AddSubCategory(parentCategory, panel)
 end
 
 function fsConfig:RegisterConfigurationChangedCallback(callback)
+    if type(callback) ~= "function" then return end
+    for _, existing in ipairs(callbacks) do if existing == callback then return end end
     callbacks[#callbacks + 1] = callback
 end
 
