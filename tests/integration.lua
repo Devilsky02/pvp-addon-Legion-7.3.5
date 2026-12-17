@@ -1313,4 +1313,85 @@ test('FrameSort header providers preserve event fallback when HookScript fails',
     CellPartyFrameHeader=saved
 end)
 
+
+-- Model hooksecurefunc's post-hook wrapper and method replacement, not secure execution.
+local function arenaHookFixture()
+    local a=providerFixture()
+    local ev=a.WoW.Events
+    ev.PLAYER_ENTERING_WORLD="world";ev.GROUP_ROSTER_UPDATE="roster"
+    ev.ARENA_PREP_OPPONENT_SPECIALIZATIONS="prep"
+    local f={a=a,installs=0,fail=false,errors=0}
+    a.Logging.Log.Error=function() f.errors=f.errors+1 end
+    a.WoW.Api.hooksecurefunc=function(owner,method,callback)
+        if f.fail then error("hook unavailable") end
+        f.installs=f.installs+1
+        local original=owner[method]
+        owner[method]=function(...) original(...);callback(...) end
+    end
+    return f
+end
+
+test('FrameSort arena method hooks recover after owner or method replacement',function()
+    local f=arenaHookFixture()
+    local a=f.a
+    local oldG,oldX=Gladius,GladiusEx
+    local currentGladdy
+    a.WoW.ExternalLibrary=function(name) eq(name,"Gladdy");return currentGladdy end
+    local noop=function() end
+    local setters={
+        {"Gladius","UpdateUnit",function(v) Gladius=v end},
+        {"GladiusEx","UpdateFrames",function(v) GladiusEx=v end},
+        {"Gladdy","UpdateFrame",function(v) currentGladdy=v end},
+    }
+    for _,cfg in ipairs(setters) do
+        local name,method,set=unpack(cfg)
+        local p=a.Providers[name]
+        local calls=0
+        p:RegisterRequestSortCallback(function() calls=calls+1 end)
+        set(nil);p:Init();p:ProcessEvent("opponent");eq(calls,1)
+        local owner={[method]=noop};set(owner)
+        local before=f.installs
+        p:ProcessEvent("opponent");eq(calls,2);eq(f.installs,before+1)
+        p:Init();p:ProcessEvent("opponent");eq(calls,2);eq(f.installs,before+1)
+        owner[method]();eq(calls,3)
+        local stale=owner[method];owner[method]=noop
+        p:ProcessEvent("opponent");eq(calls,4);eq(f.installs,before+2)
+        stale();eq(calls,4);owner[method]();eq(calls,5)
+        local second={[method]=noop};set(second);f.fail=true
+        p:ProcessEvent("opponent");eq(calls,6)
+        owner[method]();eq(calls,6)
+        f.fail=false;p:ProcessEvent("opponent");eq(calls,7)
+        second[method]();eq(calls,8)
+        p:ProcessEvent("opponent");eq(calls,8);eq(f.installs,before+3)
+    end
+    eq(f.errors,3)
+    Gladius,GladiusEx=oldG,oldX
+end)
+
+test('FrameSort BGE tracks arena and roster hooks independently',function()
+    local f=arenaHookFixture()
+    local a=f.a
+    local old=BattleGroundEnemies
+    local visible={IsVisible=function() return true end}
+    local noop=function() end
+    BattleGroundEnemies={Enemies=visible,Allies=visible,UpdateArenaPlayers=noop}
+    load("FrameSort/Providers/BattleGroundEnemies.lua","FrameSort",a)
+    local p=a.Providers.BattleGroundEnemies
+    local calls=0;p:RegisterRequestSortCallback(function() calls=calls+1 end)
+    p:Init();p:Init();eq(f.installs,1)
+    p:ProcessEvent("opponent");eq(calls,0)
+    p:ProcessEvent("roster");eq(calls,1)
+    BattleGroundEnemies.UpdateArenaPlayers();eq(calls,2)
+    BattleGroundEnemies.GROUP_ROSTER_UPDATE=noop
+    p:ProcessEvent("roster");eq(calls,3);eq(f.installs,2)
+    p:ProcessEvent("roster");eq(calls,3)
+    BattleGroundEnemies.GROUP_ROSTER_UPDATE();eq(calls,4)
+    local stale=BattleGroundEnemies
+    BattleGroundEnemies={Enemies=visible,Allies=visible,UpdateArenaPlayers=noop,GROUP_ROSTER_UPDATE=noop}
+    p:ProcessEvent("world");eq(calls,5);eq(f.installs,4)
+    stale.UpdateArenaPlayers();stale.GROUP_ROSTER_UPDATE();eq(calls,5)
+    BattleGroundEnemies.UpdateArenaPlayers();BattleGroundEnemies.GROUP_ROSTER_UPDATE();eq(calls,7)
+    BattleGroundEnemies=old
+end)
+
 print('Integration contracts: '..count..' passed')
