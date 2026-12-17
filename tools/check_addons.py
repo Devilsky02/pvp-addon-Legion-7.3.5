@@ -19,6 +19,8 @@ def main():
     args = parser.parse_args()
     errors, counts = [], collections.Counter()
     graph = {}
+    load_graph = collections.defaultdict(set)
+    addon_files = {}
     version = subprocess.run([args.luac, '-v'], capture_output=True, text=True, check=True)
     assert 'Lua 5.1.5' in version.stdout + version.stderr, 'Lua 5.1.5 is required'
 
@@ -32,6 +34,8 @@ def main():
         target = (source.parent / value.replace('\\', '/')).resolve()
         if not target.is_relative_to(ROOT / source.relative_to(ROOT).parts[0]) or not target.is_file():
             errors.append(f'{source.relative_to(ROOT)}: missing/unsafe reference {value}')
+        else:
+            load_graph[source].add(target)
 
     with tempfile.TemporaryDirectory() as temp:
         snippet = pathlib.Path(temp) / 'snippet.lua'
@@ -39,6 +43,7 @@ def main():
             folder = ROOT / name
             toc = folder / (name + '.toc')
             graph[name] = set()
+            addon_files[name] = []
             fields = {}
             for line in toc.read_text(encoding='utf-8-sig').splitlines():
                 if line.startswith('##') and ':' in line:
@@ -58,6 +63,10 @@ def main():
             for file in sorted(folder.rglob('*')):
                 if not file.is_file():
                     continue
+                if file.is_symlink():
+                    errors.append(f'{file.relative_to(ROOT)}: symlink is not allowed in addon packages')
+                    continue
+                addon_files[name].append(file)
                 counts['files'] += 1
                 if file.suffix.lower() == '.lua':
                     counts['lua'] += 1
@@ -77,6 +86,24 @@ def main():
                             counts['inline_lua'] += 1
                             snippet.write_text('return function(self, ...)\n' + elem.text + '\nend\n', encoding='utf-8')
                             compile_lua(snippet, f'{file.relative_to(ROOT)}:{tag}')
+            # Bindings.xml is loaded automatically by the client, not through TOC.
+            roots = [toc]
+            bindings = folder / 'Bindings.xml'
+            if bindings.is_file():
+                roots.append(bindings)
+            reachable = set()
+            pending = roots[:]
+            while pending:
+                current = pending.pop()
+                if current in reachable:
+                    continue
+                reachable.add(current)
+                pending.extend(load_graph[current] - reachable)
+            unreferenced = [file.relative_to(ROOT).as_posix() for file in addon_files[name]
+                            if file.suffix.lower() in ('.lua', '.xml') and file not in reachable]
+            counts['unreferenced_scripts'] += len(unreferenced)
+            for path in unreferenced:
+                print(f'  Review unreferenced Lua/XML (not deleted): {path}')
             print(f'{name}: {fields.get("version")} | Interface {fields.get("interface")} | internal deps {sorted(graph[name])}')
 
     def visit(node, stack):
@@ -92,12 +119,22 @@ def main():
     if errors:
         raise SystemExit('\n'.join(errors))
     if args.package:
-        args.package.mkdir(parents=True, exist_ok=True)
+        destination = args.package.resolve()
+        if any(destination.is_relative_to(ROOT / name) for name in ADDONS):
+            raise SystemExit('Package output must be outside all addon folders')
+        destination.mkdir(parents=True, exist_ok=True)
         for name in ADDONS:
-            with zipfile.ZipFile(args.package / f'{name}-Legion.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
-                for path in sorted((ROOT / name).rglob('*')):
-                    if path.is_file():
-                        archive.write(path, path.relative_to(ROOT))
+            target = destination / f'{name}-Legion.zip'
+            expected = [path.relative_to(ROOT).as_posix() for path in addon_files[name]]
+            with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
+                for path in addon_files[name]:
+                    archive.write(path, path.relative_to(ROOT))
+            with zipfile.ZipFile(target) as archive:
+                if archive.namelist() != expected or archive.testzip() is not None:
+                    raise SystemExit(f'{target.name}: archive contents failed validation')
+                if f'{name}/{name}.toc' not in expected:
+                    raise SystemExit(f'{target.name}: addon TOC missing')
+            print(f'Package verified: {target.name} ({len(expected)} files)')
     print('Static checks passed (not a WoW API or taint simulation).')
 
 
