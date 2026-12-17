@@ -68,3 +68,21 @@ All original authors retain their respective copyrights. Each addon remains subj
 This is a non-commercial community project and is not affiliated with the original addon developers.
 
 All credits go to the original addon developers. I do not claim ownership of the original addons.
+
+## Release candidate / установка
+
+The collection targets Legion 7.3.5 (TOC Interface 70300). The individual
+addon versions remain in their TOC files. The collection build is identified
+by its Git revision; see [build and verification instructions](tests/README.md).
+
+For an authorized local build, extract the five addon folders directly into
+`World of Warcraft/Interface/AddOns`. Keep the folder names `ATT`,
+`BigDebuffs`, `FrameSort`, `OmniBar`, and `sArena`. Back up `WTF`
+before replacing existing addons. Do not overwrite saved settings with a
+fresh profile unless desired. The packages contain no client files or
+SavedVariables. Optional dependencies are not bundled.
+
+CI validates Lua 5.1, XML, TOC, selected integration and data contracts, and
+ZIP integrity/reproducibility. This is not a native client combat or taint test.
+Original distribution permissions and required license notices must be reviewed
+before publishing a public release; this build process does not publish one.
