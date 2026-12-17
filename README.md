@@ -65,3 +65,5 @@ The project focuses on compatibility, bug fixes, optimization, and preservation 
 All original authors retain their respective copyrights. Each addon remains subject to its original license.
 
 This is a non-commercial community project and is not affiliated with the original addon developers.
+
+All credits go to the original addon developers. I do not claim ownership of the original addons.
