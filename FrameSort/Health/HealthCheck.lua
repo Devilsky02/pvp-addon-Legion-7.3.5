@@ -9,6 +9,7 @@ local fsConfig = addon.Configuration
 local fsFrame = addon.WoW.Frame
 local fsLuaEx = addon.Language.LuaEx
 local L = addon.Locale.Current
+local fsLog = addon.Logging.Log
 ---@class HealthChecker
 local M = {}
 addon.Health.HealthCheck = M
@@ -41,7 +42,10 @@ local function CheckSortingFunctionsTampered()
     local isTampered, tamperedAddonName = nil, nil
 
     for _, f in ipairs(functions) do
-        local issecure, taintedAddon = wow.issecurevariable(f)
+        local issecure, taintedAddon = true, nil
+        if type(wow.issecurevariable) == "function" and type(wow[f]) == "function" then
+            issecure, taintedAddon = wow.issecurevariable(f)
+        end
 
         if not issecure and not IsSafeAddon(taintedAddon) then
             isTampered = true
@@ -59,7 +63,11 @@ local function CheckSortingFunctionsTampered()
 end
 
 local function ConflictingAddons()
-    if not fsProviders.Blizzard:Enabled() then
+    -- SortGroup disables FrameSort's positional actions regardless of frame provider.
+    if addon.WoW.SortGroupActive() or wowEx.IsAddOnEnabled("SortGroup") then
+        return "SortGroup"
+    end
+    if type(wow.issecurevariable) ~= "function" or not fsProviders.Blizzard:Enabled() then
         return nil
     end
 
@@ -87,11 +95,6 @@ local function ConflictingAddons()
         end
     end
 
-    -- running both at the same time would cause issues
-    if wow.GetAddOnEnableState("SortGroup") ~= 0 then
-        return "SortGroup"
-    end
-
     return nil
 end
 
@@ -111,42 +114,40 @@ local function CanSeeFrames()
         return true
     end
 
-    for _, provider in pairs(fsProviders:EnabledNotSelfManaged()) do
+    local function Visible(frame)
+        if not frame or fsFrame:IsForbidden(frame) or type(frame.IsVisible) ~= "function" then return false end
+        local ok, visible = pcall(frame.IsVisible, frame)
+        return ok and not not visible
+    end
+    local function ProviderVisible(provider)
         local containers = provider:Containers()
-
+        if type(containers) ~= "table" then return false end
         for _, container in ipairs(containers) do
-            local frames = (container.Frames and container:Frames()) or fsFrame:ExtractUnitFrames(container.Frame)
-            local anyVisible = fsEnumerable:From(frames):Any(function(frame)
-                return frame:IsVisible()
-            end)
-
-            if anyVisible then
-                return true
-            end
-
-            if container.IsGrouped and container:IsGrouped() then
-                local groups = fsFrame:ExtractGroups(container.Frame)
-                local anyVisibleInGroup = fsEnumerable
-                    :From(groups)
-                    :Map(function(group)
-                        return fsFrame:ExtractUnitFrames(group)
-                    end)
-                    :Flatten()
-                    :Any(function(frame)
-                        return frame:IsVisible()
-                    end)
-
-                if anyVisibleInGroup then
-                    return true
+            if container.Frame and not fsFrame:IsForbidden(container.Frame) then
+                local frames = (type(container.Frames) == "function" and container:Frames()) or fsFrame:ExtractUnitFrames(container.Frame)
+                for _, frame in ipairs(frames or {}) do if Visible(frame) then return true end end
+                if type(container.IsGrouped) == "function" and container:IsGrouped() then
+                    for _, group in ipairs(fsFrame:ExtractGroups(container.Frame)) do
+                        for _, frame in ipairs(fsFrame:ExtractUnitFrames(group)) do
+                            if Visible(frame) then return true end
+                        end
+                    end
                 end
             end
         end
+        return false
     end
 
-    for _, provider in pairs(fsProviders:EnabledSelfManaged()) do
-        if provider:IsVisible() then
-            return true
-        end
+    for _, provider in ipairs(fsProviders:EnabledNotSelfManaged()) do
+        local ok, visible = pcall(ProviderVisible, provider)
+        if ok and visible then return true end
+        if not ok then fsLog:ErrorOnce("HealthCheck provider %s: %s", tostring(provider:Name()), tostring(visible)) end
+    end
+
+    for _, provider in ipairs(fsProviders:EnabledSelfManaged()) do
+        local ok, visible = pcall(provider.IsVisible, provider)
+        if ok and visible then return true end
+        if not ok then fsLog:ErrorOnce("HealthCheck provider %s: %s", tostring(provider:Name()), tostring(visible)) end
     end
 
     return false
@@ -173,8 +174,8 @@ end
 local function CheckOnlyUsingBlizzard()
     local anyOtherProviderEnabled = false
 
-    for _, provider in pairs(fsProviders.All) do
-        if provider ~= fsProviders.Blizzard and provider:Enabled() then
+    for _, provider in ipairs(fsProviders:Enabled()) do
+        if provider ~= fsProviders.Blizzard then
             anyOtherProviderEnabled = true
             break
         end
