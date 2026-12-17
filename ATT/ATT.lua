@@ -652,18 +652,20 @@ end
 -- FrameSort reads only the confirmed spec; neither addon writes the other's tables.
 function ATT:GetFrameSortSpec(unit)
  local guid=type(unit)=='string' and UnitGUID(unit);local m=guid and A.members and A.members[guid]
- if m and A.specOwner[m.spec]==m.class then return m.spec end
+ if m and type(m.spec)=="number" and type(m.class)=="string" and A.specOwner[m.spec]==m.class then return m.spec end
 end
 local function frameSortChanged() A.frameSortChanged=true end
 function A.registerFrameSort()
- local api=FrameSortApi;local sorting
- if type(api)=='table' then for _,key in ipairs({'v3','v2','v1'}) do
-  local candidate=api[key] and api[key].Sorting
-  if candidate and type(candidate.RegisterPostSortCallback)=='function' then sorting=candidate;break end
- end end
- if sorting and sorting~=A.frameSortRegistered and type(sorting.RegisterPostSortCallback)=='function' then
-  local ok,result=pcall(sorting.RegisterPostSortCallback,sorting,frameSortChanged)
-  if ok and result~=false then A.frameSortRegistered=sorting end
+ local api=FrameSortApi
+ if type(api)~="table" then return end
+ for _,key in ipairs({"v3","v2","v1"}) do
+  local version=api[key]
+  local sorting=type(version)=="table" and version.Sorting
+  if type(sorting)=="table" and type(sorting.RegisterPostSortCallback)=="function" then
+   if sorting==A.frameSortRegistered then return end
+   local ok,result=pcall(sorting.RegisterPostSortCallback,sorting,frameSortChanged)
+   if ok and result~=false then A.frameSortRegistered=sorting;return end
+  end
  end
 end
 function A.inspectTick(t)
