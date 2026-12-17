@@ -1,0 +1,105 @@
+"""Validate Legion addons without redistributing client files."""
+import argparse
+import collections
+import pathlib
+import re
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+ADDONS = ('ATT', 'BigDebuffs', 'FrameSort', 'OmniBar', 'sArena')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--luac', default='luac5.1')
+    parser.add_argument('--package', type=pathlib.Path)
+    args = parser.parse_args()
+    errors, counts = [], collections.Counter()
+    graph = {}
+    version = subprocess.run([args.luac, '-v'], capture_output=True, text=True, check=True)
+    assert 'Lua 5.1.5' in version.stdout + version.stderr, 'Lua 5.1.5 is required'
+
+    def compile_lua(path, label):
+        p = subprocess.run([args.luac, '-p', str(path)], capture_output=True, text=True)
+        if p.returncode:
+            errors.append(f'{label}: {p.stderr.strip()}')
+
+    def reference(source, value):
+        counts['references'] += 1
+        target = (source.parent / value.replace('\\', '/')).resolve()
+        if not target.is_relative_to(ROOT / source.relative_to(ROOT).parts[0]) or not target.is_file():
+            errors.append(f'{source.relative_to(ROOT)}: missing/unsafe reference {value}')
+
+    with tempfile.TemporaryDirectory() as temp:
+        snippet = pathlib.Path(temp) / 'snippet.lua'
+        for name in ADDONS:
+            folder = ROOT / name
+            toc = folder / (name + '.toc')
+            graph[name] = set()
+            fields = {}
+            for line in toc.read_text(encoding='utf-8-sig').splitlines():
+                if line.startswith('##') and ':' in line:
+                    key, value = line[2:].split(':', 1)
+                    fields[key.strip().lower()] = value.strip()
+                elif line.strip() and not line.lstrip().startswith('#'):
+                    reference(toc, line.strip())
+            counts['toc'] += 1
+            if fields.get('interface') != '70300':
+                errors.append(f'{name}: Interface must be 70300')
+            for key in ('dependencies', 'requireddeps', 'deps', 'optionaldeps'):
+                for dep in re.split(r'[,\s]+', fields.get(key, '')):
+                    if dep in ADDONS:
+                        graph[name].add(dep)
+                    elif dep and key != 'optionaldeps':
+                        errors.append(f'{name}: external required dependency {dep}')
+            for file in sorted(folder.rglob('*')):
+                if not file.is_file():
+                    continue
+                counts['files'] += 1
+                if file.suffix.lower() == '.lua':
+                    counts['lua'] += 1
+                    compile_lua(file, file.relative_to(ROOT))
+                elif file.suffix.lower() == '.xml':
+                    counts['xml'] += 1
+                    try:
+                        root = ET.parse(file).getroot()
+                    except ET.ParseError as exc:
+                        errors.append(f'{file.relative_to(ROOT)}: {exc}')
+                        continue
+                    for elem in root.iter():
+                        tag = elem.tag.rsplit('}', 1)[-1]
+                        if tag in ('Script', 'Include') and elem.get('file'):
+                            reference(file, elem.get('file'))
+                        if (tag.startswith('On') or tag in ('Binding', 'Script')) and (elem.text or '').strip():
+                            counts['inline_lua'] += 1
+                            snippet.write_text('return function(self, ...)\n' + elem.text + '\nend\n', encoding='utf-8')
+                            compile_lua(snippet, f'{file.relative_to(ROOT)}:{tag}')
+            print(f'{name}: {fields.get("version")} | Interface {fields.get("interface")} | internal deps {sorted(graph[name])}')
+
+    def visit(node, stack):
+        if node in stack:
+            errors.append('Dependency cycle: ' + ' -> '.join(stack + [node]))
+            return
+        for dep in graph[node]:
+            visit(dep, stack + [node])
+
+    for node in ADDONS:
+        visit(node, [])
+    print(dict(counts))
+    if errors:
+        raise SystemExit('\n'.join(errors))
+    if args.package:
+        args.package.mkdir(parents=True, exist_ok=True)
+        for name in ADDONS:
+            with zipfile.ZipFile(args.package / f'{name}-Legion.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+                for path in sorted((ROOT / name).rglob('*')):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(ROOT))
+    print('Static checks passed (not a WoW API or taint simulation).')
+
+
+if __name__ == '__main__':
+    main()
