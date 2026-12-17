@@ -2710,4 +2710,48 @@ test('AceDB backs up nonstring profile keys without modifying valid profile tabl
     end
 end)
 
+
+test('ATT timer refresh skips identical visual writes and respects invalidation',function()
+    local updates,swipes,texts=0,0,0
+    local update=aceSlice("ATT/ATT.lua","local function updateIcon(icon,m,t)","local function isRaidGr()",
+        "local A, setCD=...; local db={castFlash=true}; local hasMethod=function(o,k) return type(o[k])=='function' end",
+        "return updateIcon",{advance=function(st,t) if st.endAt and t>=st.endAt then st.endAt=nil;st.charges=st.max end end},
+        function() updates=updates+1 end)
+    local icon={abilityID=1,cd={SetDrawSwipe=function() swipes=swipes+1 end,SetHideCountdownNumbers=function() end},
+        chargesText={SetText=function(_,v) texts=texts+1 end}}
+    local m={states={[1]={endAt=20,duration=10,max=2,charges=1}}}
+    update(icon,m,10);eq(updates,1);eq(texts,1)
+    for i=1,50 do update(icon,m,10+i/100) end
+    eq(updates,1);eq(texts,1);eq(swipes,1)
+    icon.timerKey=nil;update(icon,m,12);eq(updates,2);eq(texts,2)
+    update(icon,m,20);eq(updates,3);eq(texts,3);eq(icon.active,nil)
+    m.states[1]=nil;update(icon,m,21);update(icon,m,22);eq(updates,4);eq(texts,4)
+    icon.passiveMedallion=true;update(icon,m,23);update(icon,m,24);eq(updates,5);eq(texts,5)
+end)
+
+test('OmniBar visible aura scan resolves enemy once and retains removal callbacks',function()
+    local gets,names,changes=0,0,0
+    local state={auras={},visibleEvidence={[3]=true}}
+    local list={1,2}
+    local engine={Get=function() gets=gets+1;return state end,
+        HasAura=function() return false end,
+        Aura=function(_,s,id,active,now,notify)
+            eq(s,state);changes=changes+1
+            if notify then notify({id=id}) end
+        end}
+    local rules={modeAuras={[1]=true},auraEvidence={[2]=true,[3]=true},priorityAuras={}}
+    local synced=0
+    local observe=aceSlice("OmniBar/OmniBar.lua","local function ObserveVisibleAuras(bar,unit)","function OmniBar_OnEvent",
+        "local Engine,Rules,SyncEnemyCooldown,UnitAura,GetUnitName=...; local IsHostilePlayer=function() return true end; local UnitGUID=function() return 'G' end; local GetTime=function() return 10 end; local UnitIsVisible=function() return true end",
+        "return ObserveVisibleAuras",engine,rules,function() synced=synced+1 end,
+        function(_,i) if list[i] then return "Aura",nil,nil,nil,nil,nil,30,"target",nil,nil,list[i] end end,
+        function() names=names+1;return "Enemy" end)
+    local bar={enemyState={G=state}}
+    observe(bar,"target");eq(gets,1);eq(names,1);eq(changes,3);eq(synced,3)
+    eq(state.visibleMode[1],true);eq(state.visibleEvidence[2],true);eq(state.visibleEvidence[3],nil)
+    eq(state.auras[2],30)
+    list={};observe(bar,"target");eq(gets,1);eq(changes,5);eq(synced,4)
+    eq(next(state.visibleMode),nil);eq(next(state.visibleEvidence),nil)
+end)
+
 print('Integration contracts: '..count..' passed')

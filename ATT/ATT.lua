@@ -936,16 +936,26 @@ local function updateIcon(icon,m,t)
  if icon.passiveMedallion then if icon.timerKey~='passive' then icon.active=nil;icon.starttime=0;icon.chargesText:SetText('');setCD(icon,0,0,false);icon.timerKey='passive' end;return end
  if icon.castFlashing and not db.castFlash then stopCastFlash(icon) end
  local st=m.states[icon.abilityID]
- if not st then local readyKey='ready:'..tostring(icon.maxcharges or '');if icon.timerKey~=readyKey then icon.timerKey=readyKey;icon.active=nil;icon.starttime=0;icon.chargesText:SetText(icon.maxcharges or '');setCD(icon,0,0,false);if hasMethod(icon.cd,'SetDrawSwipe') then icon.cd:SetDrawSwipe(not icon.cd.__MSQ_HidSwipe) end;if hasMethod(icon.cd,'SetHideCountdownNumbers') then icon.cd:SetHideCountdownNumbers(false) end end;return end
+ if not st then
+  local charges=icon.maxcharges or ''
+  if icon.timerKey~='ready' or icon.timerCharges~=charges then
+   icon.timerKey='ready';icon.timerCharges=charges;icon.active=nil;icon.starttime=0;icon.chargesText:SetText(charges);setCD(icon,0,0,false)
+   if hasMethod(icon.cd,'SetDrawSwipe') then icon.cd:SetDrawSwipe(not icon.cd.__MSQ_HidSwipe) end
+   if hasMethod(icon.cd,'SetHideCountdownNumbers') then icon.cd:SetHideCountdownNumbers(false) end
+  end
+  return
+ end
  A.advance(st,t)
  local ending=math.max(st.endAt or 0,st.lockEnd or 0)
  local remaining=math.max(0,ending-t)
- icon.active=remaining>0 or nil;icon.starttime=st.endAt and st.endAt-st.duration or 0
- if st.max>1 then icon.maxcharges=st.max;icon.chargesText:SetText(st.charges) else icon.maxcharges=nil;icon.chargesText:SetText('') end
- local key=tostring(ending)..':'..tostring(st.charges)..':'..tostring(st.duration)..':'..tostring(st.max)..':'..tostring(st.lockEnd)
- if key~=icon.timerKey then
-  icon.timerKey=key
-  if remaining>0 then local base=(st.lockEnd and st.lockEnd>(st.endAt or 0)) and (st.lockDuration or st.duration) or st.duration;local d=math.max(base,remaining);setCD(icon,ending-d,d,true) else setCD(icon,0,0,false) end
+ local active=remaining>0 or nil
+ icon.active=active;icon.starttime=st.endAt and st.endAt-st.duration or 0
+ icon.maxcharges=st.max>1 and st.max or nil
+ local charges=icon.maxcharges and st.charges or ''
+ if icon.timerKey~='state' or icon.timerCharges~=charges then icon.chargesText:SetText(charges) end
+ if icon.timerKey~='state' or icon.timerEnding~=ending or icon.timerCharges~=charges or icon.timerRawCharges~=st.charges or icon.timerDuration~=st.duration or icon.timerMax~=st.max or icon.timerLockEnd~=st.lockEnd or icon.timerLockDuration~=st.lockDuration or icon.timerActive~=active then
+  icon.timerKey='state';icon.timerEnding=ending;icon.timerCharges=charges;icon.timerRawCharges=st.charges;icon.timerDuration=st.duration;icon.timerMax=st.max;icon.timerLockEnd=st.lockEnd;icon.timerLockDuration=st.lockDuration;icon.timerActive=active
+  if active then local base=(st.lockEnd and st.lockEnd>(st.endAt or 0)) and (st.lockDuration or st.duration) or st.duration;local d=math.max(base,remaining);setCD(icon,ending-d,d,true) else setCD(icon,0,0,false) end
   if hasMethod(icon.cd,'SetDrawSwipe') then icon.cd:SetDrawSwipe(not icon.cd.__MSQ_HidSwipe and (st.charges==0 or (st.lockEnd or 0)>t)) end
   if hasMethod(icon.cd,'SetHideCountdownNumbers') then icon.cd:SetHideCountdownNumbers(st.max>1 and st.charges>0 and not (st.lockEnd and st.lockEnd>t)) end
  end
@@ -1333,7 +1343,7 @@ function ATT:UpdateAnchorGUID(unit,guid,specInspect)
  if type(anchor.frameGUID)=="string" and anchor.frameGUID~=guid then return end
  local m=memberFor(unit,guid); if not m then anchor:HideIcons();return end
  anchor.GUID=guid;anchor.class=m.class;anchor.spec=tostring(m.spec)
- local icons=anchor.icons;local num=1; local used={}
+ local icons=anchor.icons;local num=1; local used={};local t=GetTime()
  local function add(id,cd,n,entry)
   local displayID=id==208683 and A.medallionKind(m) or id
   local passive=displayID==196029
@@ -1345,8 +1355,8 @@ function ATT:UpdateAnchorGUID(unit,guid,specInspect)
   icon.cooldown=cd;icon.maxcharges=n>1 and n or nil;icon.inUse=true;icon.showing=nil
   icon.race=entry and entry.class=='RACIAL' and m.race or nil
   icon.excluded=entry and (entry.class=='RACIAL' or entry.class=='PVPTRINKET') or nil
-  if entry and not passive and (n>1 or m.states[id]) then A.state(m,id,GetTime()) end
-  self:ApplyIconTextureBorder(icon);updateIcon(icon,m,GetTime());num=num+1
+  if entry and not passive and (n>1 or m.states[id]) then A.state(m,id,t) end
+  self:ApplyIconTextureBorder(icon);updateIcon(icon,m,t);num=num+1
  end
  for _,e in ipairs(A.spell_db.PVPTRINKET) do if A.medallionEnabled(m,db) and A.applicable(m,e,false,true) then local cd,n=A.model(m,e);add(e.spellID,cd,n,e) end end
  for _,e in ipairs(A.spell_db.RACIAL) do if db.isEnabledRacial[e.spellID] and A.applicable(m,e,false,true) then local cd,n=A.model(m,e);add(e.spellID,cd,n,e) end end

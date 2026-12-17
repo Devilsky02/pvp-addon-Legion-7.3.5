@@ -517,7 +517,7 @@ function OmniBar_OnUpdate(self, elapsed)
     end
     if not list and not self.restorePending then return end
     self.expiryBatch = true
-    for i = #(list or {}), 1, -1 do
+    for i = list and #list or 0, 1, -1 do
         if self.testing ~= wasTesting then break end
         local icon = list[i]
         if icon and icon.active and icon.cooldown.finish and icon.cooldown.finish <= now then
@@ -703,16 +703,21 @@ local function ObserveVisibleAuras(bar,unit)
     -- UNIT_AURA can report removal immediately after application; do not drop the final snapshot.
     local state=bar.enemyState and bar.enemyState[guid]
     local visibleMode, visibleEvidence={},{}
+    local observed, notify
     -- Legion UnitAura returns spellID at position 11 (rank is still present).
     for i=1,40 do
         local name,_,_,_,_,_,expiration,caster,_,_,id=UnitAura(unit,i,"HELPFUL")
         if not name then break end
         if Rules.modeAuras[id] or (Rules.auraEvidence[id] and (not Rules.priorityAuras[id] or (caster and UnitGUID(caster)==guid))) then
-            state=Engine:Get(bar,guid,now,GetUnitName(unit,true))
-            if not state then return end
+            if not observed then
+                state=Engine:Get(bar,guid,now,GetUnitName(unit,true))
+                if not state then return end
+                observed=true
+            end
             if Rules.modeAuras[id] then visibleMode[id]=true else visibleEvidence[id]=true end
             if Rules.modeAuras[id] or not Engine:HasAura(state,id,now) then
-                Engine:Aura(state,id,true,now,function(changed) SyncEnemyCooldown(bar,state,changed) end)
+                notify=notify or function(changed) SyncEnemyCooldown(bar,state,changed) end
+                Engine:Aura(state,id,true,now,notify)
             end
             if Rules.auraEvidence[id] and type(expiration)=="number" and expiration>now then state.auras[id]=expiration end
         end
@@ -726,7 +731,10 @@ local function ObserveVisibleAuras(bar,unit)
             end
             state.visibleMode=visibleMode
             for id in pairs(state.visibleEvidence or {}) do
-                if not visibleEvidence[id] then Engine:Aura(state,id,false,now,function(changed) SyncEnemyCooldown(bar,state,changed) end) end
+                if not visibleEvidence[id] then
+                    notify=notify or function(changed) SyncEnemyCooldown(bar,state,changed) end
+                    Engine:Aura(state,id,false,now,notify)
+                end
             end
             state.visibleEvidence=visibleEvidence
         end
