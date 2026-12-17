@@ -129,10 +129,12 @@ local function CycleRoles(units, isFriendly, cycles, roles)
         roleArray = roles
     else
         -- already a set/map form
-        roleSet = roles
-
-        for role, _ in pairs(roles) do
-            roleArray[#roleArray + 1] = role
+        -- Match PublishCombatCycles: false-valued roles are excluded.
+        for role, selected in pairs(roles) do
+            if selected then
+                roleSet[role] = true
+                roleArray[#roleArray + 1] = role
+            end
         end
     end
 
