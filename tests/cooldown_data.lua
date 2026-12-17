@@ -277,3 +277,41 @@ A.context(member)
 assert(member.pvp and member.pvpInstance)
 print("PASS ATT recognizes all three context auras without treating world PvP as instanced PvP")
 
+-- Compare all primary racial slots using the actual sArena module, not a
+-- handwritten duplicate of its cooldown table.
+GetTime=function() return 1000 end
+GetSpellTexture=function(id) return id end
+UnitRace=function() return nil,nil end
+sArenaMixin={defaultSettings={profile={}}}
+sArenaFrameMixin={}
+load("sArena/Modules/Racials.lua")
+local races,roots,variants={},{},0
+for id,race in pairs(sArenaMixin.racialSpells) do
+    local canonical=O.cooldowns[id]
+    assert(canonical,"missing OmniBar racial "..id)
+    local rootID=canonical.parent or id
+    local entry=A.index[rootID]
+    assert(entry and entry.class=="RACIAL","missing ATT racial "..rootID)
+    local duration=O:GetDuration(id)
+    assert(entry.duration==duration,"ATT/OmniBar racial duration "..id)
+    local f=setmetatable({unit="arena1",parent={db={profile={racialCategories={[race]=true}}}},
+        Racial={Texture={SetTexture=function() end},Cooldown={SetCooldown=function(self,start,cd) self.cd=cd end}}},
+        {__index=sArenaFrameMixin})
+    f.ApplyPendingSharedTrinket=function() end
+    f:FindRacial("SPELL_CAST_SUCCESS",id,true)
+    assert(f.racialEnd==1000+duration,"sArena racial duration "..id)
+    assert(f.racialObservedRace==race,"sArena race "..id)
+    assert(f.Racial.Cooldown.cd==duration)
+    if races[race] then assert(races[race]==rootID,"inconsistent racial alias "..id) end
+    races[race]=rootID;roots[rootID]=true;variants=variants+1
+end
+local raceCount=0
+for _ in pairs(races) do raceCount=raceCount+1 end
+assert(raceCount==24 and variants==42)
+assert(A.index[69041] and A.index[69070])
+assert(A.spellcast_shared_cdstart[69041][1]==69070 and A.spellcast_shared_cdstart[69041][2]==90)
+assert(A.spellcast_shared_cdstart[69070][1]==69041 and A.spellcast_shared_cdstart[69070][2]==90)
+assert(O.cooldowns[69041].parent==69070)
+assert(A.index[20577] and O.cooldowns[20577] and not sArenaMixin.racialSpells[20577])
+print(("PASS %d racial slots / %d cast IDs across ATT, OmniBar and sArena; Goblin shared pair; sArena single-slot Cannibalize exclusion"):format(raceCount,variants))
+

@@ -577,4 +577,39 @@ test('sArena passive medallion auras do not start cooldowns and explicit medalli
     near(f.trinketFallbackEnd,920)
     near(f.racialEnd,930)
 end)
+
+test('sArena reconciles a racial shared lockout from the original medallion timestamp',function()
+    local token
+    UnitRace=function() return token,token end
+    local f=racialFrame()
+    racialClock=1000
+    f:FindRacial("SPELL_CAST_SUCCESS",208683,true)
+    eq(f.racialEnd,nil)
+    racialClock=1010;token="Human"
+    f:UpdateRacial()
+    near(f.racialStart,1000);near(f.racialEnd,1030)
+    near(f.Racial.Cooldown.start,1000);near(f.Racial.Cooldown.duration,30)
+    racialClock=1015
+    f:UpdateRacial()
+    near(f.racialEnd,1030)
+    racialClock=1020
+    f:FindRacial("SPELL_CAST_SUCCESS",59752,true)
+    near(f.racialEnd,1140)
+    f:UpdateRacial()
+    near(f.racialEnd,1140)
+    f:ResetTrinket();f:ResetRacial()
+    token=nil;racialClock=1200
+    f:FindRacial("SPELL_CAST_SUCCESS",208683,true)
+    racialClock=1231;token="Human"
+    f:UpdateRacial()
+    eq(f.racialEnd,nil)
+    eq(f.Racial.Cooldown.duration,nil)
+    f:ResetTrinket();f:ResetRacial()
+    token=nil;racialClock=1300
+    f:FindRacial("SPELL_CAST_SUCCESS",208683,true)
+    racialClock=1310;token="Orc"
+    f:UpdateRacial()
+    eq(f.racialEnd,nil)
+    UnitRace=function() return "Human","Human" end
+end)
 print('Integration contracts: '..count..' passed')
