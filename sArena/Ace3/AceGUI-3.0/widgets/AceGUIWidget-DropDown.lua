@@ -344,7 +344,7 @@ end
 
 do
 	local widgetType = "Dropdown"
-	local widgetVersion = 39
+	local widgetVersion = 40
 
 	--[[ Static data ]]--
 
@@ -644,19 +644,18 @@ do
 		local count = AceGUI:GetNextWidgetNum(widgetType)
 		local frame = CreateFrame("Frame", nil, UIParent)
 		local dropdown = CreateFrame("Frame", nil, frame)
-        -- Legion textures, private regions: no shared UIDropDownMenu scripts or AIO template.
-        local texture = "Interface\\Glues\\CharacterCreate\\CharacterCreate-LabelFrame"
-        local left = dropdown:CreateTexture(nil, "ARTWORK")
-        left:SetTexture(texture); left:SetTexCoord(0, .1953125, 0, 1)
-        left:SetSize(25, 64); left:SetPoint("LEFT", dropdown, "LEFT", -8, 0)
-        local right = dropdown:CreateTexture(nil, "ARTWORK")
-        right:SetTexture(texture); right:SetTexCoord(.8046875, 1, 0, 1)
-        right:SetSize(25, 64); right:SetPoint("RIGHT", dropdown, "RIGHT", 8, 0)
-        local middle = dropdown:CreateTexture(nil, "ARTWORK")
-        middle:SetTexture(texture); middle:SetTexCoord(.1953125, .8046875, 0, 1)
-        middle:SetPoint("TOPLEFT", left, "TOPRIGHT"); middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+        -- Bounded Legion backdrop. The old 64px texture slices protruded
+        -- outside this 26px control and overlapped the caption/adjacent row.
+        dropdown:SetBackdrop({
+            bgFile = "Interface\\ChatFrame\\ChatFrameBackground",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = false, edgeSize = 10,
+            insets = {left=2,right=2,top=2,bottom=2},
+        })
+        dropdown:SetBackdropColor(0.05, 0.05, 0.05, 0.92)
+        dropdown:SetBackdropBorderColor(0.55, 0.55, 0.55, 1)
         dropdown.Button = CreateFrame("Button", nil, dropdown)
-        dropdown.Button:SetSize(24,24); dropdown.Button:SetPoint("RIGHT", dropdown, "RIGHT", -2, 0)
+        dropdown.Button:SetSize(20,20); dropdown.Button:SetPoint("RIGHT", dropdown, "RIGHT", -3, 0)
         dropdown.Button:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
         dropdown.Button:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Down")
         dropdown.Button:SetDisabledTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Disabled")
@@ -710,8 +709,8 @@ do
 		local button_cover = CreateFrame("BUTTON",nil,self.frame)
 		self.button_cover = button_cover
 		button_cover.obj = self
-		button_cover:SetPoint("TOPLEFT",self.frame,"BOTTOMLEFT",0,25)
-		button_cover:SetPoint("BOTTOMRIGHT",self.frame,"BOTTOMRIGHT")
+		button_cover:SetPoint("TOPLEFT",dropdown,"TOPLEFT",2,-2)
+		button_cover:SetPoint("BOTTOMRIGHT",dropdown,"BOTTOMRIGHT",-25,2)
 		button_cover:SetScript("OnEnter",Control_OnEnter)
 		button_cover:SetScript("OnLeave",Control_OnLeave)
 		button_cover:SetScript("OnClick",Dropdown_TogglePullout)
@@ -723,7 +722,7 @@ do
 		text:SetPoint("RIGHT", dropdown, "RIGHT", -26, 0)
 		text:SetPoint("LEFT", dropdown, "LEFT", 8, 0)
 
-		local label = frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+		local label = frame:CreateFontString(nil,"OVERLAY","GameFontNormal")
 		label:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0)
 		label:SetPoint("TOPRIGHT",frame,"TOPRIGHT",0,0)
 		label:SetJustifyH("LEFT")
