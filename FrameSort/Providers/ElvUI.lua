@@ -11,6 +11,8 @@ local useEvents = false
 local containersChangedCallbacks = {}
 local sortCallbacks = {}
 local fsPlugin = nil
+local eventHooks = setmetatable({}, { __mode = "k" })
+local showHooks = setmetatable({}, { __mode = "k" })
 local pluginName = "FrameSort"
 local maxArenaFrames = 5
 
@@ -19,13 +21,15 @@ table.insert(fsProviders.All, M)
 
 local function RequestSort(reason)
     for _, callback in ipairs(sortCallbacks) do
-        callback(M, reason)
+        local ok, err = pcall(callback, M, reason)
+        if not ok then fsLog:Error("ElvUI sort callback failed: %s", tostring(err)) end
     end
 end
 
 local function RequestUpdateContainers()
     for _, callback in ipairs(containersChangedCallbacks) do
-        callback(M)
+        local ok, err = pcall(callback, M)
+        if not ok then fsLog:Error("ElvUI containers callback failed: %s", tostring(err)) end
     end
 end
 
@@ -47,7 +51,8 @@ local function ElvUiEnabled()
     return wowEx.IsAddOnEnabled("ElvUI")
 end
 
-local function OnHook(_, event)
+local function OnHook(frame, event)
+    if frame ~= ElvUF_PartyGroup1 and frame ~= ElvUF_Arena1 then return end
     if not IntegrationEnabled() then
         return
     end
@@ -64,20 +69,26 @@ function M:Enabled()
 end
 
 function M:RegisterRequestSortCallback(callback)
-    if not callback then
-        fsLog:Bug("ElvUI:RegisterRequestSortCallback() - callback must not be nil.")
+    if type(callback) ~= "function" then
+        fsLog:Bug("ElvUI:RegisterRequestSortCallback() - callback must be a function.")
         return
     end
 
+    for _, existing in ipairs(sortCallbacks) do
+        if existing == callback then return end
+    end
     sortCallbacks[#sortCallbacks + 1] = callback
 end
 
 function M:RegisterContainersChangedCallback(callback)
-    if not callback then
-        fsLog:Bug("ElvUI:RegisterContainersChangedCallback() - callback must not be nil.")
+    if type(callback) ~= "function" then
+        fsLog:Bug("ElvUI:RegisterContainersChangedCallback() - callback must be a function.")
         return
     end
 
+    for _, existing in ipairs(containersChangedCallbacks) do
+        if existing == callback then return end
+    end
     containersChangedCallbacks[#containersChangedCallbacks + 1] = callback
 end
 
@@ -247,21 +258,30 @@ function M:Init()
             RequestUpdateContainers()
 
             if hasParty then
-                ElvUF_PartyGroup1:HookScript("OnEvent", OnHook)
+                if not eventHooks[ElvUF_PartyGroup1] then
+                    ElvUF_PartyGroup1:HookScript("OnEvent", OnHook)
+                    eventHooks[ElvUF_PartyGroup1] = true
+                end
 
                 -- parent (ElvUF_Party) owns the state driver; sort when it becomes visible
                 local parentFrame = ElvUF_PartyGroup1:GetParent()
-                if parentFrame then
-                    parentFrame:HookScript("OnShow", function()
-                        RequestSort("ElvUF_PartyGroup1 shown")
+                if parentFrame and not showHooks[parentFrame] then
+                    parentFrame:HookScript("OnShow", function(frame)
+                        if IntegrationEnabled() and ElvUF_PartyGroup1 and ElvUF_PartyGroup1:GetParent() == frame then
+                            RequestSort("ElvUF_PartyGroup1 shown")
+                        end
                     end)
+                    showHooks[parentFrame] = true
                 end
             else
                 useEvents = true
             end
 
             if hasArena then
-                ElvUF_Arena1:HookScript("OnEvent", OnHook)
+                if not eventHooks[ElvUF_Arena1] then
+                    ElvUF_Arena1:HookScript("OnEvent", OnHook)
+                    eventHooks[ElvUF_Arena1] = true
+                end
             else
                 useEvents = true
             end
