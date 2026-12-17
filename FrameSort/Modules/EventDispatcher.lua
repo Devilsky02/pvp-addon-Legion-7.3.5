@@ -81,7 +81,10 @@ local function OnEvent(_, event, ...)
         for _, provider in ipairs(providers) do
             if provider.ProcessEvent then
                 local ok, err = pcall(provider.ProcessEvent, provider, event, ...)
-                if not ok then fsLog:Error("Provider %s event %s failed: %s", provider:Name(), event, tostring(err)) end
+                if not ok then
+                    local named, name = pcall(function() return provider:Name() end)
+                    fsLog:Error("Provider %s event %s failed: %s", named and type(name) == "string" and name or "<unnamed provider>", event, tostring(err))
+                end
             end
         end
     end
