@@ -61,6 +61,16 @@ def main():
             addon_versions[name] = fields.get('version')
             if not addon_versions[name]:
                 errors.append(f'{name}: Version metadata missing')
+            # Preserve restored upstream notices in the corresponding ZIP.
+            required_notices = {
+                'sArena': ('LICENSE.txt', 'Ace3/LICENSE.txt'),
+                'BigDebuffs': ('libs/LICENSE-Ace3.txt',),
+                'OmniBar': ('libs/LICENSE-Ace3.txt',),
+            }
+            for notice in required_notices.get(name, ()):
+                path = folder / notice
+                if not path.is_file() or not path.read_text(encoding='utf-8').strip():
+                    errors.append(f'{name}: missing upstream notice {notice}')
             if fields.get('interface') != '70300':
                 errors.append(f'{name}: Interface must be 70300')
             for key in ('dependencies', 'requireddeps', 'deps', 'optionaldeps'):
