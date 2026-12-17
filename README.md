@@ -52,6 +52,16 @@ A collection of adapted PvP addons for **World of Warcraft: Legion (7.3.5)**.
 
 ---
 
-> **(Disclaimer):**
+> **(Русский):**
 > * Я не являюсь разработчиком. Весь код был перенесен, адаптирован и доработан с помощью искусственного интеллекта (ИИ) исключительно для личного использования. В связи с этим в работе заклинаний и механик могут встречаться ошибки, баги или неточности. Я публикую эту подборку в открытом доступе на случай, если найдутся энтузиасты, желающие взять эти аддоны, исправить возможные ошибки и продолжить их развитие.
 > * *Условия тестирования:* Модификация и проверка аддонов проводились исключительно на сервере **Uwow (x100 / fun)**, поэтому их работоспособность на других проектах может отличаться. Полноценное внутриигровое тестирование не проводилось — проверка осуществлялась только в открытом мире; на аренах и в дуэлях аддоны не тестировались.
+
+ ## Disclaimer & Credits
+
+This repository contains unofficial addon adaptations for World of Warcraft: Legion 7.3.5.
+
+The project focuses on compatibility, bug fixes, optimization, and preservation of original addon functionality.
+
+All original authors retain their respective copyrights. Each addon remains subject to its original license.
+
+This is a non-commercial community project and is not affiliated with the original addon developers.
