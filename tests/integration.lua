@@ -612,4 +612,86 @@ test('sArena reconciles a racial shared lockout from the original medallion time
     eq(f.racialEnd,nil)
     UnitRace=function() return "Human","Human" end
 end)
+
+-- Real portrait selection, timer lifecycle and BigDebuffs notification.
+load('sArena/Modules/Auras.lua')
+local portraitClock, portraitExists, portraitGUID = 2000,true,"enemy1"
+local portraitAuras, portraitTimers = {},{}
+GetTime=function() return portraitClock end
+UnitExists=function() return portraitExists end
+UnitGUID=function(unit) if unit=="arena1" then return portraitExists and portraitGUID or nil end return unit end
+UnitAura=function(unit,i,filter)
+    local a=portraitAuras[filter] and portraitAuras[filter][i]
+    if a then return "Aura",nil,a.id,nil,nil,a.duration,a.expires,a.caster,nil,nil,a.id end
+end
+local function portraitTimer(duration,fn)
+    local t={duration=duration,fn=fn,Cancel=function(self) self.cancelled=true end}
+    portraitTimers[#portraitTimers+1]=t
+    return t
+end
+slice('sArena/sArena.lua','function sArenaFrameMixin:GetPortraitAuraMode()','function sArenaMixin:RefreshPortraitModes()',
+    'local auraList = ...',sArenaMixin.auraList)
+slice('sArena/sArena.lua','function sArenaFrameMixin:FindAura()','function sArenaFrameMixin:SetLifeState()',
+    'local auraList, interruptList, NewTimer = ...',sArenaMixin.auraList,sArenaMixin.interruptList,portraitTimer)
+slice('sArena/sArena.lua','function sArenaFrameMixin:UpdateClassIcon()','function sArenaFrameMixin:SetTrinketSpell(spellID)',
+    'local classIcons={MAGE=135150}')
+local function portraitFrame()
+    local f=racialFrame()
+    f.class="MAGE";f.opponentGUID=portraitGUID
+    f.parent.db.profile.portraitAuraMode="auto"
+    f.ClassIcon=f.Racial.Texture
+    f.ClassIconCooldown=f.Racial.Cooldown
+    return f
+end
+test('sArena portrait interrupt packets cannot extend or replace a longer lockout twice',function()
+    portraitClock=2000;portraitExists=true;portraitAuras={};portraitTimers={}
+    BigDebuffs=nil
+    local f=portraitFrame()
+    f:FindInterrupt("SPELL_INTERRUPT",2139,100,"mage",4)
+    near(f.currentInterruptExpirationTime,2006)
+    local original=portraitTimers[1]
+    portraitClock=2000.2
+    f:FindInterrupt("SPELL_INTERRUPT",1766,101,"rogue",16)
+    eq(#portraitTimers,1)
+    portraitClock=2000.8
+    f:FindInterrupt("SPELL_INTERRUPT",2139,100,"mage",4)
+    near(f.currentInterruptExpirationTime,2006)
+    portraitClock=2001.1
+    -- Within one second of the shorter original packet, despite the longer lock.
+    f:FindInterrupt("SPELL_INTERRUPT",1766,101,"rogue",16)
+    near(f.currentInterruptExpirationTime,2006)
+    eq(#portraitTimers,1)
+    f:FindInterrupt("SPELL_INTERRUPT",1766,102,"rogue",16)
+    near(f.currentInterruptExpirationTime,2006.1)
+    eq(original.cancelled,true)
+    original.fn()
+    eq(f.currentInterruptSpellID,1766)
+    f:ClearInterrupt()
+    eq(f.interruptPackets,nil)
+    portraitTimers[2].fn()
+    eq(f.currentInterruptSpellID,nil)
+end)
+test('sArena portrait restores class and notifies BigDebuffs after control expires or mode changes',function()
+    portraitClock=2100;portraitExists=true;portraitAuras={};portraitTimers={}
+    local observed={}
+    BigDebuffs={IsSArenaAuraIntegrationActive=function() return true end,
+        OnSArenaPortraitChanged=function(self,unit,frame,id) observed[#observed+1]={id=id,texture=frame.ClassIcon:GetTexture()} end}
+    local f=portraitFrame()
+    portraitAuras={HELPFUL={{id=642,duration=8,expires=2108}},HARMFUL={{id=853,duration=6,expires=2106,caster="paladin"}}}
+    f:FindAura()
+    eq(f.currentAuraSpellID,853);eq(observed[#observed].id,853);eq(observed[#observed].texture,853)
+    f.parent.db.profile.portraitAuraMode="off"
+    f:FindAura()
+    eq(f.currentAuraSpellID,nil);eq(f.ClassIcon:GetTexture(),135150);eq(f.ClassIconCooldown.duration,nil)
+    f.parent.db.profile.portraitAuraMode="auto"
+    portraitAuras={HELPFUL={{id=642,duration=8,expires=2108}}}
+    f:FindInterrupt("SPELL_INTERRUPT",1766,200,"rogue",4)
+    eq(f.currentAuraSpellID,1766)
+    portraitClock=2105
+    portraitTimers[1].fn()
+    eq(f.currentAuraSpellID,nil);eq(f.ClassIcon:GetTexture(),135150);eq(observed[#observed].id,nil)
+    BigDebuffs=nil
+    f:FindAura()
+    eq(f.currentAuraSpellID,642)
+end)
 print('Integration contracts: '..count..' passed')
