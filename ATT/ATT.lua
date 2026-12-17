@@ -336,6 +336,12 @@ function A.cast(m,raw,source,actor,t,stamp,dest)
   q[#q+1]={stamp=stamp,raw=raw,actor=guid,dest=dest,at=t}
  end
  if raw==195901 or raw==195710 or raw==208683 then A.medallionEvent(m,raw,t);return end
+ -- The UNIT event may already have started the cooldown, but only CLEU
+ -- identifies the actual recipient. Record the primary target before pairing.
+ if raw==47788 and m.spec==257 and source=='CLEU' and actor==m.guid and type(dest)=='string' and dest~='' then
+  m.guardianCast={dest=dest,at=t}
+  for key,mark in pairs(m.marks) do if mark.guardian then m.marks[key]=nil end end
+ end
  if seenCast(m,raw,source,actor or m.guid,t) then return end
  local id=A.canonical(m,raw); if raw==21169 then id=20608 end
  local e=A.index[id]
@@ -396,8 +402,12 @@ local function auraEvent(m,event,id,dest,stack,t)
  -- to the existing periodic sweep to allow heal/dispel event ordering.
  if m.spec==257 and id==47788 and dest then
   local key='guardian:'..dest;local mark=m.marks[key]
-  if apply then m.marks[key]={id=id,dest=dest,at=t,guardian=true}
-  elseif remove and mark then
+  if apply then
+   local cast=m.guardianCast
+   if cast and cast.dest==dest and t>=cast.at and t-cast.at<=.6 and not mark then
+    m.marks[key]={id=id,dest=dest,at=t,guardian=true,cast=cast}
+   end
+  elseif remove and mark and not mark.removed then
    if selected(m,200209) and t-mark.at>=9.8 and t-mark.at<=10.5 then mark.removed=t
    else m.marks[key]=nil end
   end
@@ -423,7 +433,7 @@ function A.finalizePriority(m,t)
  for key,mark in pairs(m.marks) do
   if mark.guardian and mark.removed and t-mark.removed>=.3 then
    local st=m.states[47788]
-   if selected(m,200209) and st and st.endAt and st.endAt>mark.removed+90 and (not st.castAt or st.castAt<=mark.at+.5) and not (st.authoritative and st.sampleAt and st.sampleAt>=mark.removed) then
+   if mark.cast==m.guardianCast and selected(m,200209) and st and st.endAt and st.endAt>mark.removed+90 and (not st.castAt or st.castAt<=mark.at+.5) and not (st.authoritative and st.sampleAt and st.sampleAt>=mark.removed) then
     -- Do not lengthen a shorter existing cooldown (e.g. honor talent).
     red(m,47788,st.endAt-(mark.removed+90),t)
    end
