@@ -8,13 +8,14 @@
 
 ---
 
-### Список аддонов / Addons List
+### Addons List
 
-| Папка аддона | Что делает (Описание) | Оригинал / Credits |
+| Addon Folder | Function (Description) | Original / Credits |
 | :--- | :--- | :--- |
-| **AbilityTeamTracker порт с патча 9.2.7** | Отслеживание кулдаунов способностей группы  | [Ability Team Tracker-imedia на CurseForge](https://curseforge.com) |
-| **Sarena исправление багов** | улучшенные арена фреймы | [Sarena-stako04 на CurseForge](https://www.curseforge.com/wow/addons/sarena])|
-| **BigDebuffs дорработки с патча 9.2.7** | Увеличивает значки важных эффектов контроля на стандартных рамках и портретах | [BigDebuffs-Jordons на CurseForge](https://www.curseforge.com/wow/addons/bigdebuffs)|
+| **AbilityTeamTracker (ported from patch 9.2.7)** | Tracks party/team ability cooldowns | [Ability Team Tracker by imedia on CurseForge](https://curseforge.com) |
+| **Sarena (bug-fixed version)** | Enhanced arena frames | [Sarena by stako04 on CurseForge](https://www.curseforge.com/wow/addons/sarena) |
+| **BigDebuffs (modified from patch 9.2.7)** | Enlarges icons for important crowd-control effects on default unit frames and portraits | [BigDebuffs by Jordons on CurseForge](https://www.curseforge.com/wow/addons/bigdebuffs) | 
+| **FrameSort (ported from patch 12.1.0)** | Enlarges icons for important crowd-control effects on default unit frames and portraits | [FrameSort by Verz on CurseForge](https://www.curseforge.com/wow/addons/framesort) |  
 <details>
 <summary><b>AbilityTeamTracker (ATT)</b> — Отслеживание кулдаунов группы (нажмите, чтобы открыть описание)</summary>
 
