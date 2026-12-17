@@ -28,7 +28,6 @@ local iFrame
 local LGlows = ATTPrivateLibStub("LibATTButtonGlow")
 local db
 local selectedDB
-local defaultSpells = ATTdbs.Defaults
 local dbRacial=A.dbRacial
 local dbImport=A.dbImport
 local ATT = CreateFrame("Frame","ATT",UIParent)
@@ -42,13 +41,10 @@ ATTInspectedCheck:SetOwner(UIParent, "ANCHOR_NONE")
 
 local ATTDampframe = CreateFrame("Frame",nil,UIParent)
 local NotifyInspect = NotifyInspect
-local insTimes = 0
-local elapsedTime = 0
 
 local anchors = {}
 local activeGUIDS = {}
 local dbInspect = {}
-local insUnitDelay = {}
 local hookedframes = {}
 
 local pairs = pairs
@@ -77,7 +73,6 @@ local validRaidUnits = {
 
 --Info spells
 local DampeningName = GetSpellInfo(110310)
-local EveryMan = GetSpellInfo(59752)
 local PlayerGUID = UnitGUID("player")
 
 
@@ -91,7 +86,6 @@ local dbVisibility = {
  }
 
 -- Player Inspect
-local inspected = {}
 local inspect_queue = {}
 
 local supportedPartyUnits = {"player", "party1", "party2", "party3", "party4",}
