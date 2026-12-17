@@ -31,7 +31,7 @@ function M:Init()
         locale = wow.GetLocale()
     end
 
-    if type(locale) ~= "string" or type(M[locale]) ~= "table" then
+    if type(locale) ~= "string" or locale == "Current" or type(M[locale]) ~= "table" then
         locale = "enUS"
     end
 
