@@ -464,14 +464,22 @@ function M:Disarm()
         frameUtil:InvalidatePass()
         compare:InvalidateUnitMetadata()
     end
+    local remaining = {}
     for _,entry in ipairs(recoveryButtons) do
         local b=entry.Button
-        if not frameUtil:IsForbidden(b) and b:GetAttribute("FSRecoveryDisabled") then
+        if frameUtil:IsForbidden(b) then
+            remaining[#remaining+1] = entry
+        elseif b:GetAttribute("FSRecoveryDisabled") then
             if b:GetAttribute("type")==nil then b:SetAttribute("type",entry.Type) end
             b:SetAttribute("FSRecoveryDisabled",nil)
         end
     end
-    recoveryButtons={}
+    recoveryButtons=remaining
+    if #remaining > 0 then
+        -- Do not arm a new snapshot while a recovery action may still be disabled.
+        log:Error("Secure target recovery pending: %d inaccessible buttons", #remaining)
+        return false
+    end
     Set("RecoveryBlocked",false); Set("RecoveryAttempts",0)
     if sorting.Secure.Dynamic then sorting.Secure.Dynamic:Disarm() end
     Set("FriendlyCount", 0)
