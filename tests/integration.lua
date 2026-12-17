@@ -1041,4 +1041,93 @@ test('FrameSort shared ATT specialization cache follows the same bound without c
     f:tick();eq(f.changes,1);eq(#f.requests,0)
     ATT=saved
 end)
+
+-- Actual Comparer, Legion catalog and configuration. Use stable mock unit data.
+local function comparerFixture()
+    local f={specReads=0,lookupReads=0,missing={},specs={arena1=63,arena2=65,arena3=73,party1=65,party2=63,party3=73,player=63},
+        mode="Role",playerMode="None",reverse=false}
+    local roleFor={[63]="DAMAGER",[65]="HEALER",[73]="TANK"}
+    local classFor={[63]=8,[65]=2,[73]=1}
+    local function spec(u) f.specReads=f.specReads+1;return f.specs[u] end
+    local addon={WoW={Api={GetTimePreciseSec=function() return 1 end,UnitExists=function(u) return not f.missing[u] end,
+        UnitIsUnit=function(a,b) return a==b end,UnitName=function(u) return u end,
+        UnitClass=function(u) return nil,nil,classFor[f.specs[u]] end,
+        GetSpecializationInfoByID=function(id) return id,nil,nil,nil,roleFor[id] end},
+        WowEx={Role={Tank="TANK",Healer="HEALER",Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u) return roleFor[f.specs[u]] end},
+        Capabilities={HasRoleAssignments=function() return true end},
+        Unit={IsPet=function(_,u) return u:find("pet",1,true)~=nil end,IsPlayer=function(_,u) return u=="player" end,
+            IsRaidTarget=function() return false end,PetOwner=function(_,u) return (u:gsub("pet","")) end}},
+        Configuration={SortingMethod={Secure="Secure",Traditional="Traditional"}},Collections={},Numerics={},
+        Modules={Sorting={},Inspector={FriendlyUnitSpec=function(_,u) return spec(u) end,EnemyUnitSpec=function(_,u) return spec(u) end}},
+        Logging={Log={Debug=function() end,Error=function(_,msg) error(msg) end}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",addon)
+    load("FrameSort/Configuration/SortMode.lua","FrameSort",addon)
+    load("FrameSort/Configuration/Spec.lua","FrameSort",addon)
+    load("FrameSort/Configuration/Defaults.lua","FrameSort",addon)
+    addon.DB=addon.Configuration.DbDefaults
+    local original=addon.Configuration.Specs.GetSpecInfo
+    addon.Configuration.Specs.GetSpecInfo=function(self,id) f.lookupReads=f.lookupReads+1;return original(self,id) end
+    load("FrameSort/Modules/Sorting/Comparer.lua","FrameSort",addon)
+    f.c=addon.Modules.Sorting.Comparer
+    f.c.FriendlySortMode=function() return true,f.playerMode,f.mode,f.reverse end
+    f.c.EnemySortMode=function() return true,f.mode,f.reverse end
+    return f
+end
+local function strictOrder(compare,t)
+    for _,a in ipairs(t) do
+        assert(not compare(a,a))
+        for _,b in ipairs(t) do
+            if a~=b then assert(compare(a,b)~=compare(b,a),a.."/"..b) end
+            for _,c in ipairs(t) do
+                if compare(a,b) and compare(b,c) then assert(compare(a,c),a.."/"..b.."/"..c) end
+            end
+        end
+    end
+end
+test('FrameSort enemy pets follow owner role ordering even without owner frames',function()
+    local f=comparerFixture()
+    local t={"arenapet1","arenapet2","arenapet3"}
+    local compare=f.c:EnemySortFunction(t)
+    strictOrder(compare,t)
+    table.sort(t,compare)
+    eq(table.concat(t,","),"arenapet3,arenapet2,arenapet1")
+    f.reverse=true
+    compare=f.c:EnemySortFunction(t)
+    table.sort(t,compare)
+    eq(table.concat(t,","),"arenapet1,arenapet2,arenapet3")
+    eq(f.specReads,6)
+end)
+test('FrameSort player-middle comparator stays transitive with absent prep-room units',function()
+    local f=comparerFixture()
+    f.mode="Group";f.playerMode="Middle";f.missing.party3=true
+    local t={"party3","party2","player","party1"}
+    local compare=f.c:SortFunction(t)
+    strictOrder(compare,t)
+    table.sort(t,compare)
+    eq(table.concat(t,","),"party1,player,party2,party3")
+    f.reverse=true
+    compare=f.c:SortFunction(t)
+    strictOrder(compare,t)
+    table.sort(t,compare)
+    eq(table.concat(t,","),"party3,party2,player,party1")
+end)
+test('FrameSort role keys are computed once per comparator and new passes refresh specs',function()
+    local f=comparerFixture()
+    local t={"party1","party2","party3"}
+    f.c:BeginPass()
+    local compare=f.c:SortFunction(t)
+    local before=f.lookupReads
+    strictOrder(compare,t)
+    eq(f.lookupReads-before,3)
+    local previous=f.lookupReads
+    for i=1,20 do compare("party1","party2");compare("party3","party2") end
+    eq(f.lookupReads,previous);eq(f.specReads,3)
+    f.c:EndPass()
+    f.specs.party1=63;f.specs.party2=65
+    f.c:BeginPass()
+    compare=f.c:SortFunction(t)
+    table.sort(t,compare)
+    eq(table.concat(t,","),"party3,party2,party1");eq(f.specReads,6)
+    f.c:EndPass()
+end)
 print('Integration contracts: '..count..' passed')
