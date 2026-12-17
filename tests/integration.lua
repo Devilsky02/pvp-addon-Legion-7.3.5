@@ -2222,7 +2222,9 @@ end)
 
 
 test('ATT and BigDebuffs fall back to a callable FrameSort API and register only once',function()
-    local previousApi, previousRegistered, previousConnected, previousCallback = FrameSortApi,A.frameSortRegistered,BigDebuffs.frameSortConnected,BigDebuffs.frameSortCallback
+    local previousApi, previousRegistered, previousBigDebuffs = FrameSortApi,A.frameSortRegistered,BigDebuffs
+    BigDebuffs={}
+    slice('BigDebuffs/BigDebuffs.lua','function BigDebuffs:ConnectFrameSort()','function BigDebuffs:OnEnable()')
     local callbacks={}
     local fallback={RegisterPostSortCallback=function(_,fn) callbacks[#callbacks+1]=fn;return true end}
     FrameSortApi={v3={Sorting={RegisterPostSortCallback=function() return false end}},v2={Sorting=fallback},v1=true}
@@ -2234,16 +2236,18 @@ test('ATT and BigDebuffs fall back to a callable FrameSort API and register only
     A.frameSortRegistered=nil;BigDebuffs.frameSortConnected=nil
     A.registerFrameSort();BigDebuffs:ConnectFrameSort();eq(#callbacks,4)
     FrameSortApi=previousApi;A.frameSortRegistered=previousRegistered
-    BigDebuffs.frameSortConnected=previousConnected;BigDebuffs.frameSortCallback=previousCallback
+    BigDebuffs=previousBigDebuffs
 end)
 
 test('ATT spec bridge does not accept unknown spec with missing class metadata',function()
-    local original=A.members.A
+    local original,previousATT,previousGUID=A.members.A,ATT,UnitGUID
+    ATT={};UnitGUID=function(u) return u=='party1' and 'A' end
+    slice('ATT/ATT.lua','function ATT:GetFrameSortSpec(unit)','local function frameSortChanged','local A = ...', A)
     A.members.A={spec=999999}
     eq(ATT:GetFrameSortSpec("party1"),nil)
     A.members.A={spec=256,class="PRIEST"}
     eq(ATT:GetFrameSortSpec("party1"),256)
-    A.members.A=original
+    A.members.A=original;ATT=previousATT;UnitGUID=previousGUID
 end)
 
 test('sArena provider handles replaced methods and reuses existing owner hooks',function()
