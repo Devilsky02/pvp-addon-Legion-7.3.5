@@ -35,7 +35,7 @@ end
 
 do
 	local widgetType = "Dropdown-Pullout"
-	local widgetVersion = 5
+	local widgetVersion = 6
 
 	--[[ Static data ]]--
 
@@ -93,8 +93,10 @@ do
 		local height, viewheight = frame:GetHeight(), child:GetHeight()
 
 		local offset
-		if height > viewheight then
-			offset = 0
+		if type(value) ~= "number" or value ~= value then value = 0 end
+		value = min(max(value, 0), 1000)
+		if height >= viewheight then
+			offset, value = 0, 0
 		else
 			offset = floor((viewheight - height) / 1000 * value)
 		end
@@ -111,8 +113,10 @@ do
 		local frame, child = self.scrollFrame, self.itemFrame
 		local height, viewheight = frame:GetHeight(), child:GetHeight()
 
-		if height > viewheight then
+		if height >= viewheight then
 			self.slider:Hide()
+			self.slider:SetValue(0)
+			self:SetScroll(0)
 		else
 			self.slider:Show()
 			local diff = height - viewheight
@@ -131,22 +135,15 @@ do
 		local height, viewheight = frame:GetHeight(), child:GetHeight()
 		local offset = status.offset or 0
 
-		if viewheight < height then
+		if viewheight <= height then
 			self.slider:Hide()
-			child:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, offset)
 			self.slider:SetValue(0)
+			self:SetScroll(0)
 		else
 			self.slider:Show()
-			local value = (offset / (viewheight - height) * 1000)
-			if value > 1000 then value = 1000 end
+			local value = min(max(offset / (viewheight - height) * 1000, 0), 1000)
 			self.slider:SetValue(value)
 			self:SetScroll(value)
-			if value < 1000 then
-				child:ClearAllPoints()
-				child:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, offset)
-				child:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, offset)
-				status.offset = offset
-			end
 		end
 	end
 
@@ -347,7 +344,7 @@ end
 
 do
 	local widgetType = "Dropdown"
-	local widgetVersion = 36
+	local widgetVersion = 38
 
 	--[[ Static data ]]--
 
@@ -372,6 +369,7 @@ do
 
 	local function Dropdown_TogglePullout(this)
 		local self = this.obj
+		if self.disabled or not self.pullout then return end
 		if self.open then
 			self.open = nil
 			self.pullout:Close()
@@ -512,13 +510,13 @@ do
 		if text and text ~= "" then
 			self.label:SetText(text)
 			self.label:Show()
-			self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",-15,-14)
+			self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,-14)
 			self:SetHeight(40)
 			self.alignoffset = 26
 		else
 			self.label:SetText("")
 			self.label:Hide()
-			self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",-15,0)
+			self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,0)
 			self:SetHeight(26)
 			self.alignoffset = 12
 		end
@@ -645,7 +643,27 @@ do
 	local function Constructor()
 		local count = AceGUI:GetNextWidgetNum(widgetType)
 		local frame = CreateFrame("Frame", nil, UIParent)
-		local dropdown = CreateFrame("Frame", "sArenaLegion_AceGUI30DropDown"..count, frame, "UIDropDownMenuTemplate")
+		local dropdown = CreateFrame("Frame", nil, frame)
+        -- Legion textures, private regions: no shared UIDropDownMenu scripts or AIO template.
+        local texture = "Interface\\Glues\\CharacterCreate\\CharacterCreate-LabelFrame"
+        local left = dropdown:CreateTexture(nil, "ARTWORK")
+        left:SetTexture(texture); left:SetTexCoord(0, .1953125, 0, 1)
+        left:SetSize(25, 64); left:SetPoint("LEFT", dropdown, "LEFT", -8, 0)
+        local right = dropdown:CreateTexture(nil, "ARTWORK")
+        right:SetTexture(texture); right:SetTexCoord(.8046875, 1, 0, 1)
+        right:SetSize(25, 64); right:SetPoint("RIGHT", dropdown, "RIGHT", 8, 0)
+        local middle = dropdown:CreateTexture(nil, "ARTWORK")
+        middle:SetTexture(texture); middle:SetTexCoord(.1953125, .8046875, 0, 1)
+        middle:SetPoint("TOPLEFT", left, "TOPRIGHT"); middle:SetPoint("BOTTOMRIGHT", right, "BOTTOMLEFT")
+        dropdown.Button = CreateFrame("Button", nil, dropdown)
+        dropdown.Button:SetSize(24,24); dropdown.Button:SetPoint("RIGHT", dropdown, "RIGHT", -2, 0)
+        dropdown.Button:SetNormalTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up")
+        dropdown.Button:SetPushedTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Down")
+        dropdown.Button:SetDisabledTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Disabled")
+        dropdown.Button:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+        dropdown.Text = dropdown:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        dropdown.Text:SetJustifyH("LEFT")
+        if dropdown.Text.SetWordWrap then dropdown.Text:SetWordWrap(false) end
 
 		local self = {}
 		self.type = widgetType
@@ -678,22 +696,11 @@ do
 		frame:SetScript("OnHide",Dropdown_OnHide)
 
 		dropdown:ClearAllPoints()
-		dropdown:SetPoint("TOPLEFT",frame,"TOPLEFT",-15,0)
-		dropdown:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",17,0)
+		dropdown:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0)
+		dropdown:SetPoint("BOTTOMRIGHT",frame,"BOTTOMRIGHT",0,0)
 		dropdown:SetScript("OnHide", nil)
 
-		local left = _G[dropdown:GetName() .. "Left"]
-		local middle = _G[dropdown:GetName() .. "Middle"]
-		local right = _G[dropdown:GetName() .. "Right"]
-
-		middle:ClearAllPoints()
-		right:ClearAllPoints()
-
-		middle:SetPoint("LEFT", left, "RIGHT", 0, 0)
-		middle:SetPoint("RIGHT", right, "LEFT", 0, 0)
-		right:SetPoint("TOPRIGHT", dropdown, "TOPRIGHT", 0, 17)
-
-		local button = _G[dropdown:GetName() .. "Button"]
+		local button = dropdown.Button
 		self.button = button
 		button.obj = self
 		button:SetScript("OnEnter",Control_OnEnter)
@@ -709,12 +716,12 @@ do
 		button_cover:SetScript("OnLeave",Control_OnLeave)
 		button_cover:SetScript("OnClick",Dropdown_TogglePullout)
 
-		local text = _G[dropdown:GetName() .. "Text"]
+		local text = dropdown.Text
 		self.text = text
 		text.obj = self
 		text:ClearAllPoints()
-		text:SetPoint("RIGHT", right, "RIGHT" ,-43, 2)
-		text:SetPoint("LEFT", left, "LEFT", 25, 2)
+		text:SetPoint("RIGHT", dropdown, "RIGHT", -26, 0)
+		text:SetPoint("LEFT", dropdown, "LEFT", 8, 0)
 
 		local label = frame:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
 		label:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0)

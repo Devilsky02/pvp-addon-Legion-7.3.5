@@ -2320,4 +2320,65 @@ test('ATT and OmniBar optional Masque lookups tolerate invalid and failing regis
     UwowCompatLibStub,LibStub,OmniBarCompatLibStub=oldCompat,oldStub,oldOmni
 end)
 
+
+local dropdownPaths={
+    {"BigDebuffs/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","UwowCompatLibStub"},
+    {"OmniBar/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","OmniBarCompatLibStub"},
+    {"sArena/Ace3/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","sArenaLegionLibStub"},
+}
+
+test('AceGUI dropdowns use private unnamed Legion regions in all three addons',function()
+    local oldCreate,oldParent=CreateFrame,UIParent
+    local function noop() end
+    local function region()
+        return setmetatable({scripts={},SetScript=function(self,k,v) self.scripts[k]=v end,
+            CreateTexture=function() return region() end,CreateFontString=function() return region() end},
+            {__index=function(_,k) if k:match("^Set") or k=="ClearAllPoints" or k=="Hide" then return noop end end})
+    end
+    CreateFrame=function(_,name,parent,template)
+        eq(name,nil);eq(template,nil)
+        return region()
+    end
+    UIParent={}
+    for _,entry in ipairs(dropdownPaths) do
+        local previous=_G[entry[2]]
+        local constructors={}
+        local ace={RegisterWidgetType=function(_,name,ctor) constructors[name]=ctor end,
+            GetNextWidgetNum=function() return 1 end,RegisterAsWidget=noop}
+        _G[entry[2]]=function() return ace end
+        load(entry[1])
+        local widget=assert(constructors.Dropdown)()
+        assert(widget.button and widget.text and widget.button_cover)
+        eq(widget.button,widget.dropdown.Button)
+        eq(widget.text,widget.dropdown.Text)
+        widget.button.scripts.OnClick(widget.button) -- not acquired yet
+        widget.disabled=true;widget.pullout={Open=function() error("disabled dropdown opened") end}
+        widget.button_cover.scripts.OnClick(widget.button_cover)
+        _G[entry[2]]=previous
+    end
+    CreateFrame,UIParent=oldCreate,oldParent
+end)
+
+test('AceGUI pullout scroll clamps zero range and restores finite offsets',function()
+    for _,entry in ipairs(dropdownPaths) do
+        local src=read(entry[1])
+        local a=assert(src:find("local function SetScroll(self, value)",1,true))
+        local b=assert(src:find("local function OnAcquire(self)",a,true))
+        local get=assert(loadstring("local min,max,floor=math.min,math.max,math.floor\n"..src:sub(a,b-1).."\nreturn SetScroll,MoveScroll,FixScroll"))
+        local scroll,move,fix=get()
+        local content,height=100,100
+        local slider={shown=true,SetValue=function(self,v) assert(v==v and v>=0 and v<=1000);self.value=v end,
+            Hide=function(self) self.shown=false end,Show=function(self) self.shown=true end,IsShown=function(self) return self.shown end}
+        local function noop() end
+        local obj={scrollStatus={offset=50,scrollvalue=500},scrollFrame={GetHeight=function() return height end},
+            itemFrame={GetHeight=function() return content end,ClearAllPoints=noop,SetPoint=noop},slider=slider,SetScroll=scroll}
+        fix(obj);eq(slider.shown,false);eq(obj.scrollStatus.offset,0);eq(obj.scrollStatus.scrollvalue,0)
+        move(obj,1);eq(obj.scrollStatus.offset,0)
+        content=200;scroll(obj,1500);eq(obj.scrollStatus.offset,100);eq(obj.scrollStatus.scrollvalue,1000)
+        scroll(obj,0/0);eq(obj.scrollStatus.offset,0)
+        obj.scrollStatus.offset=300;fix(obj);eq(obj.scrollStatus.offset,100)
+        content=80;fix(obj);eq(obj.scrollStatus.offset,0);eq(slider.shown,false)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')

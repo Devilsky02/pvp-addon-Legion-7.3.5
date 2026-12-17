@@ -35,7 +35,7 @@ end
 
 do
 	local widgetType = "Dropdown-Pullout"
-	local widgetVersion = 5
+	local widgetVersion = 6
 
 	--[[ Static data ]]--
 
@@ -93,8 +93,10 @@ do
 		local height, viewheight = frame:GetHeight(), child:GetHeight()
 
 		local offset
-		if height > viewheight then
-			offset = 0
+		if type(value) ~= "number" or value ~= value then value = 0 end
+		value = min(max(value, 0), 1000)
+		if height >= viewheight then
+			offset, value = 0, 0
 		else
 			offset = floor((viewheight - height) / 1000 * value)
 		end
@@ -111,8 +113,10 @@ do
 		local frame, child = self.scrollFrame, self.itemFrame
 		local height, viewheight = frame:GetHeight(), child:GetHeight()
 
-		if height > viewheight then
+		if height >= viewheight then
 			self.slider:Hide()
+			self.slider:SetValue(0)
+			self:SetScroll(0)
 		else
 			self.slider:Show()
 			local diff = height - viewheight
@@ -131,22 +135,15 @@ do
 		local height, viewheight = frame:GetHeight(), child:GetHeight()
 		local offset = status.offset or 0
 
-		if viewheight < height then
+		if viewheight <= height then
 			self.slider:Hide()
-			child:SetPoint("TOPRIGHT", frame, "TOPRIGHT", 0, offset)
 			self.slider:SetValue(0)
+			self:SetScroll(0)
 		else
 			self.slider:Show()
-			local value = (offset / (viewheight - height) * 1000)
-			if value > 1000 then value = 1000 end
+			local value = min(max(offset / (viewheight - height) * 1000, 0), 1000)
 			self.slider:SetValue(value)
 			self:SetScroll(value)
-			if value < 1000 then
-				child:ClearAllPoints()
-				child:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, offset)
-				child:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -12, offset)
-				status.offset = offset
-			end
 		end
 	end
 
@@ -347,7 +344,7 @@ end
 
 do
 	local widgetType = "Dropdown"
-	local widgetVersion = 37
+	local widgetVersion = 38
 
 	--[[ Static data ]]--
 
@@ -372,6 +369,7 @@ do
 
 	local function Dropdown_TogglePullout(this)
 		local self = this.obj
+		if self.disabled or not self.pullout then return end
 		if self.open then
 			self.open = nil
 			self.pullout:Close()
