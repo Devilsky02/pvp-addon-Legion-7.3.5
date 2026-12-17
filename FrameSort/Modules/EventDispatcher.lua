@@ -51,8 +51,9 @@ local function OnEvent(_, event, ...)
     if fsLog:IsEnabled() then
         local args = { ... }
 
-        if #args > 0 then
-            for i = 1, #args do
+        local argc = select("#", ...)
+        if argc > 0 then
+            for i = 1, argc do
                 args[i] = tostring(args[i])
             end
 
@@ -63,11 +64,15 @@ local function OnEvent(_, event, ...)
         end
     end
 
-    -- prioritise the scheduler
-    fsScheduler:ProcessEvent(event)
-
-    -- then pass to our sorted units cache in case it needs to be invalidated
-    fsSortedUnits:ProcessEvent(event, ...)
+    -- World-entry callbacks may read unit data synchronously. Clear the previous
+    -- world's cache before running them; retain the established order otherwise.
+    if event == events.PLAYER_ENTERING_WORLD then
+        fsSortedUnits:ProcessEvent(event, ...)
+        fsScheduler:ProcessEvent(event)
+    else
+        fsScheduler:ProcessEvent(event)
+        fsSortedUnits:ProcessEvent(event, ...)
+    end
 
     -- now pass to providers, unless they could only be interested in an arena we're not in
     if not OnlyMattersInArena(event, ...) or wowEx.IsInstanceArena() then
@@ -94,46 +99,53 @@ local function OnEvent(_, event, ...)
     fsRunner:ProcessEvent(event, ...)
 end
 
+local function RegisterOptional(frame, event)
+    local ok, err = pcall(frame.RegisterEvent, frame, event)
+    if not ok then fsLog:ErrorOnce("Optional event %s unavailable: %s", tostring(event), tostring(err)) end
+end
+
 function M:Init()
-    eventsFrame = wow.CreateFrame("Frame")
-    eventsFrame:SetScript("OnEvent", OnEvent)
+    if eventsFrame then return end
+    local frame = wow.CreateFrame("Frame")
+    frame:SetScript("OnEvent", OnEvent)
 
     -- loading screen
-    eventsFrame:RegisterEvent(events.PLAYER_ENTERING_WORLD)
+    frame:RegisterEvent(events.PLAYER_ENTERING_WORLD)
 
     -- friendly unit change events
-    eventsFrame:RegisterEvent(events.GROUP_ROSTER_UPDATE)
-    eventsFrame:RegisterEvent(events.PLAYER_ROLES_ASSIGNED)
+    frame:RegisterEvent(events.GROUP_ROSTER_UPDATE)
+    frame:RegisterEvent(events.PLAYER_ROLES_ASSIGNED)
 
     if capabilities.HasSpecializations() then
-        eventsFrame:RegisterEvent(events.PLAYER_SPECIALIZATION_CHANGED)
+        RegisterOptional(frame, events.PLAYER_SPECIALIZATION_CHANGED)
     end
 
     -- arena unit change events
-    eventsFrame:RegisterEvent(events.ARENA_OPPONENT_UPDATE)
-    eventsFrame:RegisterEvent(events.START_TIMER)
+    frame:RegisterEvent(events.ARENA_OPPONENT_UPDATE)
+    RegisterOptional(frame, events.START_TIMER)
 
     if capabilities.HasSpecializations() and capabilities.HasEnemySpecSupport() then
-        eventsFrame:RegisterEvent(events.ARENA_PREP_OPPONENT_SPECIALIZATIONS)
+        RegisterOptional(frame, events.ARENA_PREP_OPPONENT_SPECIALIZATIONS)
     end
 
     -- friendly/enemy pet unit events
-    eventsFrame:RegisterEvent(events.UNIT_PET)
+    frame:RegisterEvent(events.UNIT_PET)
 
     -- cvars changed
-    eventsFrame:RegisterEvent(events.CVAR_UPDATE)
+    frame:RegisterEvent(events.CVAR_UPDATE)
 
     -- combat events
-    eventsFrame:RegisterEvent(events.PLAYER_REGEN_ENABLED)
-    eventsFrame:RegisterEvent(events.PLAYER_REGEN_DISABLED)
+    frame:RegisterEvent(events.PLAYER_REGEN_ENABLED)
+    frame:RegisterEvent(events.PLAYER_REGEN_DISABLED)
 
     -- arena events
     if capabilities.HasPvPMatchState() then
-        eventsFrame:RegisterEvent(events.PVP_MATCH_STATE_CHANGED)
+        RegisterOptional(frame, events.PVP_MATCH_STATE_CHANGED)
     end
 
     -- inspection
     if fsInspector:CanRun() then
-        eventsFrame:RegisterEvent(events.INSPECT_READY)
+        RegisterOptional(frame, events.INSPECT_READY)
     end
+    eventsFrame = frame
 end

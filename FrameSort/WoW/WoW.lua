@@ -3,6 +3,13 @@
 ---@diagnostic disable: undefined-global
 ---@type string, Addon
 local _, addon = ...
+-- Prefer a callable namespaced implementation, falling back to Legion's global API.
+local function ResolveFunction(namespace, key, legacy)
+    local candidate = type(namespace) == "table" and namespace[key]
+    if type(candidate) == "function" then return candidate end
+    if type(legacy) == "function" then return legacy end
+end
+
 ---@type WowApi
 local api = {
     -- fields
@@ -61,10 +68,10 @@ local api = {
     UnitFactionGroup = UnitFactionGroup,
     GetRaidRosterInfo = GetRaidRosterInfo,
     GetArenaOpponentSpec = GetArenaOpponentSpec,
-    GetSpecializationInfoByID = C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfoByID or GetSpecializationInfoByID,
-    GetSpecialization = C_SpecializationInfo and C_SpecializationInfo.GetSpecialization or GetSpecialization,
-    GetInspectSpecialization = C_SpecializationInfo and C_SpecializationInfo.GetInspectSpecialization or GetInspectSpecialization,
-    GetSpecializationInfo = C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfo or GetSpecializationInfo,
+    GetSpecializationInfoByID = ResolveFunction(C_SpecializationInfo, "GetSpecializationInfoByID", GetSpecializationInfoByID),
+    GetSpecialization = ResolveFunction(C_SpecializationInfo, "GetSpecialization", GetSpecialization),
+    GetInspectSpecialization = ResolveFunction(C_SpecializationInfo, "GetInspectSpecialization", GetInspectSpecialization),
+    GetSpecializationInfo = ResolveFunction(C_SpecializationInfo, "GetSpecializationInfo", GetSpecializationInfo),
     PromoteToLeader = PromoteToLeader,
 
     -- inspect functions
@@ -106,8 +113,8 @@ local api = {
 
     -- class related
     GetClassInfo = GetClassInfo,
-    GetNumSpecializationsForClassID = C_SpecializationInfo and C_SpecializationInfo.GetNumSpecializationsForClassID or GetNumSpecializationsForClassID,
-    GetSpecializationInfoForClassID = C_SpecializationInfo and C_SpecializationInfo.GetSpecializationInfoForClassID or GetSpecializationInfoForClassID,
+    GetNumSpecializationsForClassID = ResolveFunction(C_SpecializationInfo, "GetNumSpecializationsForClassID", GetNumSpecializationsForClassID),
+    GetSpecializationInfoForClassID = ResolveFunction(C_SpecializationInfo, "GetSpecializationInfoForClassID", GetSpecializationInfoForClassID),
 
     -- bg related
     GetNumBattlefieldScores = GetNumBattlefieldScores,
@@ -122,7 +129,7 @@ local api = {
     -- addon related
     -- don't fallback to GetAddOnEnableState as we let our shim handle that
     GetAddOnEnableState = C_AddOns and C_AddOns.GetAddOnEnableState or false,
-    GetAddOnMetadata = C_AddOns and C_AddOns.GetAddOnMetadata or GetAddOnMetadata,
+    GetAddOnMetadata = ResolveFunction(C_AddOns, "GetAddOnMetadata", GetAddOnMetadata),
 
     -- time related
     GetTimePreciseSec = GetTimePreciseSec,

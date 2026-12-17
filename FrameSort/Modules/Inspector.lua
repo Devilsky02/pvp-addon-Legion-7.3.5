@@ -627,7 +627,9 @@ function M:RegisterCallback(callback)
 end
 
 function M:CanRun()
-    return (wow.CanInspect and wow.NotifyInspect and wow.ClearInspectPlayer and wow.GetInspectSpecialization) ~= nil and capabilities.HasSpecializations()
+    return type(wow.CanInspect) == "function" and type(wow.NotifyInspect) == "function"
+        and type(wow.ClearInspectPlayer) == "function" and type(wow.GetInspectSpecialization) == "function"
+        and capabilities.HasSpecializations()
 end
 
 ---Returns true if any active configuration requires friendly spec data from the inspection loop.
