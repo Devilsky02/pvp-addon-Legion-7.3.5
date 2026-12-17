@@ -1130,4 +1130,58 @@ test('FrameSort role keys are computed once per comparator and new passes refres
     eq(table.concat(t,","),"party3,party2,party1");eq(f.specReads,6)
     f.c:EndPass()
 end)
+
+-- Exercise the actual provider functions with partial Legion-era frame data.
+local function providerFixture()
+    local addon={Providers={All={}},WoW={Api={UnitName=function() return "Player" end,GetRealmName=function() return "Realm" end,UIParent={}},
+        Frame={ContainerType={EnemyArena=1,Party=2,Raid=3},LayoutType={Hard=1,Soft=2}},WowEx={IsAddOnEnabled=function() return true end,
+        IsInInstance=function() return true,"arena" end,ArenaOpponentsCount=function() return 3 end},Events={ARENA_OPPONENT_UPDATE="opponent"},Capabilities={}},
+        Logging={Log={Error=function() end,Bug=function() end}},Scheduling={},Numerics={},Configuration={},
+        Modules={Sorting={Comparer={CompareTopLeftFuzzy=function(_,a,b) return a.rank<b.rank end}}},
+        Language={},Collections={}}
+    load("FrameSort/Language/LuaEx.lua","FrameSort",addon)
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",addon)
+    for _,name in ipairs({"Blizzard","Gladdy","Gladius","GladiusEx"}) do load("FrameSort/Providers/"..name..".lua","FrameSort",addon) end
+    return addon
+end
+test('FrameSort Blizzard detection isolates incompatible frames',function()
+    local a=providerFixture()
+    a.WoW.Api.CompactPartyFrame={IsVisible=function() error("unavailable") end}
+    a.WoW.Api.CompactRaidFrameContainer={IsVisible=function() return false end,IsEventRegistered=function(_,event) return event=="GROUP_ROSTER_UPDATE" end}
+    eq(a.Providers.Blizzard:Enabled(),true)
+end)
+test('FrameSort Gladdy and Gladius enumerate sparse arena slots and tolerate incomplete profiles',function()
+    local a=providerFixture()
+    GladdyFrame={};GladdyXZ={profileKeys={["Player - Realm"]="p"},profiles={p={powerBarEnabled=true}}}
+    GladdyButtonFrame1={};GladdyButtonFrame2=nil;GladdyButtonFrame3={};GladdyButtonFrame4={}
+    local c=a.Providers.Gladdy:Containers()[1]
+    local frames=c.Frames()
+    eq(#frames,2);eq(frames[2],GladdyButtonFrame3);eq(c.Spacing().Vertical,96)
+    Gladius=nil
+    eq(#a.Providers.Gladius:Containers(),0)
+    local calls=0
+    a.Providers.Gladius:RegisterRequestSortCallback(function() calls=calls+1 end)
+    a.Providers.Gladius:Init()
+    a.Providers.Gladius:ProcessEvent("opponent");eq(calls,1)
+    Gladius={db={}};Gladius2DB=nil
+    GladiusButtonFramearena1={};GladiusButtonFramearena2=nil;GladiusButtonFramearena3={};GladiusButtonFramearena4={}
+    c=a.Providers.Gladius:Containers()[1];frames=c.Frames()
+    eq(#frames,2);eq(frames[2],GladiusButtonFramearena3)
+    local offset=c.FramesOffset();eq(offset.X,0);eq(offset.Y,0)
+    Gladius={buttons={arena1={GetEffectiveScale=function() return 0 end,GetHeight=function() return 20 end}},db={x={arena1=12},y={arena1=50}}}
+    offset=c.FramesOffset();eq(offset.X,12);eq(offset.Y,30)
+    GladdyFrame,GladdyXZ,Gladius,Gladius2DB=nil,nil,nil,nil
+    GladdyButtonFrame1,GladdyButtonFrame3,GladdyButtonFrame4=nil,nil,nil
+    GladiusButtonFramearena1,GladiusButtonFramearena3,GladiusButtonFramearena4=nil,nil,nil
+end)
+test('FrameSort GladiusEx spacing tolerates missing frame geometry',function()
+    local a=providerFixture()
+    local bottom,top=nil,50
+    a.WoW.Frame.ExtractUnitFrames=function() return {{rank=1,GetBottom=function() return bottom end},{rank=2,GetTop=function() return top end}} end
+    GladiusExArenaFrame={}
+    local c=a.Providers.GladiusEx:Containers()[1]
+    eq(c.Spacing().Vertical,0)
+    bottom=65;eq(c.Spacing().Vertical,15)
+    GladiusExArenaFrame=nil
+end)
 print('Integration contracts: '..count..' passed')
