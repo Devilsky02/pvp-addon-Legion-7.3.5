@@ -2450,4 +2450,114 @@ test('AceConfigDialog retains reentrant refresh work and detaches idle update',f
     end
 end)
 
+
+test('CallbackHandler rolls back failed event registration and isolates queued failures',function()
+    local oldError,oldSecure=geterrorhandler,securecallfunction
+    local reports=0
+    geterrorhandler=function() return function() reports=reports+1 end end
+    securecallfunction=nil
+    for _,entry in ipairs({
+        {"BigDebuffs/libs","UwowCompatLibStub"},
+        {"OmniBar/libs","OmniBarCompatLibStub"},
+        {"sArena/Ace3","sArenaLegionLibStub"},
+    }) do
+        local old=_G[entry[2]]
+        _G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        load(entry[1].."/CallbackHandler-1.0/CallbackHandler-1.0.lua")
+        local target={}
+        local reg=_G[entry[2]]("CallbackHandler-1.0"):New(target)
+        local fail=true
+        local registered,unused,delivered=0,0,0
+        function reg:OnUsed(_,event)
+            if event=="BAD" and fail then error("unsupported event") end
+            registered=registered+1
+        end
+        function reg:OnUnused() unused=unused+1 end
+        local function callback(event,a,b,c)
+            eq(event,"BAD");eq(a,1);eq(b,nil);eq(c,3)
+            delivered=delivered+1
+        end
+        eq(pcall(target.RegisterCallback,"owner","BAD",callback),false)
+        eq(next(reg.events.BAD),nil)
+        fail=false
+        target.RegisterCallback("owner","BAD",callback)
+        reg:Fire("BAD",1,nil,3);eq(delivered,1);eq(registered,1)
+        target.UnregisterCallback("owner","BAD");eq(unused,1)
+        fail=true
+        local successful=0
+        target.RegisterCallback("driver","DRIVER",function()
+            target.RegisterCallback("queued","BAD",callback)
+            target.RegisterCallback("queued","GOOD",function() successful=successful+1 end)
+            target.RegisterCallback("cancelled","CANCEL",function() error("cancelled callback ran") end)
+            target.UnregisterCallback("cancelled","CANCEL")
+        end)
+        local before=reports
+        reg:Fire("DRIVER")
+        eq(reports,before+1);eq(reg.recurse,0);eq(reg.insertQueue,nil)
+        eq(next(reg.events.BAD),nil);eq(next(reg.events.CANCEL),nil)
+        reg:Fire("GOOD");eq(successful,1)
+        fail=false
+        target.RegisterCallback("queued","BAD",callback)
+        reg:Fire("BAD",1,nil,3);eq(delivered,2)
+        _G[entry[2]]=old
+    end
+    geterrorhandler,securecallfunction=oldError,oldSecure
+end)
+
+test('AceEvent failed client registration stays retryable',function()
+    local oldStub,oldCreate=UwowCompatLibStub,CreateFrame
+    UwowCompatLibStub=nil
+    load("BigDebuffs/libs/LibStub/LibStub.lua")
+    load("BigDebuffs/libs/CallbackHandler-1.0/CallbackHandler-1.0.lua")
+    local blocked=true
+    local registered,unregistered,delivered=0,0,0
+    local frame={RegisterEvent=function(_,event) eq(event,"CI_EVENT");if blocked then error("unavailable") end;registered=registered+1 end,
+        UnregisterEvent=function(_,event) eq(event,"CI_EVENT");unregistered=unregistered+1 end,
+        SetScript=function(self,_,fn) self.handler=fn end}
+    CreateFrame=function() return frame end
+    load("BigDebuffs/libs/AceEvent-3.0/AceEvent-3.0.lua")
+    local ace=UwowCompatLibStub("AceEvent-3.0")
+    local owner={}
+    ace:Embed(owner)
+    local cb=function() delivered=delivered+1 end
+    eq(pcall(owner.RegisterEvent,owner,"CI_EVENT",cb),false)
+    blocked=false;owner:RegisterEvent("CI_EVENT",cb)
+    owner:RegisterEvent("CI_EVENT",cb);eq(registered,1)
+    frame.handler(frame,"CI_EVENT");eq(delivered,1)
+    owner:UnregisterAllEvents();eq(unregistered,1)
+    frame.handler(frame,"CI_EVENT");eq(delivered,1)
+    UwowCompatLibStub,CreateFrame=oldStub,oldCreate
+end)
+
+test('AceHook retries failed installs and clears secure and replaced script metadata',function()
+    local oldStub,oldSecure,oldHook=UwowCompatLibStub,issecurevariable,hooksecurefunc
+    UwowCompatLibStub=nil
+    load("BigDebuffs/libs/LibStub/LibStub.lua")
+    issecurevariable=function() return false end
+    hooksecurefunc=function() error("blocked hook") end
+    load("BigDebuffs/libs/AceHook-3.0/AceHook-3.0.lua")
+    local ace=UwowCompatLibStub("AceHook-3.0")
+    local obj={};ace:Embed(obj)
+    local blocked=true
+    local original=function() end
+    local frame={script=original,GetScript=function(self) return self.script end,
+        HasScript=function() return true end,
+        SetScript=function(self,_,fn) self.script=fn end,
+        HookScript=function(self,_,fn) if blocked then error("blocked") end;self.secure=fn end}
+    local called=0;local handler=function() called=called+1 end
+    eq(pcall(obj.SecureHookScript,obj,frame,"OnShow",handler),false)
+    eq(obj:IsHooked(frame,"OnShow"),false);eq(next(ace.scripts),nil)
+    blocked=false;obj:SecureHookScript(frame,"OnShow",handler)
+    frame.secure();eq(called,1);eq(obj:Unhook(frame,"OnShow"),true)
+    frame.secure();eq(called,1);eq(next(ace.scripts),nil)
+    obj:HookScript(frame,"OnShow",handler);local stale=frame.script
+    frame.script=original
+    eq(obj:Unhook(frame,"OnShow"),true);eq(frame.script,original);eq(next(ace.scripts),nil)
+    stale();eq(called,1)
+    local invalid={method=true}
+    eq(pcall(obj.Hook,obj,invalid,"method",handler),false)
+    UwowCompatLibStub,issecurevariable,hooksecurefunc=oldStub,oldSecure,oldHook
+end)
+
 print('Integration contracts: '..count..' passed')
