@@ -17,10 +17,32 @@ local function Invoke(callback)
     if not ok then fsLog:Error("Scheduled callback failed: %s", tostring(err)) end
 end
 local function OnCombatEnded()
-    local pending, keyed = combatEndCallbacks, combatEndKeyedCallbacks
-    combatEndCallbacks, combatEndKeyedCallbacks = {}, {}
-    for _, callback in ipairs(pending) do Invoke(callback) end
-    for _, callback in pairs(keyed) do Invoke(callback) end
+    -- Do not consume protected work until lockdown has actually ended.
+    if wow.InCombatLockdown() then return end
+    local pending = combatEndCallbacks
+    combatEndCallbacks = {}
+    for i, callback in ipairs(pending) do
+        if wow.InCombatLockdown() then
+            -- Preserve FIFO order, including work queued by a callback.
+            local queued = combatEndCallbacks
+            combatEndCallbacks = {}
+            for j = i, #pending do combatEndCallbacks[#combatEndCallbacks + 1] = pending[j] end
+            for _, item in ipairs(queued) do combatEndCallbacks[#combatEndCallbacks + 1] = item end
+            return
+        end
+        Invoke(callback)
+    end
+
+    -- Keep keyed entries live until execution so a newer request can replace
+    -- or cancel a stale callback even while this batch is being drained.
+    local keys = {}
+    for key in pairs(combatEndKeyedCallbacks) do keys[#keys + 1] = key end
+    for _, key in ipairs(keys) do
+        if wow.InCombatLockdown() then return end
+        local callback = combatEndKeyedCallbacks[key]
+        combatEndKeyedCallbacks[key] = nil
+        if callback then Invoke(callback) end
+    end
 end
 local function OnEnteringWorld()
     local pending = enteringWorldOnceCallbacks
@@ -82,6 +104,7 @@ function M:RunWhenCombatEnds(callback, key)
     end
 
     if not wow.InCombatLockdown() then
+        if key then combatEndKeyedCallbacks[key] = nil end
         callback()
         return
     end
