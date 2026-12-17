@@ -2,7 +2,7 @@
 -- @class file
 -- @name AceDBOptions-3.0
 -- @release $Id: AceDBOptions-3.0.lua 1304 2023-05-19 19:50:10Z nevcairiel $
-local ACEDBO_MAJOR, ACEDBO_MINOR = "AceDBOptions-3.0", 15
+local ACEDBO_MAJOR, ACEDBO_MINOR = "AceDBOptions-3.0", 16
 local AceDBOptions = OmniBarCompatLibStub:NewLibrary(ACEDBO_MAJOR, ACEDBO_MINOR)
 
 if not AceDBOptions then return end -- No upgrade needed
@@ -225,7 +225,16 @@ elseif LOCALE == "ptBR" then
 	L["reset_sub"] = "Resetar o perfil atual ao padrão"
 end
 
-local defaultProfiles
+local function generateDefaultProfiles(db)
+    local profiles = { Default = L["default"] }
+    for _, key in ipairs({"char", "realm", "class"}) do
+        local value = db.keys[key]
+        if type(value) == "string" then
+            profiles[value] = key == "class" and (UnitClass("player") or value) or value
+        end
+    end
+    return profiles
+end
 local tmpprofiles = {}
 
 -- Get a list of available profiles for the specified database.
@@ -246,7 +255,7 @@ local function getProfileList(db, common, nocurrent)
 	end
 
 	-- add our default profiles to choose from ( or rename existing profiles)
-	for k,v in pairs(defaultProfiles) do
+	for k,v in pairs(generateDefaultProfiles(db)) do
 		if (common or profiles[k]) and not (nocurrent and k == currentProfile) then
 			profiles[k] = v
 		end
@@ -317,23 +326,10 @@ function OptionsHandlerPrototype:DeleteProfile(info, value)
 	self.db:DeleteProfile(value)
 end
 
---[[ fill defaultProfiles with some generic values ]]
-local function generateDefaultProfiles(db)
-	defaultProfiles = {
-		["Default"] = L["default"],
-		[db.keys.char] = db.keys.char,
-		[db.keys.realm] = db.keys.realm,
-		[db.keys.class] = UnitClass("player")
-	}
-end
-
 --[[ create and return a handler object for the db, or upgrade it if it already existed ]]
 local function getOptionsHandler(db, noDefaultProfiles)
-	if not defaultProfiles then
-		generateDefaultProfiles(db)
-	end
-
 	local handler = AceDBOptions.handlers[db] or { db = db, noDefaultProfiles = noDefaultProfiles }
+    if noDefaultProfiles ~= nil then handler.noDefaultProfiles = not not noDefaultProfiles end
 
 	for k,v in pairs(OptionsHandlerPrototype) do
 		handler[k] = v
