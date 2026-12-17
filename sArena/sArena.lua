@@ -1093,18 +1093,21 @@ function sArenaFrameMixin:FindAura()
     local auras = self.visibleAuras or {}
     if exists then
         auras = {}
-        for _, filter in ipairs({"HELPFUL", "HARMFUL"}) do
+        for side = 1, 2 do
+            local filter = side == 1 and "HELPFUL" or "HARMFUL"
             for n = 1, 40 do
                 local name, _, texture, _, _, duration, expiration, caster, _, _, id = UnitAura(unit, n, filter)
                 if not name then break end
                 local priority = id and (auraList[id] or (id == 287712 and 1))
-                duration, expiration = tonumber(duration) or 0, tonumber(expiration) or 0
-                if duration ~= duration or duration < 0 or duration == math.huge then duration = 0 end
-                if expiration ~= expiration or expiration < 0 or expiration == math.huge then expiration = -1 end
-                if expiration == 0 then duration = 0 elseif expiration > now and duration <= 0 then duration = expiration - now end
-                if expiration > 0 and duration > expiration then duration = expiration end
-                if priority and texture and (expiration == 0 or expiration > now) then
-                    auras[#auras+1] = {id=id, texture=texture, priority=priority, duration=duration, expiration=expiration, source=caster and UnitGUID(caster)}
+                if priority and texture then
+                    duration, expiration = tonumber(duration) or 0, tonumber(expiration) or 0
+                    if duration ~= duration or duration < 0 or duration == math.huge then duration = 0 end
+                    if expiration ~= expiration or expiration < 0 or expiration == math.huge then expiration = -1 end
+                    if expiration == 0 then duration = 0 elseif expiration > now and duration <= 0 then duration = expiration - now end
+                    if expiration > 0 and duration > expiration then duration = expiration end
+                    if expiration == 0 or expiration > now then
+                        auras[#auras+1] = {id=id, texture=texture, priority=priority, duration=duration, expiration=expiration, source=caster and UnitGUID(caster)}
+                    end
                 end
             end
         end
