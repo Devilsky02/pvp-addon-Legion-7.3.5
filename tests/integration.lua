@@ -883,4 +883,72 @@ test('FrameSort anchor journal refuses to overwrite independently changed anchor
     eq(r.JournalRecover(),false)
     eq(f.points[4],99);eq(c.attrs.JournalPending,true);eq(#env.FSJournal,1)
 end)
+
+-- Real macro parser, role rotation and Legion specialization table.
+local roles={player="DAMAGER",party1="HEALER",party2="DAMAGER",party3="HEALER",party4="TANK"}
+local enemySpecs={arena1=65,arena2=63,arena3=73}
+local specRoles={[65]="HEALER",[63]="DAMAGER",[73]="TANK"}
+local sortAddon={WoW={Api={GetTimePreciseSec=function() return 1 end,UnitIsUnit=function(a,b) return a==b end,
+    GetSpecializationInfoByID=function(id) return id,nil,nil,nil,specRoles[id] end},
+    WowEx={Role={Tank="TANK",Healer="HEALER",Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u) return roles[u] end},
+    Capabilities={HasRoleAssignments=function() return true end,HasSpecializations=function() return true end,HasEnemySpecSupport=function() return true end},
+    Unit={PetFor=function(_,u) return u=="none" and u or u=="player" and "pet" or u:gsub("(%d+)$","pet%1") end},Frame={},Events={}},
+    Collections={},Configuration={},Logging={Log={Debug=function() end,Error=function() end,Bug=function() end}},
+    Modules={Macro={},Inspector={EnemyUnitSpec=function(_,u) return enemySpecs[u] end},
+        Sorting={SortedFrames={},Comparer={FriendlySortMode=function() return true end,EnemySortMode=function() return true end,SortFunction=function() return nil end,EnemySortFunction=function() return nil end}}}}
+load("FrameSort/Collections/Enumerable.lua","FrameSort",sortAddon)
+load("FrameSort/Configuration/Spec.lua","FrameSort",sortAddon)
+load("FrameSort/Modules/Macro/Parser.lua","FrameSort",sortAddon)
+load("FrameSort/Modules/Sorting/SortedUnits.lua","FrameSort",sortAddon)
+local parser=sortAddon.Modules.Macro.Parser
+local sorted=sortAddon.Modules.Sorting.SortedUnits
+local allies={"party1","player","party2","party3","party4"}
+local opponents={"arena2","arena1","arena3"}
+test('FrameSort macro rewrites are all-or-nothing and keep literal selectors',function()
+    local body="#FS F1 X EH F2P\n/cast [@old,help][@focus,help] Spell\n/cast [target=old,harm][@old] Other"
+    local expected="#FS F1 X EH F2P\n/cast [@party1,help][@focus,help] Spell\n/cast [target=arena1,harm][@pet] Other"
+    eq(parser:GetNewBody(body,allies,opponents),expected)
+    eq(parser:GetNewBody("#FS F1 F2\n/cast [@old] Spell",allies,opponents),nil)
+    eq(parser:GetNewBody("#FS F1 X\n/cast [@old] Spell",allies,opponents),nil)
+    eq(parser:GetNewBody("#FS EF5\n/cast [@old] Spell",allies,opponents),"#FS EF5\n/cast [@none] Spell")
+    local f,e=parser:CombatDependencies(body)
+    eq(f,true);eq(e,true)
+    f,e=parser:CombatDependencies("#FS X EH\n/cast [@focus][@old] Spell")
+    eq(f,false);eq(e,true)
+end)
+test('FrameSort role map cycles match secure publisher and exclude false entries',function()
+    sorted:ResetFriendlyCycles()
+    sorted:CycleFriendlyRoles({HEALER=true,DAMAGER=false},1)
+    local input={"party1","player","party2","party3","party4"}
+    eq(table.concat(sorted:Sort(input,true),","),"party3,player,party2,party1,party4")
+    local attrs={}
+    local manager={SetAttribute=function(_,k,v) attrs[k]=v end}
+    eq(sorted:PublishCombatCycles(manager,"Dynamic",true),true)
+    eq(attrs.DynamicCycleCount,1);eq(attrs.DynamicCycle1HEALER,true);eq(attrs.DynamicCycle1DAMAGER,false)
+    sorted:ResetFriendlyCycles()
+    sorted:CycleFriendlyRoles({"HEALER"},1)
+    input={"party1","player","party2","party3","party4"}
+    eq(table.concat(sorted:Sort(input,true),","),"party3,player,party2,party1,party4")
+    sorted:ResetFriendlyCycles()
+    sorted:ResetEnemyCycles()
+    sorted:CycleEnemyRoles({DAMAGER=true,HEALER=true,TANK=false},1)
+    eq(table.concat(sorted:Sort({"arena2","arena1","arena3"},false),","),"arena1,arena2,arena3")
+    eq(sorted:PublishCombatCycles(manager,"ArenaDynamic",false),true)
+    eq(attrs.ArenaDynamicCycle1TANK,false)
+    sorted:ResetEnemyCycles()
+end)
+test('FrameSort Legion specialization catalog covers all 36 specs and 12 classes',function()
+    local specs=sortAddon.Configuration.Specs
+    local expected={{71,72,73},{65,66,70},{253,254,255},{259,260,261},{256,257,258},{250,251,252},{262,263,264},{62,63,64},{265,266,267},{268,269,270},{102,103,104,105},{577,581}}
+    local seen,counts={},{}
+    for class,ids in ipairs(expected) do
+        for _,id in ipairs(ids) do
+            local info=assert(specs:GetSpecInfo(id))
+            eq(info.ClassId,class);assert(not seen[id]);seen[id]=true
+            counts[info.Type]=(counts[info.Type] or 0)+1
+        end
+    end
+    eq(#specs.Specs,36);eq(counts[specs.Type.Tank],6);eq(counts[specs.Type.Healer],6)
+    eq(counts[specs.Type.Hunter],3);eq(counts[specs.Type.Caster],9);eq(counts[specs.Type.Melee],12)
+end)
 print('Integration contracts: '..count..' passed')

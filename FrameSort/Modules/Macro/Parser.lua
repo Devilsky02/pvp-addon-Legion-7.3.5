@@ -255,13 +255,15 @@ function M:GetNewBody(body, friendlyUnits, enemyUnits)
     local selectors = GetSelectors(body)
 
     for i, selector in ipairs(selectors) do
+        -- Validate skipped positions too: the header describes actual
+        -- selector occurrences, not optional replacements.
+        if not NthSelector(newBody, i) then return nil end
         if string.lower(selector) ~= skipSelector then
             local unit = M:UnitForSelector(selector, friendlyUnits, enemyUnits)
+            if type(unit) ~= "string" or unit == "" then return nil end
             local tmp = ReplaceSelector(newBody, unit, i)
-
-            if tmp then
-                newBody = tmp
-            end
+            if not tmp then return nil end
+            newBody = tmp
         end
     end
 
