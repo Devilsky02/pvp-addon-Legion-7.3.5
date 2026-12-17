@@ -7,7 +7,7 @@ local sArenaLegionLibStub = sArenaLegionLibStub
 local gui = sArenaLegionLibStub("AceGUI-3.0")
 local reg = sArenaLegionLibStub("AceConfigRegistry-3.0")
 
-local MAJOR, MINOR = "AceConfigDialog-3.0", 93
+local MAJOR, MINOR = "AceConfigDialog-3.0", 94
 local AceConfigDialog, oldminor = sArenaLegionLibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceConfigDialog then return end
@@ -49,6 +49,55 @@ local function safecall(func, ...)
 end
 
 local width_multiplier = 170
+
+-- Measure the actual localized string without the current FontString's
+-- width constraint. This is menu-only work, not a gameplay update.
+local measureText
+local function TextWidth(region, value)
+    if not region or type(value) ~= "string" or value == "" then return 0 end
+    local font, size, flags = region:GetFont()
+    if not font or not size then return 0 end
+    if not measureText then
+        local host = CreateFrame("Frame", nil, UIParent)
+        host:Hide()
+        measureText = host:CreateFontString(nil, "OVERLAY")
+    end
+    measureText:SetFont(font, size, flags)
+    measureText:SetText(value)
+    return measureText:GetStringWidth() or 0
+end
+
+local function FitControlLabel(control)
+    if control.width == "fill" then return end
+    local kind = control.type
+    local required
+    if kind == "CheckBox" then
+        required = TextWidth(control.text, control.text:GetText()) + 32
+        if control.image:GetTexture() then required = required + 21 end
+    elseif kind == "Slider" then
+        required = TextWidth(control.label, control.label:GetText()) + 12
+    elseif kind == "Dropdown" then
+        required = math_max(TextWidth(control.label, control.label:GetText()) + 12,
+            TextWidth(control.text, control.text:GetText()) + 36)
+        -- Keep the control wide enough for all localized single-choice labels.
+        if not control.multiselect then
+            for _, label in pairs(control.list or {}) do
+                required = math_max(required, TextWidth(control.text, label) + 36)
+            end
+        end
+    elseif kind == "Button" then
+        required = TextWidth(control.text, control.text:GetText()) + 36
+    else
+        return
+    end
+    local width = control.frame.width or control.frame:GetWidth() or 0
+    if required <= width then return end
+    if kind == "Button" then
+        control:SetWidth(math.ceil(required))
+    else
+        control:SetFullWidth(true)
+    end
+end
 
 --[[
 Group Types
@@ -1275,6 +1324,7 @@ local function FeedOptions(appName, options,container,rootframe,path,group,inlin
 							else
 								radio:SetWidth(width_multiplier)
 							end
+                            FitControlLabel(radio)
 						end
 						control:ResumeLayout()
 						control:DoLayout()
@@ -1371,6 +1421,7 @@ local function FeedOptions(appName, options,container,rootframe,path,group,inlin
 							else
 								check:SetWidth(width_multiplier)
 							end
+                            FitControlLabel(check)
 						end
 						control:ResumeLayout()
 						control:DoLayout()
@@ -1458,6 +1509,7 @@ local function FeedOptions(appName, options,container,rootframe,path,group,inlin
 							control:SetWidth(width_multiplier)
 						end
 					end
+                    FitControlLabel(control)
 					if control.SetDisabled then
 						local disabled = CheckOptionDisabled(v, options, path, appName)
 						control:SetDisabled(disabled)
