@@ -8,7 +8,8 @@ local wowEx = addon.WoW.WowEx
 local events = addon.WoW.Events
 local M = {}
 local sortCallbacks = {}
-local useEvents = false
+local hookedHeaders = setmetatable({}, { __mode = "k" })
+local hookedOwners = setmetatable({}, { __mode = "k" })
 
 fsProviders.Suf = M
 table.insert(fsProviders.All, M)
@@ -20,8 +21,27 @@ local function RequestSort(reason)
     end
 end
 
-local function OnEvent(_, event)
-    RequestSort(event)
+local function OnEvent(frame, event)
+    if frame ~= SUFHeaderparty and frame ~= SUFHeaderarena then return end
+    if M:Enabled() then RequestSort(event) end
+end
+
+local function HookHeader(frame)
+    if not frame or type(frame.HookScript) ~= "function" then return false, false end
+    if hookedHeaders[frame] then return true, false end
+    local ok, err = pcall(frame.HookScript, frame, "OnEvent", OnEvent)
+    if not ok then
+        fsLog:Error("Suf header hook failed: %s", tostring(err))
+        return false, false
+    end
+    hookedHeaders[frame] = true
+    return true, true
+end
+
+local function RefreshHeaders()
+    local ready0, added0 = HookHeader(SUFHeaderparty)
+    local ready1, added1 = HookHeader(SUFHeaderarena)
+    return ready0 or ready1, added0 or added1
 end
 
 function M:Name()
@@ -47,19 +67,18 @@ end
 function M:RegisterContainersChangedCallback() end
 
 function M:ProcessEvent(event)
-    if not useEvents then
-        return
-    end
+    if not M:Enabled() then return end
+    if event ~= events.GROUP_ROSTER_UPDATE and event ~= events.PLAYER_ROLES_ASSIGNED
+        and event ~= events.PLAYER_SPECIALIZATION_CHANGED and event ~= events.UNIT_PET
+        and event ~= events.PLAYER_ENTERING_WORLD
+        and event ~= events.ARENA_OPPONENT_UPDATE and event ~= events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then return end
 
-    if event == events.GROUP_ROSTER_UPDATE then
-        RequestSort(event)
-    elseif event == events.PLAYER_ROLES_ASSIGNED then
-        RequestSort(event)
-    elseif event == events.PLAYER_SPECIALIZATION_CHANGED then
-        RequestSort(event)
-    elseif event == events.UNIT_PET then
-        RequestSort(event)
+    local ready, added = RefreshHeaders()
+    if event == events.ARENA_OPPONENT_UPDATE or event == events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then
+        ready = SUFHeaderarena and hookedHeaders[SUFHeaderarena]
     end
+    -- A header created after initialization may have missed this event.
+    if not ready or added or event == events.PLAYER_ENTERING_WORLD then RequestSort(event) end
 end
 
 function M:Containers()
@@ -95,39 +114,16 @@ function M:Containers()
 end
 
 function M:Init()
-    if not M:Enabled() then
-        return
-    end
-
-    local canHook = true
-
-    if not ShadowUF then
-        fsLog:Bug("ShadowUF is nil.")
-        canHook = false
-    end
-
-    if ShadowUF and not ShadowUF.OnInitialize then
-        fsLog:Bug("ShadowUF:OnInitialize is nil.")
-        canHook = false
-    end
-
-    if canHook then
-        wow.hooksecurefunc(ShadowUF, "OnInitialize", function()
-            -- user may have disabled party/arena frames, so don't log if they are missing
-            -- suf also doesn't load arena header unless inside arena
-            if SUFHeaderparty then
-                SUFHeaderparty:HookScript("OnEvent", OnEvent)
-            end
-
-            if SUFHeaderarena then
-                SUFHeaderarena:HookScript("OnEvent", OnEvent)
-            end
-
-            if not SUFHeaderparty and not SUFHeaderarena then
-                useEvents = true
-            end
-        end)
-    else
-        useEvents = true
-    end
+    if not M:Enabled() then return end
+    RefreshHeaders()
+    local owner = ShadowUF
+    if not owner or hookedOwners[owner] or type(owner.OnInitialize) ~= "function"
+        or type(wow.hooksecurefunc) ~= "function" then return end
+    local ok, err = pcall(wow.hooksecurefunc, owner, "OnInitialize", function()
+        if ShadowUF ~= owner or not M:Enabled() then return end
+        local _, added = RefreshHeaders()
+        if added then RequestSort("OnInitialize header changed") end
+    end)
+    if ok then hookedOwners[owner] = true
+    else fsLog:Error("Suf lifecycle hook failed: %s", tostring(err)) end
 end

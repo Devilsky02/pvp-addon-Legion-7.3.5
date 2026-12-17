@@ -8,7 +8,8 @@ local wow = addon.WoW.Api
 local wowEx = addon.WoW.WowEx
 local events = addon.WoW.Events
 local M = {}
-local useEvents = false
+local hookedHeaders = setmetatable({}, { __mode = "k" })
+local hookedOwners = setmetatable({}, { __mode = "k" })
 local sortCallbacks = {}
 
 fsProviders.Grid2 = M
@@ -21,8 +22,26 @@ local function RequestSort(reason)
     end
 end
 
-local function OnEvent(_, event)
-    RequestSort(event)
+local function OnEvent(frame, event)
+    if frame ~= Grid2LayoutHeader1 then return end
+    if M:Enabled() then RequestSort(event) end
+end
+
+local function HookHeader(frame)
+    if not frame or type(frame.HookScript) ~= "function" then return false, false end
+    if hookedHeaders[frame] then return true, false end
+    local ok, err = pcall(frame.HookScript, frame, "OnEvent", OnEvent)
+    if not ok then
+        fsLog:Error("Grid2 header hook failed: %s", tostring(err))
+        return false, false
+    end
+    hookedHeaders[frame] = true
+    return true, true
+end
+
+local function RefreshHeaders()
+    local ready0, added0 = HookHeader(Grid2LayoutHeader1)
+    return ready0, added0
 end
 
 function M:Name()
@@ -48,19 +67,14 @@ end
 function M:RegisterContainersChangedCallback() end
 
 function M:ProcessEvent(event)
-    if not useEvents then
-        return
-    end
+    if not M:Enabled() then return end
+    if event ~= events.GROUP_ROSTER_UPDATE and event ~= events.PLAYER_ROLES_ASSIGNED
+        and event ~= events.PLAYER_SPECIALIZATION_CHANGED and event ~= events.UNIT_PET
+        and event ~= events.PLAYER_ENTERING_WORLD then return end
 
-    if event == events.GROUP_ROSTER_UPDATE then
-        RequestSort(event)
-    elseif event == events.PLAYER_ROLES_ASSIGNED then
-        RequestSort(event)
-    elseif event == events.PLAYER_SPECIALIZATION_CHANGED then
-        RequestSort(event)
-    elseif event == events.UNIT_PET then
-        RequestSort(event)
-    end
+    local ready, added = RefreshHeaders()
+    -- A header created after initialization may have missed this event.
+    if not ready or added or event == events.PLAYER_ENTERING_WORLD then RequestSort(event) end
 end
 
 function M:Containers()
@@ -118,31 +132,16 @@ function M:Containers()
 end
 
 function M:Init()
-    if not M:Enabled() then
-        return
-    end
-
-    local canHook = true
-
-    if not Grid2Layout then
-        fsLog:Bug("Grid2Layout is nil.")
-        canHook = false
-    end
-
-    if Grid2Layout and not Grid2Layout.LoadLayout then
-        fsLog:Bug("Grid2Layout:LoadLayout is nil.")
-        canHook = false
-    end
-
-    if canHook then
-        local eventHooked = false
-        wow.hooksecurefunc(Grid2Layout, "LoadLayout", function()
-            if not eventHooked and Grid2LayoutHeader1 then
-                Grid2LayoutHeader1:HookScript("OnEvent", OnEvent)
-                eventHooked = true
-            end
-        end)
-    else
-        useEvents = true
-    end
+    if not M:Enabled() then return end
+    RefreshHeaders()
+    local owner = Grid2Layout
+    if not owner or hookedOwners[owner] or type(owner.LoadLayout) ~= "function"
+        or type(wow.hooksecurefunc) ~= "function" then return end
+    local ok, err = pcall(wow.hooksecurefunc, owner, "LoadLayout", function()
+        if Grid2Layout ~= owner or not M:Enabled() then return end
+        local _, added = RefreshHeaders()
+        if added then RequestSort("LoadLayout header changed") end
+    end)
+    if ok then hookedOwners[owner] = true
+    else fsLog:Error("Grid2 lifecycle hook failed: %s", tostring(err)) end
 end
