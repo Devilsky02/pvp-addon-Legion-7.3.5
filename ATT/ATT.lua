@@ -603,7 +603,7 @@ end
 function A.updateLocal()
  local m=A.player;if not m then return end
  local spec=playerSpec();if A.specOwner[spec]~=m.class then spec=m.spec end
- if spec~=m.spec then m.spec=spec;m.states={};m.observed={};m.ranks={};m.talents={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.chargeMismatch={};m.auras={};m.marks={};m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={};A.lastSent={} end
+ if spec~=m.spec then m.spec=spec;m.states={};m.observed={};m.ranks={};m.talents={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.chargeMismatch={};m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={};A.lastSent={} end
  A.context(m);m.haste=A.call(UnitSpellHaste,'player') or A.call(GetHaste) or 0
  A.readTalents(m,false);A.sampleSoon=true;A.sendMetaSoon=true
 end
@@ -684,7 +684,7 @@ function A.inspectReady(guid)
  if not m or UnitGUID(m.unit)~=guid then return end
  local spec=A.call(GetInspectSpecialization,m.unit)
  if A.specOwner[spec]==m.class then
-  if m.spec and m.spec~=spec then m.states={};m.observed={};m.talents={};m.ranks={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
+  if m.spec and m.spec~=spec then m.states={};m.observed={};m.talents={};m.ranks={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
   m.spec=spec;A.context(m);A.readTalents(m,true);A.inspectNext[guid]=now()+30
  else A.inspectNext[guid]=now()+8 end
  -- INSPECT_READY is broadcast. Clear only on the next frame, only if our request still owns the buffer.
@@ -880,7 +880,7 @@ function A.receive(prefix,message,ch,sender)
      end
     end
    end
-   if m.spec and m.spec~=p.spec then m.states={};m.observed={};m.talentChoices={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
+   if m.spec and m.spec~=p.spec then m.states={};m.observed={};m.talentChoices={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
    m.spec=p.spec;m.grantedTalents=p.granted;A.commitTalents(m,p.talents);m.ranks=p.ranks;m.haste=p.haste;m.metaAt=t;m.pvp=p.pvp or m.pvpInstance
    m.remotePvp=p.pvp;m.remotePvpAt=t;m.pendingMeta=nil;m.dirty=true;return
   end
@@ -1479,7 +1479,7 @@ end
 
 function ATT:PLAYER_ENTERING_WORLD()
  PlayerGUID=UnitGUID('player');local _,kind=IsInInstance();local old=A.instanceKind;A.instanceKind=kind
- if old and old~='arena' and kind=='arena' then for _,m in pairs(A.members) do m.states={};m.dedup={};m.auras={};m.marks={};m.glows={};m.medallionEvent=nil;m.medallionFallback=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.dirty=true end;A.lastSent={};A.auraCache={};A.auraDirty={};A.glowSoon=true end
+ if old and old~='arena' and kind=='arena' then for _,m in pairs(A.members) do m.states={};m.dedup={};m.auras={};m.marks={};m.guardianCast=nil;m.glows={};m.medallionEvent=nil;m.medallionFallback=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.dirty=true end;A.lastSent={};A.auraCache={};A.auraDirty={};A.glowSoon=true end
  self:UpdateGroup();self:Dampening()
 end
 
