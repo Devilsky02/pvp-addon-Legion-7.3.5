@@ -221,3 +221,59 @@ A.readTalents(dh,false)
 assert(dh.talents[201468]==true,"matching artifact should retain non-ranked fallback")
 print("PASS stale artifact spellbook evidence cannot override confirmed incompatible equipment")
 
+-- Context evidence is independent from the PvP flag and existing timers.
+for _,id in ipairs({228696,134735,197912}) do
+    local s=E:Get({zone="none"},"world",100)
+    assert(s.mode=="unknown")
+    E:Aura(s,id,true,100)
+    assert(s.mode=="pvp")
+    E:Aura(s,id,false,101)
+    assert(s.mode=="unknown")
+end
+local s=E:Get({zone="none"},"world",100)
+s.spec=63
+s.spells[190319]={key=190319,id=190319,spent=1,max=1,duration=120,finish=220}
+E:Aura(s,197912,true,100)
+E:Aura(s,134735,true,100)
+E:Aura(s,203283,true,100)
+E:Aura(s,155148,true,100)
+E:Effects(s,133,101,function() end,1,"target")
+assert(s.spells[190319].finish==215)
+E:Aura(s,197912,false,102)
+assert(s.mode=="pvp" and E:HasAura(s,203283,102))
+E:Aura(s,134735,false,103)
+assert(s.mode=="unknown" and not E:HasAura(s,203283,103))
+assert(E:HasAura(s,155148,103),"normal talent must remain")
+assert(s.spells[190319].finish==215,"context change must preserve cooldown")
+E:Aura(s,197912,true,104)
+E:Effects(s,133,105,function() end,2,"target")
+assert(s.spells[190319].finish==215,"old honor talent evidence must not reactivate")
+E:Aura(s,203283,true,106)
+E:Effects(s,133,107,function() end,3,"target")
+assert(s.spells[190319].finish==210)
+local arena=E:Get({zone="arena"},"arena",100)
+E:Aura(arena,197912,true,100)
+E:Aura(arena,203283,true,100)
+E:Aura(arena,197912,false,101)
+assert(arena.mode=="pvp" and E:HasAura(arena,203283,101))
+print("PASS world PvP aura transitions and honor-talent evidence isolation")
+local x=assert(source:find("local function pvpInstance()",1,true))
+local y=assert(source:find("local function playerSpec()",x,true))
+assert(loadstring("local A = ...\nlocal function now() return GetTime() end\n"..source:sub(x,y-1),"@ATT/context"))(A)
+local instance="none"
+IsInInstance=function() return instance~="none",instance end
+for _,id in ipairs({228696,134735,197912}) do
+    UnitBuff=function(unit,i) if i==1 then return "PvP",nil,nil,nil,nil,nil,nil,nil,nil,nil,id end end
+    local member={unit="player",localPlayer=true,states={},observed={}}
+    A.context(member)
+    assert(member.pvp and not member.pvpInstance)
+    UnitBuff=function() end
+    A.context(member)
+    assert(not member.pvp)
+end
+instance="arena"
+local member={unit="player",localPlayer=true,states={},observed={}}
+A.context(member)
+assert(member.pvp and member.pvpInstance)
+print("PASS ATT recognizes all three context auras without treating world PvP as instanced PvP")
+
