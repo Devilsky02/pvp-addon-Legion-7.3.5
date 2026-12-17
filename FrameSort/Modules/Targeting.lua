@@ -22,6 +22,7 @@ local cycleNextFrame = nil
 local cyclePreviousFrame = nil
 local cycleNextDpsFrame = nil
 local cyclePreviousDpsFrame = nil
+local initialized = false
 
 ---@class TargetingModule: IInitialise
 local M = {}
@@ -409,10 +410,13 @@ function M:Run()
         return
     end
 
+    if not initialized and not self:Init() then return end
     UpdateTargets()
 end
 
 function M:Init()
+    if initialized then return true end
+    if wow.InCombatLockdown() then return false end
     local targetFriendlyCount = 5
     local reverseFriendlyCount = 4
     local targetEnemyCount = 3
@@ -484,5 +488,7 @@ function M:Init()
     targetBottomFrame:SetAttribute("unit", "none")
 
     InitAdjacentTargeting()
+    initialized = true
     fsLog:Debug("Initialised the targeting module.")
+    return true
 end

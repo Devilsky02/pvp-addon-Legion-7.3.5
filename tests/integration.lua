@@ -2939,4 +2939,59 @@ test('FrameSort provider failures cannot corrupt registration or interrupt other
     eq(m:RequestSelfManagedProvidersSort(),true);eq(sorted,1);assert(errors>0)
 end)
 
+
+test('FrameSort targeting initialization defers protected writes and creates named buttons only once',function()
+    local locked=true
+    local names,created,wrapped={},0,0
+    local function safe() assert(not locked,"protected write during combat") end
+    local wow={UIParent={},InCombatLockdown=function() return locked end,GetCVarBool=function() return false end,
+        CreateFrame=function(kind,name)
+            safe();eq(kind,"Button");assert(not names[name],name);names[name]=true;created=created+1
+            return {SetAttribute=function() safe() end,RegisterForClicks=function() safe() end}
+        end,
+        SecureHandlerSetFrameRef=function() safe() end,
+        SecureHandlerWrapScript=function() safe();wrapped=wrapped+1 end}
+    local a={WoW={Api=wow},Modules={Sorting={}},Collections={},Logging={Log={Debug=function() end,Error=function() end}}}
+    load("FrameSort/Modules/Targeting.lua","FrameSort",a)
+    local m=a.Modules.Targeting
+    eq(m:Init(),false);eq(created,0)
+    locked=false;eq(m:Init(),true);eq(created,30);eq(wrapped,6)
+    eq(m:Init(),true);eq(created,30);eq(wrapped,6)
+    locked=true;eq(m:Init(),true);eq(created,30)
+end)
+
+test('sArena secure visibility retries incomplete drivers and stays inactive until complete',function()
+    local old={}
+    local keys={"sArenaMixin","InCombatLockdown","IsInInstance","CreateFrame","SecureHandlerSetFrameRef","RegisterStateDriver","geterrorhandler"}
+    for _,key in ipairs(keys) do old[key]=_G[key] end
+    local locked=true
+    local instance="arena"
+    local creates,errors=0,0
+    local counts={}
+    local driver={attrs={},SetAttribute=function(self,k,v) assert(not locked);self.attrs[k]=v end}
+    sArenaMixin={}
+    InCombatLockdown=function() return locked end
+    IsInInstance=function() return true,instance end
+    CreateFrame=function() assert(not locked);creates=creates+1;return driver end
+    SecureHandlerSetFrameRef=function() assert(not locked) end
+    RegisterStateDriver=function(_,state,condition)
+        assert(not locked)
+        counts[state]=(counts[state] or 0)+1
+        if state=="opponent2" and counts[state]==1 then error("driver unavailable") end
+        assert(condition:find("exists",1,true))
+    end
+    geterrorhandler=function() return function() errors=errors+1 end end
+    load("sArena/Modules/SecureVisibility.lua")
+    local owner=setmetatable({arena1={},arena2={},arena3={}},{__index=sArenaMixin})
+    eq(owner:PrepareSecureVisibility(),false);eq(creates,0)
+    locked=false
+    eq(owner:PrepareSecureVisibility(),false);eq(driver.attrs.ArenaActive,false);eq(errors,1)
+    eq(counts.opponent1,1);eq(counts.opponent2,1);eq(counts.opponent3,1)
+    eq(owner:PrepareSecureVisibility(),true);eq(driver.attrs.ArenaActive,true)
+    eq(creates,1);eq(counts.opponent1,1);eq(counts.opponent2,2);eq(counts.opponent3,1)
+    instance="none";eq(owner:PrepareSecureVisibility(),true);eq(driver.attrs.ArenaActive,false)
+    locked=true;eq(owner:PrepareSecureVisibility(),false);eq(creates,1)
+    for _,key in ipairs(keys) do _G[key]=old[key] end
+end)
+
 print('Integration contracts: '..count..' passed')
