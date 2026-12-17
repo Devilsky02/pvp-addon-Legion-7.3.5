@@ -2628,4 +2628,86 @@ test('AceDBOptions profile suggestions follow each database and explicit flags',
     end
 end)
 
+
+test('AceAddon does not enable addons inside nested initialization events',function()
+    local oldCreate,oldLogin,oldError=CreateFrame,IsLoggedIn,geterrorhandler
+    for _,entry in ipairs({{"BigDebuffs/libs","UwowCompatLibStub"},{"OmniBar/libs","OmniBarCompatLibStub"}}) do
+        local old=_G[entry[2]];_G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        local frame={RegisterEvent=function() end,SetScript=function(self,_,fn) self.handler=fn end}
+        CreateFrame=function() return frame end
+        IsLoggedIn=function() return true end
+        local errors=0
+        geterrorhandler=function() return function() errors=errors+1 end end
+        load(entry[1].."/AceAddon-3.0/AceAddon-3.0.lua")
+        local ace=_G[entry[2]]("AceAddon-3.0")
+        local a=ace:NewAddon("CI-Parent")
+        local complete,enabled=false,0
+        function a:OnInitialize()
+            self:Enable()
+            eq(enabled,0)
+            local b=ace:NewAddon("CI-Child")
+            function b:OnEnable() eq(complete,true);enabled=enabled+1 end
+            frame.handler(frame,"ADDON_LOADED","CI-Child")
+            eq(enabled,0)
+            complete=true
+        end
+        function a:OnEnable() eq(complete,true);enabled=enabled+1 end
+        frame.handler(frame,"ADDON_LOADED","CI-Parent")
+        eq(enabled,2);eq(errors,0)
+        eq(ace:GetAddon("CI-Child").baseName,"CI-Child")
+        frame.handler(frame,"PLAYER_LOGIN");eq(enabled,2)
+        _G[entry[2]]=old
+    end
+    CreateFrame,IsLoggedIn,geterrorhandler=oldCreate,oldLogin,oldError
+end)
+
+test('AceLocale keeps registration writes bound to their own applications',function()
+    local oldLocale,oldGame,oldError=GetLocale,GAME_LOCALE,geterrorhandler
+    GetLocale=function() return "ruRU" end;GAME_LOCALE=nil
+    local errors=0;geterrorhandler=function() return function() errors=errors+1 end end
+    for _,entry in ipairs({{"BigDebuffs/libs","UwowCompatLibStub"},{"OmniBar/libs","OmniBarCompatLibStub"}}) do
+        local old=_G[entry[2]];_G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        load(entry[1].."/AceLocale-3.0/AceLocale-3.0.lua")
+        local locale=_G[entry[2]]("AceLocale-3.0")
+        local a=locale:NewLocale("A","enUS",true)
+        local b=locale:NewLocale("B","enUS",true,"raw")
+        a.Name="English";b.Name="Other";a.OnlyA=true
+        local ru=locale:NewLocale("A","ruRU")
+        ru.Name="Русский"
+        a.Name="Default"
+        eq(locale:GetLocale("A").Name,"Русский");eq(locale:GetLocale("A").OnlyA,"OnlyA")
+        eq(locale:GetLocale("B").Name,"Other");eq(locale:GetLocale("B").OnlyA,nil)
+        locale:NewLocale("B","ruRU",false,"raw").Name="B RU"
+        eq(locale:GetLocale("B").Name,"B RU")
+        GAME_LOCALE="enGB"
+        assert(locale:NewLocale("C","enUS"))
+        GAME_LOCALE=nil
+        _G[entry[2]]=old
+    end
+    eq(errors,0);GetLocale,GAME_LOCALE,geterrorhandler=oldLocale,oldGame,oldError
+end)
+
+test('AceDB backs up nonstring profile keys without modifying valid profile tables',function()
+    for _,dir in ipairs(aceDirectories) do
+        local validate=aceSlice(dir.."/AceDB-3.0/AceDB-3.0.lua",
+            "local function recover(sv, container, key, label)","-- Actual database initialization function",
+            "","return validateSavedSections")
+        local valid={value=17}
+        local damaged={marker=true}
+        local sv={profiles={Good=valid,[9]=damaged,[""]={keep=true}},profileKeys={Valid="Good",Invalid=9}}
+        validate(sv)
+        eq(sv.profiles.Good,valid);eq(valid.value,17);eq(sv.profiles[9],nil)
+        eq(sv.profiles[""].keep,true);eq(sv.profileKeys.Valid,"Good");eq(sv.profileKeys.Invalid,nil)
+        eq(#sv.__UwowCompatRecovery,2)
+        local found=false
+        for _,item in ipairs(sv.__UwowCompatRecovery) do
+            if item.path=="profiles/9" then eq(item.value,damaged);found=true end
+        end
+        eq(found,true)
+        validate(sv);eq(#sv.__UwowCompatRecovery,2)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
