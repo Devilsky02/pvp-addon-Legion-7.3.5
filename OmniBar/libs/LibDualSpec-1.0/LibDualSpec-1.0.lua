@@ -31,7 +31,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 --]]
 
-local MAJOR, MINOR = "LibDualSpec-1.0", 17
+local MAJOR, MINOR = "LibDualSpec-1.0", 18
 assert(OmniBarCompatLibStub, MAJOR.." requires OmniBarCompatLibStub")
 local lib, minor = OmniBarCompatLibStub:NewLibrary(MAJOR, MINOR)
 if not lib then return end
@@ -71,7 +71,20 @@ local AceConfigRegistry3 = OmniBarCompatLibStub('AceConfigRegistry-3.0', true)
 
 -- classId specialization functions don't require player data to be loaded
 local _, _, classId = UnitClass("player")
-local numSpecs = GetNumSpecializationsForClassID(classId)
+local function ValidIndex(value, limit)
+    return type(value) == "number" and value >= 1 and value <= limit and value == math.floor(value)
+end
+local function ValidProfile(value)
+    return type(value) == "string" and value ~= ""
+end
+local numSpecs
+if ValidIndex(classId, 12) and type(GetNumSpecializationsForClassID) == "function" then
+    numSpecs = GetNumSpecializationsForClassID(classId)
+end
+if not ValidIndex(numSpecs, 4) then
+    -- Legion: druids have four specs, demon hunters two, other classes three.
+    numSpecs = ValidIndex(classId, 12) and (classId == 11 and 4 or classId == 12 and 2 or 3) or 0
+end
 
 -- ----------------------------------------------------------------------------
 -- Localization
@@ -143,7 +156,7 @@ function mixin:SetDualSpecEnabled(enabled)
 	local currentProfile = self:GetCurrentProfile()
 	for i = 1, numSpecs do
 		-- nil out entries on disable, set nil entries to the current profile on enable
-		db[i] = enabled and (db[i] or currentProfile) or nil
+		db[i] = enabled and (ValidProfile(db[i]) and db[i] or currentProfile) or nil
 	end
 
 	self:CheckDualSpecState()
@@ -155,7 +168,9 @@ end
 -- @return (string) the profile name.
 -- @name enhancedDB:GetDualSpecProfile
 function mixin:GetDualSpecProfile(spec)
-	return registry[self].db.char[spec or lib.currentSpec] or self:GetCurrentProfile()
+    spec = spec or lib.currentSpec
+    local value = ValidIndex(spec, numSpecs) and registry[self].db.char[spec]
+    return ValidProfile(value) and value or self:GetCurrentProfile()
 end
 
 --- Set the profile assigned to a specialization.
@@ -165,7 +180,7 @@ end
 -- @name enhancedDB:SetDualSpecProfile
 function mixin:SetDualSpecProfile(profileName, spec)
 	spec = spec or lib.currentSpec
-	if spec < 1 or spec > numSpecs then return end
+	if not ValidIndex(spec, numSpecs) or not ValidProfile(profileName) then return end
 
 	registry[self].db.char[spec] = profileName
 	self:CheckDualSpecState()
@@ -177,7 +192,7 @@ end
 -- @name enhancedDB:CheckDualSpecState
 function mixin:CheckDualSpecState()
 	if not registry[self].db.char.enabled then return end
-	if lib.currentSpec == 0 then return end
+	if not ValidIndex(lib.currentSpec, numSpecs) then return end
 
 	local profileName = self:GetDualSpecProfile()
 	if profileName ~= self:GetCurrentProfile() then
@@ -199,13 +214,13 @@ end
 -- This sets the current profile as the profile for your current spec and your
 -- swapped profile as the profile for the rest of your specs.
 local function UpgradeDatabase(target)
-	if lib.currentSpec == 0 then
+	if not ValidIndex(lib.currentSpec, numSpecs) then
 		upgrades[target] = true
 		return
 	end
 
 	local db = target:GetNamespace(MAJOR, true)
-	if db and db.char.profile then
+	if db and ValidProfile(db.char.profile) then
 		for i = 1, numSpecs do
 			if i == lib.currentSpec then
 				db.char[i] = target:GetCurrentProfile()
@@ -312,7 +327,12 @@ options.enabled = {
 }
 
 for i = 1, numSpecs do
-	local _, specName = GetSpecializationInfoForClassID(classId, i)
+    local specName
+    if type(GetSpecializationInfoForClassID) == "function" then
+        local _, name = GetSpecializationInfoForClassID(classId, i)
+        specName = name
+    end
+    if not ValidProfile(specName) then specName = tostring(i) end
 	options["specProfile" .. i] = {
 		type = "select",
 		name = function() return lib.currentSpec == i and L_CURRENT:format(specName) or specName end,
@@ -397,13 +417,17 @@ end
 -- Switching logic
 -- ----------------------------------------------------------------------------
 
-local function eventHandler(self, event)
-	lib.currentSpec = GetSpecialization() or 0
+local function eventHandler(self, event, unit)
+    if event == "PLAYER_SPECIALIZATION_CHANGED" and unit and unit ~= "player" then return end
+    local spec = type(GetSpecialization) == "function" and GetSpecialization()
+    lib.currentSpec = ValidIndex(spec, numSpecs) and spec or 0
 
-	if event == "PLAYER_LOGIN" then
-		self:UnregisterEvent(event)
-		self:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
-	end
+    if event == "PLAYER_LOGIN" then
+        self:UnregisterEvent(event)
+        local ok = type(self.RegisterUnitEvent) == "function"
+            and pcall(self.RegisterUnitEvent, self, "PLAYER_SPECIALIZATION_CHANGED", "player")
+        if not ok then self:RegisterEvent("PLAYER_SPECIALIZATION_CHANGED") end
+    end
 
 	if lib.currentSpec > 0 and next(upgrades) then
 		for target in next, upgrades do
