@@ -1184,4 +1184,70 @@ test('FrameSort GladiusEx spacing tolerates missing frame geometry',function()
     bottom=65;eq(c.Spacing().Vertical,15)
     GladiusExArenaFrame=nil
 end)
+
+-- Test actual provider dispatch closures without introducing game-wide stubs.
+local function providerUpvalue(fn, name)
+    for i=1,100 do
+        local n,v=debug.getupvalue(fn,i)
+        if not n then break end
+        if n==name then return v end
+    end
+    error("Missing provider upvalue: "..name)
+end
+test('FrameSort provider sort callbacks reject invalid values, deduplicate and isolate errors',function()
+    local a=providerFixture()
+    local failures,invalid=0,0
+    a.Logging.Log.Error=function() failures=failures+1 end
+    a.Logging.Log.Bug=function() invalid=invalid+1 end
+    for _,name in ipairs({"ElvUI","Cell","Grid2","Suf","BattleGroundEnemies"}) do
+        load("FrameSort/Providers/"..name..".lua","FrameSort",a)
+    end
+    for _,p in ipairs(a.Providers.All) do
+        local calls=0
+        local good=function(owner,reason) eq(owner,p);eq(reason,"test");calls=calls+1 end
+        p:RegisterRequestSortCallback("invalid")
+        p:RegisterRequestSortCallback(function() error("injected provider error") end)
+        p:RegisterRequestSortCallback(good);p:RegisterRequestSortCallback(good)
+        providerUpvalue(p.ProcessEvent,"RequestSort")("test")
+        eq(calls,1)
+    end
+    eq(failures,9);eq(invalid,9)
+end)
+test('FrameSort ElvUI LoadUnits does not duplicate hooks or notify stale frames',function()
+    local a=providerFixture()
+    local errors=0
+    a.Logging.Log.Error=function() errors=errors+1 end
+    a.Logging.Log.Debug=function() end
+    local plugin={SecureHook=function(self,owner,method,fn) self.loaded=fn end}
+    a.WoW.ExternalLibrary=function() return {RegisterPlugin=function() end} end
+    local E={db={FrameSort={Enabled=true}},GetModule=function() return {} end,
+        NewModule=function() return plugin end,RegisterModule=function() end}
+    local oldElv,oldParty,oldArena=ElvUI,ElvUF_PartyGroup1,ElvUF_Arena1
+    ElvUI={E,{}, {}, {}, {}}
+    local function frame(parent)
+        return {hooks={},GetParent=function() return parent end,HookScript=function(self,event,fn)
+            local list=self.hooks[event] or {};self.hooks[event]=list;list[#list+1]=fn
+        end}
+    end
+    local parent=frame()
+    ElvUF_PartyGroup1=frame(parent);ElvUF_Arena1=frame()
+    load("FrameSort/Providers/ElvUI.lua","FrameSort",a)
+    local p=a.Providers.ElvUI
+    local updates,sorts=0,0
+    local update=function(owner) eq(owner,p);updates=updates+1 end
+    p:RegisterContainersChangedCallback(true)
+    p:RegisterContainersChangedCallback(function() error("injected container error") end)
+    p:RegisterContainersChangedCallback(update);p:RegisterContainersChangedCallback(update)
+    p:RegisterRequestSortCallback(function() sorts=sorts+1 end)
+    p:Init();plugin.Initialize();plugin.loaded();plugin.loaded()
+    eq(updates,2);eq(errors,2)
+    eq(#ElvUF_PartyGroup1.hooks.OnEvent,1);eq(#parent.hooks.OnShow,1);eq(#ElvUF_Arena1.hooks.OnEvent,1)
+    local stale=ElvUF_PartyGroup1
+    ElvUF_PartyGroup1=frame(parent);plugin.loaded()
+    stale.hooks.OnEvent[1](stale,"GROUP_ROSTER_UPDATE");eq(sorts,0)
+    ElvUF_PartyGroup1.hooks.OnEvent[1](ElvUF_PartyGroup1,"GROUP_ROSTER_UPDATE");eq(sorts,1)
+    parent.hooks.OnShow[1](parent);eq(sorts,2);eq(#parent.hooks.OnShow,1)
+    ElvUI,ElvUF_PartyGroup1,ElvUF_Arena1=oldElv,oldParty,oldArena
+end)
+
 print('Integration contracts: '..count..' passed')

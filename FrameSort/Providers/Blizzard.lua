@@ -36,13 +36,15 @@ table.insert(fsProviders.All, M)
 
 local function RequestSort(reason)
     for _, callback in ipairs(sortCallbacks) do
-        callback(M, reason)
+        local ok, err = pcall(callback, M, reason)
+        if not ok then fsLog:Error("Blizzard sort callback failed: %s", tostring(err)) end
     end
 end
 
 local function RequestUpdateContainers()
     for _, callback in ipairs(containersChangedCallbacks) do
-        callback(M)
+        local ok, err = pcall(callback, M)
+        if not ok then fsLog:Error("Blizzard containers callback failed: %s", tostring(err)) end
     end
 end
 
@@ -161,20 +163,26 @@ function M:Enabled()
 end
 
 function M:RegisterRequestSortCallback(callback)
-    if not callback then
-        fsLog:Bug("Blizzard:RegisterRequestSortCallback() - callback must not be nil.")
+    if type(callback) ~= "function" then
+        fsLog:Bug("Blizzard:RegisterRequestSortCallback() - callback must be a function.")
         return
     end
 
+    for _, existing in ipairs(sortCallbacks) do
+        if existing == callback then return end
+    end
     sortCallbacks[#sortCallbacks + 1] = callback
 end
 
 function M:RegisterContainersChangedCallback(callback)
-    if not callback then
-        fsLog:Bug("Blizzard:RegisterContainersChangedCallback() - callback must not be nil.")
+    if type(callback) ~= "function" then
+        fsLog:Bug("Blizzard:RegisterContainersChangedCallback() - callback must be a function.")
         return
     end
 
+    for _, existing in ipairs(containersChangedCallbacks) do
+        if existing == callback then return end
+    end
     containersChangedCallbacks[#containersChangedCallbacks + 1] = callback
 end
 

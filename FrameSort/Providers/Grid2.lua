@@ -16,7 +16,8 @@ table.insert(fsProviders.All, M)
 
 local function RequestSort(reason)
     for _, callback in ipairs(sortCallbacks) do
-        callback(M, reason)
+        local ok, err = pcall(callback, M, reason)
+        if not ok then fsLog:Error("Grid2 sort callback failed: %s", tostring(err)) end
     end
 end
 
@@ -33,11 +34,14 @@ function M:Enabled()
 end
 
 function M:RegisterRequestSortCallback(callback)
-    if not callback then
-        fsLog:Bug("Grid2:RegisterRequestSortCallback() - callback must not be nil.")
+    if type(callback) ~= "function" then
+        fsLog:Bug("Grid2:RegisterRequestSortCallback() - callback must be a function.")
         return
     end
 
+    for _, existing in ipairs(sortCallbacks) do
+        if existing == callback then return end
+    end
     sortCallbacks[#sortCallbacks + 1] = callback
 end
 
