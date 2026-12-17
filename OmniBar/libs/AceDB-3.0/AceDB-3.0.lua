@@ -41,7 +41,7 @@
 -- @class file
 -- @name AceDB-3.0.lua
 -- @release $Id: AceDB-3.0.lua 1364 2025-07-05 16:01:08Z nevcairiel $
-local ACEDB_MAJOR, ACEDB_MINOR = "AceDB-3.0", 34 -- Legion suite adaptation
+local ACEDB_MAJOR, ACEDB_MINOR = "AceDB-3.0", 35 -- Legion suite adaptation
 local AceDB = OmniBarCompatLibStub:NewLibrary(ACEDB_MAJOR, ACEDB_MINOR)
 
 if not AceDB then return end -- No upgrade needed
@@ -286,6 +286,11 @@ local function validateSavedSections(sv)
                         backup[#backup+1] = {path=name.."/"..tostring(key), value=value}
                         section[key] = nil
                     end
+                elseif name == "profiles" and type(key) ~= "string" then
+                    local backup = sv.__UwowCompatRecovery
+                    if type(backup) ~= "table" then backup = {}; sv.__UwowCompatRecovery = backup end
+                    backup[#backup+1] = {path=name.."/"..tostring(key), value=value}
+                    section[key] = nil
                 elseif type(value) ~= "table" then recover(sv, section, key, name.."/"..tostring(key))
                 elseif name == "namespaces" then validateSavedSections(value) end
             end

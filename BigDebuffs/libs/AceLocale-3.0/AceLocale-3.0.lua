@@ -2,7 +2,7 @@
 -- @class file
 -- @name AceLocale-3.0
 -- @release $Id: AceLocale-3.0.lua 1284 2022-09-25 09:15:30Z nevcairiel $
-local MAJOR,MINOR = "AceLocale-3.0", 6
+local MAJOR,MINOR = "AceLocale-3.0", 7
 
 local AceLocale, oldminor = UwowCompatLibStub:NewLibrary(MAJOR, MINOR)
 
@@ -37,36 +37,18 @@ local readmetasilent = {
 	end
 }
 
--- Remember the locale table being registered right now (it gets set by :NewLocale())
--- NOTE: Do never try to register 2 locale tables at once and mix their definition.
-local registering
-
--- local assert false function
-local assertfalse = function() assert(false) end
-
--- This metatable proxy is used when registering nondefault locales
-local writeproxy = setmetatable({}, {
-	__newindex = function(self, key, value)
-		rawset(registering, key, value == true and key or value) -- assigning values: replace 'true' with key string
-	end,
-	__index = assertfalse
-})
-
--- This metatable proxy is used when registering the default locale.
--- It refuses to overwrite existing values
--- Reason 1: Allows loading locales in any order
--- Reason 2: If 2 modules have the same string, but only the first one to be
---           loaded has a translation for the current locale, the translation
---           doesn't get overwritten.
---
-local writedefaultproxy = setmetatable({}, {
-	__newindex = function(self, key, value)
-		if not rawget(registering, key) then
-			rawset(registering, key, value == true and key or value)
-		end
-	end,
-	__index = assertfalse
-})
+-- Each registration owns its target; nested locale registration must not
+-- redirect writes from an earlier registration to a different application.
+local function WriteProxy(app, isDefault)
+    return setmetatable({}, {
+        __newindex = function(_, key, value)
+            if not isDefault or rawget(app, key) == nil then
+                rawset(app, key, value == true and key or value)
+            end
+        end,
+        __index = function() assert(false) end
+    })
+end
 
 --- Register a new locale (or extend an existing one) for the specified application.
 -- :NewLocale will return a table you can fill your locale into, or nil if the locale isn't needed for the players
@@ -90,10 +72,11 @@ function AceLocale:NewLocale(application, locale, isDefault, silent)
 
 	-- GAME_LOCALE allows translators to test translations of addons without having that wow client installed
 	local activeGameLocale = GAME_LOCALE or gameLocale
+    if activeGameLocale == "enGB" then activeGameLocale = "enUS" end
 
 	local app = AceLocale.apps[application]
 
-	if silent and app and getmetatable(app) ~= readmetasilent then
+	if silent and app and not (silent == "raw" and getmetatable(app) == nil) and getmetatable(app) ~= readmetasilent then
 		geterrorhandler()("Usage: NewLocale(application, locale[, isDefault[, silent]]): 'silent' must be specified for the first locale registered")
 	end
 
@@ -111,13 +94,7 @@ function AceLocale:NewLocale(application, locale, isDefault, silent)
 		return -- nop, we don't need these translations
 	end
 
-	registering = app -- remember globally for writeproxy and writedefaultproxy
-
-	if isDefault then
-		return writedefaultproxy
-	end
-
-	return writeproxy
+    return WriteProxy(app, isDefault)
 end
 
 --- Returns localizations for the current locale (or default locale if translations are missing).

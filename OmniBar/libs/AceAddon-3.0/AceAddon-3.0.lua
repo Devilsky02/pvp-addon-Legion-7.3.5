@@ -30,7 +30,7 @@
 -- @name AceAddon-3.0.lua
 -- @release $Id: AceAddon-3.0.lua 1284 2022-09-25 09:15:30Z nevcairiel $
 
-local MAJOR, MINOR = "AceAddon-3.0", 13
+local MAJOR, MINOR = "AceAddon-3.0", 14
 local AceAddon, oldminor = OmniBarCompatLibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceAddon then return end -- No Upgrade needed.
@@ -76,7 +76,10 @@ local Enable, Disable, EnableModule, DisableModule, Embed, NewModule, GetModule,
 local function addontostring( self ) return self.name end
 
 -- Check if the addon is queued for initialization
+local initializing = {}
+local initializationDepth = 0
 local function queuedForInitialization(addon)
+    if initializing[addon] then return true end
 	for i = 1, #AceAddon.initializequeue do
 		if AceAddon.initializequeue[i] == addon then
 			return true
@@ -493,6 +496,8 @@ end
 -- **Note:** Do not call this function manually, unless you're absolutely sure that you know what you are doing.
 -- @param addon addon object to intialize
 function AceAddon:InitializeAddon(addon)
+    if initializing[addon] then return end
+    initializing[addon] = true
 	safecall(addon.OnInitialize, addon)
 
 	local embeds = self.embeds[addon]
@@ -501,6 +506,7 @@ function AceAddon:InitializeAddon(addon)
 		if lib then safecall(lib.OnEmbedInitialize, lib, addon) end
 	end
 
+    initializing[addon] = nil
 	-- we don't call InitializeAddon on modules specifically, this is handled
 	-- from the event handler and only done _once_
 end
@@ -517,7 +523,7 @@ end
 -- @param addon addon object to enable
 function AceAddon:EnableAddon(addon)
 	if type(addon) == "string" then addon = AceAddon:GetAddon(addon) end
-	if self.statuses[addon.name] or not addon.enabledState then return false end
+	if self.statuses[addon.name] or not addon.enabledState or queuedForInitialization(addon) then return false end
 
 	-- set the statuses first, before calling the OnEnable. this allows for Disabling of the addon in OnEnable.
 	self.statuses[addon.name] = true
@@ -614,6 +620,7 @@ local function onEvent(this, event, arg1)
 	-- 2020-08-28 nevcairiel - ignore the load event of Blizzard addons which occur early in the loading process
 	if (event == "ADDON_LOADED"  and (arg1 == nil or not BlizzardEarlyLoadAddons[arg1])) or event == "PLAYER_LOGIN" then
 		-- if a addon loads another addon, recursion could happen here, so we need to validate the table on every iteration
+        initializationDepth = initializationDepth + 1
 		while(#AceAddon.initializequeue > 0) do
 			local addon = tremove(AceAddon.initializequeue, 1)
 			-- this might be an issue with recursion - TODO: validate
@@ -622,7 +629,8 @@ local function onEvent(this, event, arg1)
 			tinsert(AceAddon.enablequeue, addon)
 		end
 
-		if IsLoggedIn() then
+        initializationDepth = initializationDepth - 1
+		if initializationDepth == 0 and IsLoggedIn() then
 			while(#AceAddon.enablequeue > 0) do
 				local addon = tremove(AceAddon.enablequeue, 1)
 				AceAddon:EnableAddon(addon)
