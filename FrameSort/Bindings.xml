@@ -1,0 +1,32 @@
+<Bindings>
+  <Binding name="CLICK FSTarget1:LeftButton" header="FRAMESORT_TARGET"></Binding>
+  <Binding name="CLICK FSTarget2:LeftButton"></Binding>
+  <Binding name="CLICK FSTarget3:LeftButton"></Binding>
+  <Binding name="CLICK FSTarget4:LeftButton"></Binding>
+  <Binding name="CLICK FSTarget5:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetBottom:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetBottomMinus1:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetBottomMinus2:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetBottomMinus3:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetBottomMinus4:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetPet1:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetPet2:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetPet3:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetPet4:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetPet5:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetEnemy1:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetEnemy2:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetEnemy3:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetEnemyPet1:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetEnemyPet2:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetEnemyPet3:LeftButton"></Binding>
+  <Binding name="CLICK FSFocusEnemy1:LeftButton"></Binding>
+  <Binding name="CLICK FSFocusEnemy2:LeftButton"></Binding>
+  <Binding name="CLICK FSFocusEnemy3:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetNextFrame:LeftButton"></Binding>
+  <Binding name="CLICK FSTargetPreviousFrame:LeftButton"></Binding>
+  <Binding name="CLICK FSCycleNextFrame:LeftButton"></Binding>
+  <Binding name="CLICK FSCyclePreviousFrame:LeftButton"></Binding>
+  <Binding name="CLICK FSCycleNextDpsFrame:LeftButton"></Binding>
+  <Binding name="CLICK FSCyclePreviousDpsFrame:LeftButton"></Binding>
+</Bindings>
