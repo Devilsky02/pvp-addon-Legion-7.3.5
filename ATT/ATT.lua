@@ -2357,21 +2357,11 @@ function ATT:CreateAbilityEditor()
         'getFunc', function() return db.classSelected end ,
         'getCurrent', function() return db.classSelected end,
         'setFunc', function(value)
-            db.classSelected = value;  child.dropdown2.values = {}
-            for i=1, GetNumClasses() do
-                local className, classTag, classID = GetClassInfo(i)
-                if classTag == db.classSelected then
-                    for j=1, GetNumSpecializationsForClassID(classID) do
-                        local specID, specName = GetSpecializationInfoForClassID(classID, j)
-                        if j == 1 then db.specSelected = tostring(specID) end
-                        child.dropdown2.values[#child.dropdown2.values+1] = tostring(specID)
-                        child.dropdown2.values[#child.dropdown2.values+1] = specName
-                    end
-                    break
-                end
-            end
-            child.dropdown2.initialize()
-            child.dropdown2:SetValue(db.specSelected)
+            local specs = A.specs[value]
+            if not specs or not specs[1] then return end
+            db.classSelected = value
+            db.specSelected = tostring(specs[1])
+            ATT:UpdateScrollBar()
         end)
     dropdown:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-433)
     MSA_DropDownMenu_SetWidth(dropdown,170)
@@ -2388,7 +2378,11 @@ function ATT:CreateAbilityEditor()
         'default', "71",
         'current', "71",
         'getCurrent', function() return db.specSelected end,
-        'setFunc', function(value) db.specSelected = value;  ATT:UpdateScrollBar() end)
+        'setFunc', function(value)
+            if A.specOwner[tonumber(value)] ~= db.classSelected then return end
+            db.specSelected = tostring(value)
+            ATT:UpdateScrollBar()
+        end)
     dropdown2:SetPoint("TOPLEFT",canvas,"TOPLEFT",305,-433)
     MSA_DropDownMenu_SetWidth(dropdown2,170)
     child.dropdown2 = dropdown2;self.classDropdown=dropdown;self.specDropdown=dropdown2
