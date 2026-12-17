@@ -498,4 +498,29 @@ test('sArena Legion Wyvern Sting and Howl of Terror share their intended categor
     f:FindDR("SPELL_AURA_APPLIED",118699,"warlock",4005)
     eq(f.Disorient.severity,3);near(f.Disorient.drEnd,423)
 end)
+
+test('sArena historical Legion control auras share their intended DR groups',function()
+    local list=sArenaMixin.drSpellList
+    local groups={{"Stun",853,200166,207171,120086,232055},{"Root",122,228600},{"Silence",15487,199683},{"Incapacitate",3355,209790}}
+    for _,group in ipairs(groups) do
+        for i=3,#group do
+            local id=group[i]
+            eq(list[id],group[1]);eq(list[id],list[group[2]])
+            drClock=500
+            local f=drFrame()
+            drAuras={{id=id,caster="one",duration=6,expires=506}}
+            f:FindDR("SPELL_AURA_APPLIED",id,"one",5000)
+            local state=f[group[1]]
+            eq(state.severity,2);near(state.drEnd,524)
+            drClock=501
+            drAuras={{id=group[2],caster="two",duration=3,expires=504}}
+            f:FindDR("SPELL_AURA_REMOVED",id,"one",5001)
+            f:FindDR("SPELL_AURA_APPLIED",group[2],"two",5002)
+            eq(state.severity,3);near(state.drEnd,522)
+        end
+    end
+    eq(list[157997],nil) -- historical Legion DRData excludes Ice Nova
+    eq(list[191427],nil) -- Metamorphosis cast, not the landing stun
+    eq(list[113656],nil) -- Fists of Fury channel, not the stun aura
+end)
 print('Integration contracts: '..count..' passed')
