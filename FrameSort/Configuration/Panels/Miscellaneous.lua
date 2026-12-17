@@ -13,9 +13,13 @@ local function CreateSettingCheckbox(panel, setting)
     checkbox.Text:SetFontObject("GameFontNormal")
     checkbox:SetChecked(setting.Enabled())
     checkbox:HookScript("OnClick", function()
-        setting.OnChanged(checkbox:GetChecked())
+        local checked = not not checkbox:GetChecked()
+        if checked ~= setting.Enabled() then setting.OnChanged(checked) end
     end)
 
+    local function Refresh() checkbox:SetChecked(setting.Enabled()) end
+    panel:HookScript("OnShow", Refresh)
+    fsConfig:RegisterConfigurationChangedCallback(Refresh)
     fsConfig:Tooltip(checkbox, setting.Name, setting.Tooltip)
 
     return checkbox
