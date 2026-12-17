@@ -370,50 +370,47 @@ function M:InvalidateCache()
     InvalidateEnemyCache()
 end
 
+-- Copy caller-owned role tables so the normal and secure publishers use the
+-- same validated snapshot, even when an external addon later edits its table.
+local validCycleRoles = { TANK = true, HEALER = true, DAMAGER = true, NONE = true }
+
+local function CycleInstruction(roles, cycles)
+    if type(roles) ~= "table" then return nil end
+    local n = cycles == nil and 1 or tonumber(cycles)
+    if not n or n ~= n or n == math.huge or n <= 0 or n % 1 ~= 0 then return nil end
+
+    local selected = {}
+    if roles[1] ~= nil then
+        for _, role in ipairs(roles) do
+            if type(role) ~= "string" or not validCycleRoles[role] then return nil end
+            selected[role] = true
+        end
+    else
+        for role, value in pairs(roles) do
+            if type(role) ~= "string" or not validCycleRoles[role] or type(value) ~= "boolean" then return nil end
+            if value then selected[role] = true end
+        end
+    end
+    if not next(selected) then return nil end
+    return { Roles = selected, Cycles = n }
+end
+
 function M:CycleFriendlyRoles(roles, cycles)
-    if type(roles) ~= "table" then
-        fsLog:Error("SortedUnits:CycleFriendlyRoles() - roles must not be nil.")
-        return
-    end
-
-    local n = tonumber(cycles) or 1
-    if n ~= n or n == math.huge or n <= 0 or n % 1 ~= 0 then
-        return
-    end
-
-    if not friendlyCycleInstructions then
-        friendlyCycleInstructions = {}
-    end
-
-    friendlyCycleInstructions[#friendlyCycleInstructions + 1] = {
-        Roles = roles,
-        Cycles = n,
-    }
-
+    local instruction = CycleInstruction(roles, cycles)
+    if not instruction then return false end
+    if not friendlyCycleInstructions then friendlyCycleInstructions = {} end
+    friendlyCycleInstructions[#friendlyCycleInstructions + 1] = instruction
     InvalidateFriendlyCache()
+    return true
 end
 
 function M:CycleEnemyRoles(roles, cycles)
-    if type(roles) ~= "table" then
-        fsLog:Error("SortedUnits:CycleEnemyRoles() - roles must not be nil.")
-        return
-    end
-
-    local n = tonumber(cycles) or 1
-    if n ~= n or n == math.huge or n <= 0 or n % 1 ~= 0 then
-        return
-    end
-
-    if not enemyCycleInstructions then
-        enemyCycleInstructions = {}
-    end
-
-    enemyCycleInstructions[#enemyCycleInstructions + 1] = {
-        Roles = roles,
-        Cycles = n,
-    }
-
+    local instruction = CycleInstruction(roles, cycles)
+    if not instruction then return false end
+    if not enemyCycleInstructions then enemyCycleInstructions = {} end
+    enemyCycleInstructions[#enemyCycleInstructions + 1] = instruction
     InvalidateEnemyCache()
+    return true
 end
 
 -- Copy the already configured role-cycle instructions into scalar secure
