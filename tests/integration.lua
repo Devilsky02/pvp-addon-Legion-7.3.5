@@ -470,4 +470,32 @@ test('sArena DR categories remain independent and custom racial is opt-in',funct
     f:FindDR("SPELL_AURA_APPLIED",287712,"three",3003)
     eq(f.Stun.lastDRSpell,287712);eq(f.Incapacitate.severity,2)
 end)
+
+test('sArena Legion Wyvern Sting and Howl of Terror share their intended categories',function()
+    local list=sArenaMixin.drSpellList
+    eq(list[19386],list[3355]);eq(list[19386],"Incapacitate")
+    eq(list[5484],list[118699]);eq(list[5484],"Disorient")
+    eq(list[213691],"Incapacitate") -- UWoW July 2024
+    eq(list[204080],nil) -- passive talent
+    eq(list[212183],nil) -- smoke bomb is not ordinary DR
+    eq(list[202914],nil);eq(list[205369],nil) -- preparatory effects
+    drClock=400
+    local f=drFrame()
+    drAuras={{id=19386,caster="hunter",duration=6,expires=406}}
+    f:FindDR("SPELL_AURA_APPLIED",19386,"hunter",4000)
+    near(f.Incapacitate.drEnd,424);eq(f.Incapacitate.severity,2)
+    drClock=401
+    drAuras={{id=3355,caster="hunter",duration=4,expires=405}}
+    f:FindDR("SPELL_AURA_REMOVED",19386,"hunter",4001)
+    f:FindDR("SPELL_AURA_APPLIED",3355,"hunter",4002)
+    eq(f.Incapacitate.severity,3);near(f.Incapacitate.drEnd,423)
+    drAuras={{id=5484,caster="warlock",duration=6,expires=407}}
+    f:FindDR("SPELL_AURA_APPLIED",5484,"warlock",4003)
+    eq(f.Disorient.severity,2);near(f.Disorient.drEnd,425)
+    drClock=402
+    drAuras={{id=118699,caster="warlock",duration=3,expires=405}}
+    f:FindDR("SPELL_AURA_REMOVED",5484,"warlock",4004)
+    f:FindDR("SPELL_AURA_APPLIED",118699,"warlock",4005)
+    eq(f.Disorient.severity,3);near(f.Disorient.drEnd,423)
+end)
 print('Integration contracts: '..count..' passed')
