@@ -170,28 +170,33 @@ end
 -- CLEU may arrive before UnitAura exposes the new aura. Reconcile only already
 -- observed DR entries on UNIT_AURA; never count a second application here.
 function sArenaFrameMixin:RefreshDRDurations()
+    local now = GetTime()
     local hasActive
     for _, category in ipairs(drCategories) do
         local f = self[category]
-        if f and f.drEnd and f.drEnd <= GetTime() then self:FinishDR(f) end
+        if f and f.drEnd and f.drEnd <= now then self:FinishDR(f) end
         if f and f.activeAuras and next(f.activeAuras) then hasActive = true end
     end
     if not hasActive or not UnitExists(self.unit) then return end
-    local now = GetTime()
     local profile = self.parent.db.profile
     local changed, auraCounts, seen = {}, {}, {}
-    -- Count duplicate auras before binding an unknown caster to a known one.
+    -- A single synchronous snapshot preserves duplicate detection and source
+    -- attribution without reading the harmful aura list twice.
+    local snapshot, count = {}, 0
     for i = 1, 40 do
-        local _, _, _, _, _, _, _, _, _, _, id = UnitAura(self.unit, i, "HARMFUL")
-        if not id then break end
-        auraCounts[id] = (auraCounts[id] or 0) + 1
-    end
-    for i = 1, 40 do
-        local _, _, _, _, _, duration, expires, caster, _, _, spellID = UnitAura(self.unit, i, "HARMFUL")
+        local _, _, _, _, _, _, expires, caster, _, _, spellID = UnitAura(self.unit, i, "HARMFUL")
         if not spellID then break end
         local category = drList[spellID] or (spellID == 287712 and profile.uwowCustomRacials and "Stun")
         local frame = category and profile.drCategories[category] and self[category]
-        local active = frame and frame.activeAuras
+        if frame and frame.activeAuras then
+            auraCounts[spellID] = (auraCounts[spellID] or 0) + 1
+            snapshot[count+1], snapshot[count+2], snapshot[count+3], snapshot[count+4] = spellID, expires, caster, frame
+            count = count + 4
+        end
+    end
+    for i = 1, count, 4 do
+        local spellID, expires, caster, frame = snapshot[i], snapshot[i+1], snapshot[i+2], snapshot[i+3]
+        local active = frame.activeAuras
         if active then
             local guid = caster and UnitGUID(caster)
             local key = tostring(spellID) .. ":" .. (guid or "?")
@@ -304,7 +309,7 @@ function sArenaFrameMixin:UpdateDRPositions()
     end
 end
 
-function sArenaFrameMixin:ResetDRCategory(category)
+function sArenaFrameMixin:ResetDRCategory(category, deferLayout)
     local frame = self[category]
     if frame and frame.Cooldown then
         frame.drEnd, frame.lastApplied, frame.confirmedAuras, frame.lastControlEnd = nil, nil, nil, nil
@@ -313,12 +318,17 @@ function sArenaFrameMixin:ResetDRCategory(category)
         frame.lastDRSpell, frame.drPackets = nil, nil
         if frame.activeAuras then wipe(frame.activeAuras) end
         frame:Hide()
-        self:UpdateDRPositions()
+        if not deferLayout then self:UpdateDRPositions() end
+        return true
     end
 end
 
 function sArenaFrameMixin:ResetDR()
-    for i = 1, #drCategories do self:ResetDRCategory(drCategories[i]) end
+    local changed
+    for i = 1, #drCategories do
+        if self:ResetDRCategory(drCategories[i], true) then changed = true end
+    end
+    if changed then self:UpdateDRPositions() end
 end
 
 drList = {

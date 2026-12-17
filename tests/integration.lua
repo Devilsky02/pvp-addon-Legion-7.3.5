@@ -457,6 +457,44 @@ test('sArena DR does not discard confirmed overlapping auras with unknown caster
     f:RefreshDRDurations()
     eq(f.Stun.drEnd,nil);eq(f.Stun.severity,1);eq(f.Stun.drPackets,nil)
 end)
+
+test('sArena DR reconciliation reads harmful auras once and preserves ambiguous sources',function()
+    drClock=250
+    local f=drFrame()
+    f.Stun.activeAuras={["853:?"]=250}
+    f.Stun.lastApplied={["853:?"]=250}
+    f.Stun.drEnd=268
+    drAuras={{id=853,caster="one",duration=6,expires=256},{id=853,caster="two",duration=3,expires=253},{id=99999,duration=10,expires=260}}
+    local original=UnitAura
+    local reads=0
+    UnitAura=function(...) reads=reads+1;return original(...) end
+    f:RefreshDRDurations()
+    eq(reads,4);eq(f.Stun.activeAuras["853:?"],250);eq(f.Stun.activeAuras["853:one"],nil)
+    drAuras={{id=853,caster="one",duration=6,expires=256}}
+    reads=0;f:RefreshDRDurations()
+    eq(reads,2);eq(f.Stun.activeAuras["853:?"],nil);eq(f.Stun.activeAuras["853:one"],256)
+    near(f.Stun.drEnd,274)
+    assert(f.Stun.confirmedAuras["853:one"])
+    UnitAura=original
+end)
+
+test('sArena resets all DR categories with one layout pass',function()
+    local f=drFrame()
+    local layouts=0
+    f.UpdateDRPositions=function() layouts=layouts+1 end
+    for _,category in ipairs(sArenaMixin.drCategories) do
+        local dr=f[category]
+        dr.drEnd=500;dr.severity=3;dr.activeAuras={test=482};dr.shown=true
+    end
+    f:ResetDR()
+    eq(layouts,1)
+    for _,category in ipairs(sArenaMixin.drCategories) do
+        local dr=f[category]
+        eq(dr.drEnd,nil);eq(dr.severity,1);eq(next(dr.activeAuras),nil);eq(dr.shown,false)
+    end
+    f:ResetDRCategory("Stun");eq(layouts,2)
+end)
+
 test('sArena DR categories remain independent and custom racial is opt-in',function()
     drClock=300
     local f=drFrame()
