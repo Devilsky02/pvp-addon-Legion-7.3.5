@@ -160,3 +160,64 @@ for _,talented in ipairs({false,true}) do
 end
 print("PASS Demon Reborn resets Eye Beam, Chaos Nova and Blur only on manual Metamorphosis with talent evidence")
 
+-- Verify existing rank-policy contracts rather than invent new values.
+local m={class="MAGE",spec=62,talents={},ranks={[187301]={base=3,total=5}},pvp=false}
+assert(A.modifierRank(m,187301)==5)
+assert(A.model(m,A.index[195676])==20)
+m.pvp=true;m.pvpInstance=true
+assert(A.modifierRank(m,187301)==3)
+assert(A.model(m,A.index[195676])==24)
+m.ranks[187301]={base=5,total=3}
+assert(A.modifierRank(m,187301)==nil)
+m.ranks[187301]={base=3,total=9}
+assert(A.modifierRank(m,187301)==nil)
+m.ranks[187301]={base=3,total=5};m.spec=63
+assert(A.modifierRank(m,187301)==nil)
+m.spec=62;m.ranks={};m.talents[187301]=true
+assert(A.modifierRank(m,187301)==nil)
+print("PASS ranked artifact evidence: purchased vs effective rank, invalid and foreign-spec ranks")
+for _,pvpInstance in ipairs({false,true}) do
+    for id,set in pairs(A.LegionSetModifiers) do
+        local member={spec=set.spec,talents={[id]=true},pvp=pvpInstance,pvpInstance=pvpInstance}
+        assert(not not A.selected(member,id)==not pvpInstance)
+        member.spec=999
+        assert(A.selected(member,id)==nil)
+    end
+end
+print("PASS equipment set metadata is restricted to its specialization and non-instanced PvP context")
+
+-- Reproduce stale IsSpellKnown evidence after replacing the artifact,
+-- including when the client cannot yet supply the new item's link.
+local weapon=127829
+local link="artifact-link"
+GetInventoryItemID=function(unit,slot) if slot==16 then return weapon end end
+GetInventoryItemLink=function(unit,slot) if slot==16 then return link end end
+UnitName=function() return "Tester","Realm" end
+UnitClass=function() return "Demon Hunter","DEMONHUNTER" end
+ATTLegionScanDB={legionRankSnapshots={}}
+local capture={complete=true,itemID=127829,powers={{spellID=201468,rank=1,bonusRanks=0}}}
+local ranks,status=A:LegionArtifactRankSnapshot(577,capture)
+assert(status=="liveArtifactUI" and ranks[201468].base==1)
+local cached=A:LegionArtifactRankSnapshot(577)
+assert(cached and cached[201468].total==1)
+weapon=999999;link=nil
+local rejected,reason=A:LegionArtifactRankSnapshot(577)
+assert(reason=="noMatchingArtifact" and next(rejected)==nil)
+assert(next(ATTLegionScanDB.legionRankSnapshots)==nil)
+
+-- Exercise the real talent reader with a stale spellbook passive.
+local a=assert(source:find("function A.readTalents(m,remote)",1,true))
+local b=assert(source:find("function A.requestLocalRefresh()",a,true))
+assert(loadstring("local A = ...\n"..source:sub(a,b-1),"@ATT/readTalents"))(A)
+A.call=function(fn,...) if type(fn)=="function" then return fn(...) end end
+A.known=function(id) return id==201468 end
+A.LegionReadSelectedPvp=function() return {},false,{},{} end
+A.commitTalents=function(member,selected) member.talents=selected end
+local dh={unit="player",class="DEMONHUNTER",spec=577,talents={},ranks={[201468]={base=1,total=1}},states={},pvp=true,pvpInstance=true}
+A.readTalents(dh,false)
+assert(dh.ranks[201468]==nil and dh.talents[201468]==nil)
+weapon=127829;link="artifact-link"
+A.readTalents(dh,false)
+assert(dh.talents[201468]==true,"matching artifact should retain non-ranked fallback")
+print("PASS stale artifact spellbook evidence cannot override confirmed incompatible equipment")
+
