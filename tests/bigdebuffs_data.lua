@@ -268,3 +268,24 @@ flush(330.4)
 eq(B.units.victim,nil)
 print("PASS channel fallback preserves first evidence, rejects competing casts and misses, revalidates delayed callback")
 
+-- v6.4 original priorities are a compatibility contract, not arbitrary tuning.
+local originalPriorities={immunities=80,immunities_spells=70,cc=60,interrupts=55,buffs_defensive=50,buffs_offensive=40,buffs_other=30,roots=20,special=19}
+for category,value in pairs(originalPriorities) do eq(profile.priority[category],value) end
+-- Preparatory effects must not inherit the applied control priority.
+for _,pair in ipairs({{202914,202933},{202914,233022},{205369,226943}}) do
+    local prepared,control=pair[1],pair[2]
+    eq(data.Spells[prepared].type,"debuffs_offensive")
+    eq(data.Spells[control].type,"cc")
+    assert(B:GetAuraPriority(prepared,true)<B:GetAuraPriority(control,true))
+    local a=B:ResolveSpell(prepared)
+    local b=B:ResolveSpell(control)
+    assert(a~=b)
+end
+eq(data.Spells[152277].type,"buffs_other")
+eq(data.Spells[227744].type,"buffs_defensive")
+eq(data.Spells[227847].type,"immunities")
+local warning={212183,81261,233490,233496,233497,233498,233499,34914}
+eq(#data.WarningDebuffs,#warning)
+for i,id in ipairs(warning) do eq(data.WarningDebuffs[i],id) end
+print("PASS v6.4 original category priorities, warning order and separated control/defensive effects")
+
