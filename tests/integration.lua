@@ -523,4 +523,58 @@ test('sArena historical Legion control auras share their intended DR groups',fun
     eq(list[191427],nil) -- Metamorphosis cast, not the landing stun
     eq(list[113656],nil) -- Fists of Fury channel, not the stun aura
 end)
+
+-- Real sArena racial module and trinket API handlers.
+local racialClock=600
+GetTime=function() return racialClock end
+UnitRace=function() return "Human","Human" end
+GetSpellTexture=function(id) return id end
+load('sArena/Modules/Racials.lua')
+slice('sArena/sArena.lua','function sArenaFrameMixin:SetTrinketSpell(spellID)','local function ResetStatusBar(f)')
+local function racialFrame()
+    local function texture()
+        return {SetTexture=function(self,id) self.value=id end,GetTexture=function(self) return self.value end}
+    end
+    local function cooldown()
+        return {SetCooldown=function(self,start,duration) self.start=start;self.duration=duration end,Clear=function(self) self.start=nil;self.duration=nil end,GetCooldownTimes=function(self) return (self.start or 0)*1000,(self.duration or 0)*1000 end}
+    end
+    return setmetatable({unit="arena1",parent={db={profile={racialCategories={Human=true}}}},Trinket={Texture=texture(),Cooldown=cooldown()},Racial={Texture=texture(),Cooldown=cooldown()}},{__index=sArenaFrameMixin})
+end
+test('sArena Adaptation correction preserves later shared and independent timing samples',function()
+    local f=racialFrame()
+    racialClock=600
+    f:FindRacial("SPELL_CAST_SUCCESS",195710,true)
+    near(f.trinketFallbackEnd,780)
+    racialClock=600.2
+    f:FindRacial("SPELL_AURA_APPLIED",195901,false)
+    eq(f.Trinket.spellID,214027);near(f.trinketFallbackEnd,660)
+    near(f.Trinket.Cooldown.duration,60)
+    racialClock=650
+    f:FindRacial("SPELL_CAST_SUCCESS",59752,true)
+    near(f.trinketFallbackEnd,680)
+    f:CorrectAdaptationFallback(214027)
+    near(f.trinketFallbackEnd,680)
+    f.trinketApiStart=650;f.trinketApiEnd=680
+    f:CorrectAdaptationFallback(214027)
+    near(f.trinketApiEnd,680)
+    f.trinketApiStart=600.1;f.trinketApiEnd=780.1
+    f:CorrectAdaptationFallback(214027)
+    near(f.trinketApiEnd,660)
+    f:ResetTrinket();f:ResetRacial()
+    eq(f.trinketFallbackEnd,nil);eq(f.trinketApiEnd,nil);eq(f.racialEnd,nil)
+end)
+test('sArena passive medallion auras do not start cooldowns and explicit medallion stays distinct',function()
+    local f=racialFrame()
+    racialClock=800
+    f:FindRacial("SPELL_AURA_APPLIED",214027,false)
+    eq(f.trinketFallbackEnd,nil)
+    f:FindRacial("SPELL_CAST_SUCCESS",196029,true)
+    eq(f.trinketFallbackEnd,nil)
+    f:FindRacial("SPELL_CAST_SUCCESS",208683,true)
+    eq(f.Trinket.spellID,208683);near(f.trinketFallbackEnd,920)
+    racialClock=810
+    f:FindRacial("SPELL_CAST_SUCCESS",59752,true)
+    near(f.trinketFallbackEnd,920)
+    near(f.racialEnd,930)
+end)
 print('Integration contracts: '..count..' passed')
