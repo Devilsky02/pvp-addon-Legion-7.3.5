@@ -2062,4 +2062,65 @@ test('FrameSort keybinding labels match all Legion binding declarations',functio
     eq(count,30);eq(names,count);eq(next(declarations),nil)
 end)
 
+
+test('FrameSort nameplates use add-event fallback and restore only owned text',function()
+    local saved=CompactUnitFrame_UpdateName;CompactUnitFrame_UpdateName=nil
+    local config={FriendlyEnabled=true,EnemyEnabled=false,FriendlyFormat="$framenumber",EnemyFormat="$framenumber"}
+    local guid,text,writes="A","Original",0
+    local name={GetText=function() return text end,SetText=function(_,v) text=v;writes=writes+1 end}
+    local unitFrame={unit="nameplate1",name=name}
+    local plate={UnitFrame=unitFrame}
+    local eventFrame={RegisterEvent=function(_,e) eq(e,"NAME_PLATE_UNIT_ADDED") end,SetScript=function(self,e,fn) self.handler=fn end}
+    local created,registered,specReads=0,0,0
+    local noop=function() end
+    local a={DB={Options={Nameplates=config}},WoW={
+        Api={InCombatLockdown=function() return false end,UnitIsPlayer=function() return true end,
+            UnitName=function() error("unnecessary name lookup") end,
+            GetSpecializationInfoByID=function() return 256,"Discipline" end,
+            C_NamePlate={GetNamePlateForUnit=function() return plate end,GetNamePlates=function() return {plate} end},
+            CreateFrame=function() created=created+1;return eventFrame end},
+        WowEx={IsAddOnEnabled=function() return false end,UnitGUIDSafe=function() return guid end},
+        Capabilities={HasSpecializations=function() return true end},
+        Frame={IsForbidden=function(_,f) return f.forbidden end},
+        Unit={IsFriendlyUnit=function() return true end},Events={NAME_PLATE_UNIT_ADDED="NAME_PLATE_UNIT_ADDED"},
+        SortGroupActive=function() return false end},
+        Modules={Sorting={SortedUnits={FrameNumberForUnit=function() return 2,"party1" end}},
+            Inspector={FriendlyUnitSpec=function() specReads=specReads+1;return 256 end}},
+        Configuration={RegisterConfigurationChangedCallback=function() registered=registered+1 end},
+        Logging={Log={Debug=noop,Warning=noop,ErrorOnce=noop}}}
+    load("FrameSort/Modules/Nameplates.lua","FrameSort",a)
+    local m=a.Modules.Nameplates;m:Init();m:Init()
+    eq(created,1);eq(registered,1)
+    eventFrame.handler(eventFrame,"NAME_PLATE_UNIT_ADDED","nameplate1")
+    eq(text,"2");eq(writes,1);eq(specReads,0)
+    m:Run();eq(writes,1)
+    config.FriendlyFormat="$spec";m:Run();eq(text,"Discipline");eq(specReads,1)
+    config.FriendlyEnabled=false;m:Run();eq(text,"Original");eq(writes,3)
+    config.FriendlyEnabled=true;config.FriendlyFormat="$framenumber";m:Run();eq(text,"2")
+    text="Other addon";config.FriendlyEnabled=false;m:Run();eq(text,"Other addon")
+    config.FriendlyEnabled=true;m:Run();guid="B";text="New unit";config.FriendlyEnabled=false;m:Run()
+    eq(text,"New unit")
+    CompactUnitFrame_UpdateName=saved
+end)
+
+test('FrameSort macro module initialization installs event and hook once',function()
+    local hooks,frames,events=0,0,0
+    local noop=function() end
+    local a={WoW={Api={hooksecurefunc=function(name,fn) eq(name,"EditMacro");hooks=hooks+1 end,
+        CreateFrame=function() frames=frames+1;return {SetScript=noop,RegisterEvent=function(_,e) eq(e,"UPDATE_MACROS");events=events+1 end} end},
+        Events={UPDATE_MACROS="UPDATE_MACROS"},Unit={}},
+        Scheduling={Scheduler={}},Modules={Macro={Parser={}},Sorting={SortedUnits={}}},Collections={},
+        Logging={Log={Debug=noop}}}
+    load("FrameSort/Modules/Macro/Macro.lua","FrameSort",a)
+    a.Modules.Macro:Init();a.Modules.Macro:Init()
+    eq(hooks,1);eq(frames,1);eq(events,1)
+end)
+
+test('FrameSort macro help documents the actual enemy damage selector',function()
+    local s=read("FrameSort/Configuration/Panels/MacroVariables.lua")
+    assert(s:find("ET, EH, ED = EnemyTank, EnemyHealer, EnemyDPS.",1,true))
+    assert(not s:find("ET, EH, DP",1,true))
+    assert(read("FrameSort/Modules/Macro/Parser.lua"):find('type == "enemydps" or type == "ed"',1,true))
+end)
+
 print('Integration contracts: '..count..' passed')
