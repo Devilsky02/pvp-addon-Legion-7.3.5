@@ -1932,6 +1932,7 @@ test('FrameSort spacing input rejects NaN and keeps unchanged values stable',fun
     local a,db=configurationFixture();a.DB=db
     local s=a.Configuration;s.Panels={};s.VerticalSpacing=12;s.TextBlock=function() return {} end
     local calls=0;s.NotifyChanged=function() calls=calls+1 end
+    s.RegisterConfigurationChangedCallback=function(_,fn) assert(type(fn)=="function") end
     local schedules=0
     a.Scheduling={Scheduler={RunWhenCombatEnds=function() schedules=schedules+1 end}}
     a.Modules.Sorting={Run=function() end}
