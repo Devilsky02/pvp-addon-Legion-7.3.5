@@ -2398,12 +2398,10 @@ test('AceGUI dropdowns use private unnamed Legion regions in all three addons',f
         assert(widget.button and widget.text and widget.button_cover)
         eq(widget.button,widget.dropdown.Button)
         eq(widget.text,widget.dropdown.Text)
-        if entry[2]=="UwowCompatLibStub" then
-            eq(widget.dropdown.backdrop.edgeSize,10)
-            eq(widget.button_cover.points.TOPLEFT[1],widget.dropdown)
-            eq(widget.button_cover.points.BOTTOMRIGHT[1],widget.dropdown)
-            eq(widget.button_cover.points.BOTTOMRIGHT[3],-25)
-        end
+        eq(widget.dropdown.backdrop.edgeSize,10)
+        eq(widget.button_cover.points.TOPLEFT[1],widget.dropdown)
+        eq(widget.button_cover.points.BOTTOMRIGHT[1],widget.dropdown)
+        eq(widget.button_cover.points.BOTTOMRIGHT[3],-25)
         widget.button.scripts.OnClick(widget.button) -- not acquired yet
         widget.disabled=true;widget.pullout={Open=function() error("disabled dropdown opened") end}
         widget.button_cover.scripts.OnClick(widget.button_cover)
@@ -3376,6 +3374,56 @@ test('FrameSort frame number resolves a visible nameplate to its canonical group
     local n,u=get(m,"nameplate1");eq(n,3);eq(u,"party2")
     n,u=get(m,"nameplate2");eq(n,2);eq(u,"arena2")
     n,u=get(m,"nameplate3");eq(n,nil);eq(u,nil)
+end)
+
+test('OmniBar localized labels are measured without clipping and reserve room',function()
+    local measure,hosts=0,0
+    local scratch={SetFont=function() end,SetText=function(o,v) o.text=v end,
+        GetStringWidth=function(o) measure=measure+1;return #o.text*7 end}
+    local fit=aceSlice("OmniBar/libs/AceConfig-3.0/AceConfigDialog-3.0/AceConfigDialog-3.0.lua",
+        "local measureText\n","--[[\nGroup Types",
+        "local CreateFrame=...;local UIParent={};local math_max=math.max","return FitControlLabel",
+        function() hosts=hosts+1;return {Hide=function() end,CreateFontString=function() return scratch end} end)
+    local function region(text)
+        return {GetFont=function() return "font",12,"" end,GetText=function() return text end}
+    end
+    local function control(kind,label,w)
+        return {type=kind,frame={width=w or 170},text=region(label),label=region(label),
+            image={GetTexture=function() end},SetFullWidth=function(o,v) o.width=v and "fill" end,
+            SetWidth=function(o,v) o.frame.width=v end}
+    end
+    local short=control("CheckBox","Enabled");fit(short);eq(short.width,nil)
+    local long=control("CheckBox","Hide all other harmful effects");fit(long);eq(long.width,"fill")
+    local slider=control("Slider","Maximum number of debuffs");fit(slider);eq(slider.width,"fill")
+    local dropdown=control("Dropdown","Font");dropdown.list={x="A very long font selection value"};fit(dropdown);eq(dropdown.width,"fill")
+    local button=control("Button","Enable or disable the test mode");fit(button);assert(button.frame.width>170);eq(button.width,nil)
+    local wide=control("CheckBox","Hide all other harmful effects",340);fit(wide);eq(wide.width,nil)
+    local before=measure;long.width="fill";fit(long);eq(measure,before);eq(hosts,1)
+end)
+
+test('sArena localized labels are measured without clipping and reserve room',function()
+    local measure,hosts=0,0
+    local scratch={SetFont=function() end,SetText=function(o,v) o.text=v end,
+        GetStringWidth=function(o) measure=measure+1;return #o.text*7 end}
+    local fit=aceSlice("sArena/Ace3/AceConfig-3.0/AceConfigDialog-3.0/AceConfigDialog-3.0.lua",
+        "local measureText\n","--[[\nGroup Types",
+        "local CreateFrame=...;local UIParent={};local math_max=math.max","return FitControlLabel",
+        function() hosts=hosts+1;return {Hide=function() end,CreateFontString=function() return scratch end} end)
+    local function region(text)
+        return {GetFont=function() return "font",12,"" end,GetText=function() return text end}
+    end
+    local function control(kind,label,w)
+        return {type=kind,frame={width=w or 170},text=region(label),label=region(label),
+            image={GetTexture=function() end},SetFullWidth=function(o,v) o.width=v and "fill" end,
+            SetWidth=function(o,v) o.frame.width=v end}
+    end
+    local short=control("CheckBox","Enabled");fit(short);eq(short.width,nil)
+    local long=control("CheckBox","Hide all other harmful effects");fit(long);eq(long.width,"fill")
+    local slider=control("Slider","Maximum number of debuffs");fit(slider);eq(slider.width,"fill")
+    local dropdown=control("Dropdown","Font");dropdown.list={x="A very long font selection value"};fit(dropdown);eq(dropdown.width,"fill")
+    local button=control("Button","Enable or disable the test mode");fit(button);assert(button.frame.width>170);eq(button.width,nil)
+    local wide=control("CheckBox","Hide all other harmful effects",340);fit(wide);eq(wide.width,nil)
+    local before=measure;long.width="fill";fit(long);eq(measure,before);eq(hosts,1)
 end)
 
 print('Integration contracts: '..count..' passed')
