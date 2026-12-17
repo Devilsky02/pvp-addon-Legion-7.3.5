@@ -805,4 +805,82 @@ test('FrameSort scheduler preserves FIFO work if combat resumes and isolates cal
     s.locked=false;q:ProcessEvent("regen")
     eq(table.concat(s.trace,","),"first,second,new,last");eq(s.errors,1)
 end)
+
+-- Run the actual restricted snippets as ordinary Lua 5.1 with explicit
+-- restricted-API stand-ins. This checks state transitions, not client security.
+local secureSource=read("FrameSort/Modules/Sorting/SecureInCombat.lua")
+local function secureSnippet(name,env)
+    local pattern="local "..name.." = %[=%[(.-)%]=%]"
+    local body=assert(secureSource:match(pattern),name)
+    return setfenv(assert(loadstring(body,"@"..name)),setmetatable(env,{__index=_G}))
+end
+local function journalFixture()
+    local parent={}
+    local f={attrs={},points={"CENTER",parent,"CENTER",0,0}}
+    function f:GetParent() return parent end
+    function f:IsProtected() return true,true end
+    function f:GetName() return "sArenaEnemyFrame1" end
+    function f:GetPoint() return unpack(self.points) end
+    function f:GetNumPoints() return #self.points>0 and 1 or 0 end
+    function f:ClearAllPoints() self.points={} end
+    function f:SetPoint(p,r,rp,x,y) self.points={p,r=="$parent" and parent or r,rp,x,y} end
+    function f:GetAttribute(k) return self.attrs[k] end
+    function f:SetAttribute(k,v) self.attrs[k]=v end
+    local button={attrs={type="target",unit="arena1",FSUnitsCount=3,FSIndex=2}}
+    button.GetAttribute=f.GetAttribute;button.SetAttribute=f.SetAttribute
+    local control={attrs={JournalPending=true,JournalSide="Enemy",EnemyRecoveryButtonCount=1,ArenaDynamicEnabled=true,Busy=true},calls={},notifications=0}
+    control.GetAttribute=f.GetAttribute;control.SetAttribute=f.SetAttribute
+    function control:GetFrameRef(k) if k=="EnemyRecoveryButton1" then return button end end
+    function control:CallMethod() self.notifications=self.notifications+1 end
+    local env={self=control,control=control,strmatch=string.match,SecureCmdOptionParse=function() return "combat" end,
+        newtable=function(...) return {...} end,FSJournal={{F=f,Parent=parent,OP="CENTER",OR=parent,ORP="CENTER",OX=0,OY=0,NP="CENTER",NR=parent,NRP="CENTER",NX=10,NY=0,Markers={}}}}
+    local routines={}
+    for _,name in ipairs({"JournalVerify","JournalDisableTargets","JournalRecover","DirtyVisibility"}) do
+        -- All snippets share one restricted environment, as in SecureHandler.
+        routines[name]=secureSnippet(name,env)
+    end
+    function control:RunAttribute(name,...)
+        self.calls[#self.calls+1]=name
+        if name=="SortArenaDynamic" then return false end
+        return assert(routines[name],name)(...)
+    end
+    return control,f,button,env,routines
+end
+test('FrameSort failed journal verification immediately disables stale positional actions',function()
+    local c,f,b,env,r=journalFixture()
+    eq(r.JournalVerify(),false)
+    eq(c.attrs.RecoveryBlocked,true);eq(c.attrs.JournalPending,true)
+    eq(b.attrs.FSRecoveryDisabled,true);eq(b.attrs.type,nil);eq(b.attrs.unit,"none")
+    eq(b.attrs.FSUnitsCount,0);eq(b.attrs.FSIndex,0)
+    eq(#env.FSJournal,1)
+    eq(r.JournalRecover(),true)
+    eq(c.attrs.JournalPending,false);eq(env.FSJournal,nil)
+    eq(f.points[4],0)
+end)
+test('FrameSort visibility events preserve pending anchor journal and avoid premature notifications',function()
+    local c,f,b,env,r=journalFixture()
+    env.self=f
+    c.attrs.Busy=false
+    r.DirtyVisibility()
+    eq(#c.calls,0);eq(c.attrs["state-framesort-run"],"dirty")
+    eq(#env.FSJournal,1);eq(c.notifications,0)
+    c.attrs.JournalPending=false
+    function c:RunAttribute(name)
+        eq(name,"SortArenaDynamic")
+        self.calls[#self.calls+1]=name
+        self.attrs.JournalPending=true
+        return true
+    end
+    r.DirtyVisibility()
+    eq(#c.calls,1);eq(c.attrs.Busy,true);eq(c.notifications,0)
+    eq(c.attrs["state-framesort-run"],"dirty")
+    r.DirtyVisibility()
+    eq(#c.calls,1)
+end)
+test('FrameSort anchor journal refuses to overwrite independently changed anchors',function()
+    local c,f,b,env,r=journalFixture()
+    f.points[4]=99
+    eq(r.JournalRecover(),false)
+    eq(f.points[4],99);eq(c.attrs.JournalPending,true);eq(#env.FSJournal,1)
+end)
 print('Integration contracts: '..count..' passed')
