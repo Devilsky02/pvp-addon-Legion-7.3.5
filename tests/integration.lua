@@ -2857,4 +2857,43 @@ test('BigDebuffs extra buff slots reuse sorted aura metadata',function()
     eq(f.bdExtraBuffs[4].cooldown.start,15);eq(f.bdExtraBuffs[5].cooldown.start,14)
 end)
 
+
+test('FrameSort inspector quorum counts only non-pet units without a temporary collection',function()
+    local units={"player","party1","party2","party3","party4","party5","pet","partypet1"}
+    local known={player=true,party1=true,party2=true,party3=true}
+    local queries,sorts=0,0
+    local onInfo=aceSlice("FrameSort/Modules/Runner.lua","local function OnInspectorInfo()","function M:ProcessEvent(",
+        "local fsUnit,fsInspector,ScheduleSort=...;local fsLog={Debug=function() end}","return OnInspectorInfo",
+        {FriendlyUnits=function() return units end,IsPet=function(_,u) return u:find('pet',1,true)~=nil end},
+        {FriendlyUnitSpec=function(_,u) queries=queries+1;assert(not u:find('pet',1,true));return known[u] end},
+        function() sorts=sorts+1 end)
+    onInfo();eq(queries,6);eq(sorts,0)
+    known.party4=true;onInfo();eq(queries,12);eq(sorts,1)
+    known.party5=true;onInfo();eq(sorts,2)
+    units={"player","party1","pet"};known={player=true};onInfo();eq(sorts,3)
+    known={};onInfo();eq(sorts,3)
+    units={"pet"};onInfo();eq(sorts,3)
+    units={};onInfo();eq(sorts,3)
+end)
+
+test('sArena portrait parses durations only for eligible textures and spell IDs',function()
+    local mixin={}
+    local reads,conversions=0,0
+    local entries={HELPFUL={{id=999,duration=4,expires=104},{id=10,duration=4,expires=104,texture=10}},
+        HARMFUL={{id=20,duration=0,expires=106,texture=20},{id=30,duration=5,expires=99,texture=30},{id=10,duration=8,expires=108}}}
+    local reader=function(_,i,filter)
+        reads=reads+1
+        local a=entries[filter][i]
+        if a then return "Aura",nil,a.texture,nil,nil,a.duration,a.expires,"caster",nil,nil,a.id end
+    end
+    aceSlice("sArena/sArena.lua","function sArenaFrameMixin:FindAura()","function sArenaFrameMixin:ClearInterrupt(",
+        "local sArenaFrameMixin,UnitAura,tonumber=...;local auraList={[10]=2,[20]=1,[30]=1};local GetTime=function() return 100 end;local UnitExists=function() return true end;local UnitGUID=function(u) return u end",
+        "",mixin,reader,function(v) conversions=conversions+1;return tonumber(v) end)
+    local f={unit="arena1",GetEffectivePortraitAuraMode=function() return "auto" end,
+        GetPortraitAuraPriority=function(_,id) return id==10 and 2 or 1 end,UpdateClassIcon=function() end}
+    mixin.FindAura(f)
+    eq(reads,7);eq(conversions,6);eq(#f.visibleAuras,2);eq(f.currentAuraSpellID,20)
+    eq(f.currentAuraDuration,6);eq(f.currentAuraStartTime,100);eq(f.currentAuraSourceGUID,"caster")
+end)
+
 print('Integration contracts: '..count..' passed')
