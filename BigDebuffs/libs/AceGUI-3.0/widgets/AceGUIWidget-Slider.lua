@@ -2,7 +2,7 @@
 Slider Widget
 Graphical Slider, like, for Range values.
 -------------------------------------------------------------------------------]]
-local Type, Version = "Slider", 25
+local Type, Version = "Slider", 26
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -17,6 +17,15 @@ local CreateFrame, UIParent = CreateFrame, UIParent
 --[[-----------------------------------------------------------------------------
 Support functions
 -------------------------------------------------------------------------------]]
+local function Finite(value)
+    return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function Clamp(self, value)
+    if not Finite(value) then return nil end
+    return max(self.min or 0, min(self.max or 100, value))
+end
+
 local function UpdateText(self)
 	local value = self.value or 0
 	if self.ispercent then
@@ -56,11 +65,14 @@ end
 local function Slider_OnValueChanged(frame, newvalue)
 	local self = frame.obj
 	if not frame.setup then
+        if not self or self.disabled or not Finite(newvalue) then return end
 		if self.step and self.step > 0 then
 			local min_value = self.min or 0
 			newvalue = floor((newvalue - min_value) / self.step + 0.5) * self.step + min_value
 		end
-		if newvalue ~= self.value and not self.disabled then
+		newvalue = Clamp(self, newvalue)
+        if newvalue == nil then return end
+        if newvalue ~= self.value then
 			self.value = newvalue
 			self:Fire("OnValueChanged", newvalue)
 		end
@@ -72,12 +84,12 @@ end
 
 local function Slider_OnMouseUp(frame)
 	local self = frame.obj
-	self:Fire("OnMouseUp", self.value)
+	if self and not self.disabled then self:Fire("OnMouseUp", self.value) end
 end
 
 local function Slider_OnMouseWheel(frame, v)
 	local self = frame.obj
-	if not self.disabled then
+	if self and not self.disabled and Finite(self.value) then
 		local value = self.value
 		if v > 0 then
 			value = min(value + (self.step or 1), self.max)
@@ -161,6 +173,8 @@ local methods = {
 	end,
 
 	["SetValue"] = function(self, value)
+        value = Clamp(self, value)
+        if value == nil then return end
 		self.slider.setup = true
 		self.slider:SetValue(value)
 		self.value = value
@@ -177,6 +191,10 @@ local methods = {
 	end,
 
 	["SetSliderValues"] = function(self, min_value, max_value, step)
+        min_value = Finite(min_value) and min_value or 0
+        max_value = Finite(max_value) and max_value or 100
+        if max_value < min_value then min_value, max_value = max_value, min_value end
+        step = Finite(step) and step >= 0 and step or 1
 		local frame = self.slider
 		frame.setup = true
 		self.min = min_value
@@ -186,7 +204,9 @@ local methods = {
 		UpdateLabels(self)
 		frame:SetValueStep(step or 1)
 		if self.value then
+            self.value = Clamp(self, self.value) or min_value
 			frame:SetValue(self.value)
+            UpdateText(self)
 		end
 		frame.setup = nil
 	end,
