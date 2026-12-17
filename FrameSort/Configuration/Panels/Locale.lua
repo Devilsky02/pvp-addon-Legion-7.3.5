@@ -44,7 +44,7 @@ function M:Build(parent)
     local dd = fsConfig:Dropdown(panel, items, function()
         return fsEnumerable:From(items):First(function(item)
             return item.Locale == (addon.DB.Options.Locale or "")
-        end)
+        end) or items[1]
     end, function(item)
         addon.DB.Options.Locale = item.Locale
     end, function(item)
@@ -59,7 +59,7 @@ function M:Build(parent)
     reloadButton:SetWidth(100)
     reloadButton:SetText(L["Reload"])
     reloadButton:SetScript("OnClick", function()
-        wow.ReloadUI()
+        if not wow.InCombatLockdown() then wow.ReloadUI() end
     end)
 
     return panel
