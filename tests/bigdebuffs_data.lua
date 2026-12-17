@@ -163,7 +163,7 @@ local c=assert(source:find("local function InterruptEventSpell(",1,true))
 local d=assert(source:find("local function CombatLogOnEvent(",c,true))
 local e=assert(source:find("local function SelectInterrupt(",1,true))
 local f=assert(source:find("function BigDebuffs:UNIT_AURA_ALL_UNITS()",e,true))
-assert(loadstring(source:sub(a,b-1)..source:sub(c,d-1)..source:sub(e,f-1),"@BigDebuffs/interrupts"))()
+assert(loadstring(source:sub(a,b-1)..source:sub(first,source:find("-- Only known persistent totem auras.",first,true)-1)..source:sub(c,d-1)..source:sub(e,f-1),"@BigDebuffs/interrupts"))()
 B.active=true
 B.UpdateGUID=function() end
 B.FindInterruptUnit=function() end
