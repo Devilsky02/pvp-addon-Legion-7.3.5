@@ -28,3 +28,5 @@ jobs:
         run: python3 tools/check_addons.py
       - name: Check cross-addon integration contracts
         run: lua5.1 tests/integration.lua .
+      - name: Check ATT and OmniBar data contracts
+        run: lua5.1 tests/cooldown_data.lua .
