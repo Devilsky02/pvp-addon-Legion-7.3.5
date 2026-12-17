@@ -1365,16 +1365,22 @@ function BigDebuffs:UpdateCombatLogRegistration()
 	end
 end
 function BigDebuffs:ConnectFrameSort()
-	if self.frameSortConnected then return end
-	local api = _G.FrameSortApi
-	local sorting = api and ((api.v3 and api.v3.Sorting) or (api.v2 and api.v2.Sorting) or (api.v1 and api.v1.Sorting))
-	if not sorting or type(sorting.RegisterPostSortCallback) ~= "function" then return end
-	local ok, result = pcall(sorting.RegisterPostSortCallback, sorting, function()
-		if not self.active then return end
-		if InCombatLockdown() then self.pendingUnitFrameRefresh = true; return end
-		self:UNIT_AURA_ALL_UNITS()
-	end)
-	if ok and result ~= false then self.frameSortConnected = true end
+    if self.frameSortConnected then return end
+    local api = _G.FrameSortApi
+    if type(api) ~= "table" then return end
+    self.frameSortCallback = self.frameSortCallback or function()
+        if not self.active then return end
+        if InCombatLockdown() then self.pendingUnitFrameRefresh = true; return end
+        self:UNIT_AURA_ALL_UNITS()
+    end
+    for _, key in ipairs({"v3", "v2", "v1"}) do
+        local version = api[key]
+        local sorting = type(version) == "table" and version.Sorting
+        if type(sorting) == "table" and type(sorting.RegisterPostSortCallback) == "function" then
+            local ok, result = pcall(sorting.RegisterPostSortCallback, sorting, self.frameSortCallback)
+            if ok and result ~= false then self.frameSortConnected = true; return end
+        end
+    end
 end
 function BigDebuffs:OnEnable()
 
