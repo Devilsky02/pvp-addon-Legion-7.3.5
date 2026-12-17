@@ -83,3 +83,41 @@ for _,id in ipairs({17962,17877}) do
 end
 print("PASS ATT equipment bonus disabled in instanced PvP")
 print("Data contracts passed; these are cross-model invariants, not server validation.")
+
+-- Exercise the actual reduction dispatcher in ATT and the enemy model with
+-- the real rule tables. Use synthetic starting timers to isolate the rules.
+local f=assert(io.open(root.."/ATT/ATT.lua","rb"))
+local source=f:read("*a");f:close()
+local first=assert(source:find("local function reductions(m,id,t)",1,true))
+local last=assert(source:find("function A.medallionEvent",first,true))
+local prefix=[[
+local A, red = ...
+local function selected(m,id) return m.talents[id] == true end
+]]
+local attReductions=assert(loadstring(prefix..source:sub(first,last-1).."\nreturn reductions","@ATT/reductions"))(A,function(m,id,seconds) m.result[id]=(m.result[id] or 0)+seconds end)
+load("OmniBar/EnemyState.lua")
+local E=O.enemyEngine
+local function checkReduction(spec,pvp,trigger,talent,targets)
+    local m={spec=spec,pvp=pvp,talents=talent and {[talent]=true} or {},result={},auras={}}
+    attReductions(m,trigger,100)
+    local s=E:Get({zone=pvp and "arena" or "party"},"test",100)
+    s.spec=spec
+    if talent then E:Aura(s,talent,true,100) end
+    for id in pairs(targets) do s.spells[id]={key=id,id=id,spent=1,max=1,duration=100,finish=200} end
+    E:Effects(s,trigger,100,function() end,100,"target")
+    for id,expected in pairs(targets) do
+        assert((m.result[id] or 0)==expected,"ATT reduction "..id.." spec "..spec)
+        assert(200-s.spells[id].finish==expected,"OmniBar reduction "..id.." spec "..spec)
+    end
+end
+-- UWoW archive, May 2019: the 5-second PvP variant is Protection only.
+checkReduction(66,true,20271,198054,{[853]=5})
+checkReduction(66,false,20271,198054,{[853]=10})
+checkReduction(65,true,20271,198054,{[853]=10})
+checkReduction(66,true,20271,nil,{[853]=0})
+print("PASS Judgment / Hammer of Justice specialization and PvP conditions")
+-- UWoW archive, January 2017: Black Ox Brew benefits from both attacks.
+checkReduction(268,true,121253,nil,{[115399]=4})
+checkReduction(268,true,100780,nil,{[115399]=1})
+print("PASS Black Ox Brew reduction triggers in both addons")
+

@@ -209,7 +209,21 @@ local function reset(E,s,id,now,notify,one)
         notify(c)
     end else local v=E:Reset(s,key,now); if v then notify(v) end end
 end
-function E:Effects(s,id,now,notify,stamp)
+function E:Effects(s,id,now,notify,stamp,dest)
+    -- Untracked trigger spells bypass Cast's cooldown-record deduplication.
+    -- Keep a small per-source history for exact CLEU duplicates, including
+    -- interleaved casts. Never infer duplicates without a combat-log stamp.
+    if type(stamp)=="number" then
+        local recent=s.effectPackets or {}
+        s.effectPackets=recent
+        for i=#recent,1,-1 do
+            local p=recent[i]
+            if now-p.at>1 then table.remove(recent,i)
+            elseif p.stamp==stamp and p.id==id and p.dest==dest then return end
+        end
+        if #recent>=32 then table.remove(recent,1) end
+        recent[#recent+1]={stamp=stamp,id=id,dest=dest,at=now}
+    end
     s.lastEffectStamp=stamp
     local spec=s.spec
     if spec==65 or spec==66 then
