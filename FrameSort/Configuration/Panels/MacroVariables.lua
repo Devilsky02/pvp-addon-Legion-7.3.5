@@ -2,6 +2,7 @@
 local _, addon = ...
 local wow = addon.WoW.Api
 local fsConfig = addon.Configuration
+local capabilities = addon.WoW.Capabilities
 local L = addon.Locale.Current
 local M = {}
 fsConfig.Panels.MacroVariables = M
@@ -34,7 +35,7 @@ function M:Build(parent)
         " - OtherDps - " .. L["The first DPS that's not you."],
     }
 
-    if wow.GetArenaOpponentSpec then
+    if capabilities.HasEnemySpecSupport() then
         notes[#notes + 1] = " - EnemyFrame1, EnemyFrame2, EnemyFrame3, etc."
         notes[#notes + 1] = " - EnemyFrame1Pet, EnemyFrame2Pet, EnemyFrame3Pet, etc."
         notes[#notes + 1] = " - EnemyTank, EnemyHealer, EnemyDPS"
@@ -53,14 +54,13 @@ function M:Build(parent)
         " - BF = BottomFrame",
         " - T, H, D = Tank, Healer, DPS",
         " - OD = OtherDPS",
-        " - EH = EnemyHealer",
         " - SomethingTG = SomethingTarget",
     }
 
-    if wow.GetArenaOpponentSpec then
+    if capabilities.HasEnemySpecSupport() then
         abbreviations[#abbreviations + 1] = " - EF1, EF2, EF3 = EnemyFrame1, EnemyFrame2, EnemyFrame3."
         abbreviations[#abbreviations + 1] = " - EF1P, EF2P, EF3P = EnemyFrame1Pet, EnemyFrame2Pet, EnemyFrame3Pet, etc."
-        abbreviations[#abbreviations + 1] = " - ET, EH, DP = EnemyTank, EnemyHealer, EnemyDPS."
+        abbreviations[#abbreviations + 1] = " - ET, EH, ED = EnemyTank, EnemyHealer, EnemyDPS."
     end
 
     anchor = fsConfig:TextBlock(abbreviations, panel, anchor)

@@ -53,7 +53,9 @@ function M:Build(parent)
     friendlyEnabled:SetChecked(addon.DB.Options.Nameplates.FriendlyEnabled or false)
 
     local function OnFriendlyClick(box)
-        addon.DB.Options.Nameplates.FriendlyEnabled = box:GetChecked()
+        local value = not not box:GetChecked()
+        if addon.DB.Options.Nameplates.FriendlyEnabled == value then return end
+        addon.DB.Options.Nameplates.FriendlyEnabled = value
         Update()
     end
 
@@ -63,36 +65,52 @@ function M:Build(parent)
     friendlyFormat:SetPoint("TOPLEFT", friendlyEnabled, "BOTTOMLEFT", 0, -verticalSpacing)
     friendlyFormat:SetText(addon.DB.Options.Nameplates.FriendlyFormat)
     friendlyFormat:SetScript("OnEditFocusLost", function()
-        addon.DB.Options.Nameplates.FriendlyFormat = friendlyFormat:GetText()
+        local value = friendlyFormat:GetText()
+        if addon.DB.Options.Nameplates.FriendlyFormat == value then return end
+        addon.DB.Options.Nameplates.FriendlyFormat = value
         Update()
     end)
 
     ConfigureEditBox(friendlyFormat)
 
-    if capabilities:CanGetArenaNameplates() then
-        local enemyEnabled = wow.CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+    local enemyEnabled, enemyFormat
+    if capabilities.CanGetArenaNameplates() then
+        enemyEnabled = wow.CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
         enemyEnabled:SetPoint("TOPLEFT", friendlyFormat, "BOTTOMLEFT", 0, -verticalSpacing)
         enemyEnabled.Text:SetText(L["Enemy Nameplates"])
         enemyEnabled.Text:SetFontObject("GameFontNormal")
         enemyEnabled:SetChecked(addon.DB.Options.Nameplates.EnemyEnabled or false)
 
         local function OnEnemyClick(box)
-            addon.DB.Options.Nameplates.EnemyEnabled = box:GetChecked()
+            local value = not not box:GetChecked()
+            if addon.DB.Options.Nameplates.EnemyEnabled == value then return end
+            addon.DB.Options.Nameplates.EnemyEnabled = value
             Update()
         end
 
         enemyEnabled:SetScript("OnClick", OnEnemyClick)
 
-        local enemyFormat = wow.CreateFrame("EditBox", nil, panel)
+        enemyFormat = wow.CreateFrame("EditBox", nil, panel)
         enemyFormat:SetPoint("TOPLEFT", enemyEnabled, "BOTTOMLEFT", 0, -verticalSpacing)
         enemyFormat:SetText(addon.DB.Options.Nameplates.EnemyFormat)
         enemyFormat:SetScript("OnEditFocusLost", function()
-            addon.DB.Options.Nameplates.EnemyFormat = enemyFormat:GetText()
+            local value = enemyFormat:GetText()
+            if addon.DB.Options.Nameplates.EnemyFormat == value then return end
+            addon.DB.Options.Nameplates.EnemyFormat = value
             Update()
         end)
 
         ConfigureEditBox(enemyFormat)
     end
 
+    panel:HookScript("OnShow", function()
+        local config = addon.DB.Options.Nameplates
+        friendlyEnabled:SetChecked(config.FriendlyEnabled)
+        friendlyFormat:SetText(config.FriendlyFormat)
+        if enemyEnabled then
+            enemyEnabled:SetChecked(config.EnemyEnabled)
+            enemyFormat:SetText(config.EnemyFormat)
+        end
+    end)
     return panel
 end

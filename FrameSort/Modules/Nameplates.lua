@@ -12,6 +12,8 @@ local events = addon.WoW.Events
 local hasPlatynator = wowEx.IsAddOnEnabled("Platynator")
 local eventsFrame
 local hooked = false
+local initialised = false
+local fsFrame = addon.WoW.Frame
 local ownedNames = setmetatable({}, { __mode = "k" })
 ---@class NameplatesModule : IInitialise
 local M = {}
@@ -28,11 +30,12 @@ end
 
 local function FrameText(unit, friendly, frameNumber)
     local config = addon.DB.Options.Nameplates
-    local text = (friendly and config.FriendlyFormat or config.EnemyFormat) or "$framenumber"
-    local name = (wow.UnitName and wow.UnitName(unit)) or "unknown"
+    local text = friendly and config.FriendlyFormat or config.EnemyFormat
+    if type(text) ~= "string" then text = "$framenumber" end
+    local name = text:lower():find("$name", 1, true) and wow.UnitName and wow.UnitName(unit) or "unknown"
 
     local specText = nil
-    if capabilities.HasSpecializations() and wow.GetSpecializationInfoByID then
+    if text:lower():find("$spec", 1, true) and capabilities.HasSpecializations() and type(wow.GetSpecializationInfoByID) == "function" then
         local specId
         if friendly then specId = fsInspector:FriendlyUnitSpec(unit)
         else specId = fsInspector:EnemyUnitSpec(unit) end
@@ -64,21 +67,23 @@ local function RestoreName(frame)
     local saved = ownedNames[frame]
     if not saved then return end
     ownedNames[frame] = nil
-    if frame.IsForbidden and frame:IsForbidden() then return end
+    if fsFrame:IsForbidden(frame) then return end
     local unit = frame.unit
-    if not unit or wow.UnitGUID(unit) ~= saved.guid then return end
+    if type(unit) ~= "string" or wowEx.UnitGUIDSafe(unit) ~= saved.guid then return end
     if saved.platynator then
         SetPlatynatorText(unit, nil)
-    elseif frame.name and frame.name:GetText() == saved.applied then
+    elseif frame.name and type(frame.name.GetText) == "function" and type(frame.name.SetText) == "function"
+        and frame.name:GetText() == saved.applied then
         frame.name:SetText(saved.original)
     end
 end
 
 local function SetNameplateText(frame, unit, text)
-    local guid = wow.UnitGUID(unit)
+    local guid = wowEx.UnitGUIDSafe(unit)
     if not guid then return end
     local previous = ownedNames[frame]
     if hasPlatynator then
+        if previous and previous.guid == guid and previous.platynator and previous.applied == text then return end
         if SetPlatynatorText(unit, text) then
             ownedNames[frame] = { guid = guid, platynator = true, applied = text }
         end
@@ -88,6 +93,7 @@ local function SetNameplateText(frame, unit, text)
         if previous and previous.guid == guid and current == previous.applied then
             original = previous.original
         end
+        if current == text then return end
         frame.name:SetText(text)
         ownedNames[frame] = { guid = guid, original = original, applied = text }
     end
@@ -95,9 +101,9 @@ end
 
 local function OnUpdateName(frame)
     if wow.InCombatLockdown() or addon.WoW.SortGroupActive() then return end
-    if not frame or (frame.IsForbidden and frame:IsForbidden()) then return end
+    if not frame or fsFrame:IsForbidden(frame) then return end
     local unit = frame.unit
-    if not unit or not unit:match("^nameplate%d+$") then return end
+    if type(unit) ~= "string" or not unit:match("^nameplate%d+$") then return end
     local config = addon.DB.Options.Nameplates
     local friendly = fsUnit:IsFriendlyUnit(unit)
     local enabled = (friendly and config.FriendlyEnabled) or (not friendly and config.EnemyEnabled)
@@ -119,12 +125,12 @@ local function RefreshNameplates()
         return
     end
 
-    if not wow.C_NamePlate or not wow.C_NamePlate.GetNamePlates then
+    if not wow.C_NamePlate or type(wow.C_NamePlate.GetNamePlates) ~= "function" then
         return
     end
 
-    for _, plate in ipairs(wow.C_NamePlate.GetNamePlates()) do
-        local unitFrame = not (plate.IsForbidden and plate:IsForbidden()) and plate.UnitFrame
+    for _, plate in ipairs(wow.C_NamePlate.GetNamePlates() or {}) do
+        local unitFrame = not fsFrame:IsForbidden(plate) and plate.UnitFrame
         if unitFrame then
             OnUpdateName(unitFrame)
         end
@@ -139,7 +145,7 @@ local function OnNameplateAdded(_, event, unit)
 
     local nameplate = unit and wow.C_NamePlate and wow.C_NamePlate.GetNamePlateForUnit and wow.C_NamePlate.GetNamePlateForUnit(unit)
 
-    if not nameplate then
+    if not nameplate or fsFrame:IsForbidden(nameplate) then
         return
     end
 
@@ -150,7 +156,9 @@ local function OnNameplateAdded(_, event, unit)
 end
 
 function M:CanRun()
-    return CompactUnitFrame_UpdateName ~= nil or (wow.C_NamePlate and wow.C_NamePlate.GetNamePlates) ~= nil
+    return type(CompactUnitFrame_UpdateName) == "function"
+        or (wow.C_NamePlate and (type(wow.C_NamePlate.GetNamePlates) == "function"
+            or type(wow.C_NamePlate.GetNamePlateForUnit) == "function")) == true
 end
 
 function M:Run()
@@ -158,7 +166,7 @@ function M:Run()
     if wow.InCombatLockdown() then return end
     local config = addon.DB.Options.Nameplates
     for frame in pairs(ownedNames) do
-        if not frame.unit or (frame.IsForbidden and frame:IsForbidden()) then
+        if fsFrame:IsForbidden(frame) or type(frame.unit) ~= "string" then
             ownedNames[frame] = nil
         else
             local friendly = fsUnit:IsFriendlyUnit(frame.unit)
@@ -171,27 +179,34 @@ function M:Run()
 end
 
 local function EnsureHooked()
-    if hooked then return end
-    hooked = true
-
-    if CompactUnitFrame_UpdateName then
-        wow.hooksecurefunc("CompactUnitFrame_UpdateName", OnUpdateName)
+    if not hooked and type(CompactUnitFrame_UpdateName) == "function" and type(wow.hooksecurefunc) == "function" then
+        local ok, err = pcall(wow.hooksecurefunc, "CompactUnitFrame_UpdateName", OnUpdateName)
+        hooked = ok
+        if not ok then fsLog:ErrorOnce("Nameplate hook failed: %s", tostring(err)) end
     end
 
-    if hasPlatynator then
-        eventsFrame = wow.CreateFrame("Frame")
-        eventsFrame:RegisterEvent(events.NAME_PLATE_UNIT_ADDED)
-        eventsFrame:SetScript("OnEvent", OnNameplateAdded)
+    -- A legacy client may not have the compact-frame name hook. The add event
+    -- also covers nameplate providers which do not invoke that function.
+    if not eventsFrame and wow.C_NamePlate and type(wow.C_NamePlate.GetNamePlateForUnit) == "function" then
+        local frame = wow.CreateFrame("Frame")
+        local ok, err = pcall(frame.RegisterEvent, frame, events.NAME_PLATE_UNIT_ADDED)
+        if ok then
+            frame:SetScript("OnEvent", OnNameplateAdded)
+            eventsFrame = frame
+        else
+            fsLog:ErrorOnce("Nameplate event registration failed: %s", tostring(err))
+        end
     end
 end
 
 function M:Init()
-    if addon.WoW.SortGroupActive() then return end
+    if initialised or addon.WoW.SortGroupActive() then return end
     if not M:CanRun() then
         fsLog:Warning("Nameplates module unable to run.")
         return
     end
 
+    initialised = true
     local config = addon.DB.Options.Nameplates
     if config.FriendlyEnabled or config.EnemyEnabled then
         EnsureHooked()

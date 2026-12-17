@@ -160,9 +160,8 @@ function M:Run()
 end
 
 function M:Init()
-    if #isFsMacroCache > 0 then
-        isFsMacroCache = {}
-    end
+    if eventFrame then return end
+    isFsMacroCache = {}
 
     wow.hooksecurefunc("EditMacro", OnEditMacro)
 
