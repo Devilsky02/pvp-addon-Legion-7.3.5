@@ -137,7 +137,9 @@ local function BuildSortModeCheckboxes(parentPanel, pointOffset, labelText, labe
                 end
             end
 
-            options.PlayerSortMode = sender:GetChecked() and playerModes[sender] or ""
+            local value = sender:GetChecked() and playerModes[sender] or fsConfig.PlayerSortMode.None
+            if options.PlayerSortMode == value then return end
+            options.PlayerSortMode = value
             fsConfig:NotifyChanged()
             fsModules:Run()
         end
@@ -209,7 +211,9 @@ local function BuildSortModeCheckboxes(parentPanel, pointOffset, labelText, labe
             end
         end
 
-        options.GroupSortMode = sender:GetChecked() and modes[sender] or ""
+        local value = sender:GetChecked() and modes[sender] or ""
+        if options.GroupSortMode == value then return end
+        options.GroupSortMode = value
         fsConfig:NotifyChanged()
         fsModules:Run()
     end
@@ -219,7 +223,9 @@ local function BuildSortModeCheckboxes(parentPanel, pointOffset, labelText, labe
     end
 
     reverse:SetScript("OnClick", function()
-        options.Reverse = reverse:GetChecked()
+        local value = not not reverse:GetChecked()
+        if options.Reverse == value then return end
+        options.Reverse = value
         fsConfig:NotifyChanged()
         fsModules:Run()
     end)
@@ -280,6 +286,7 @@ local function BuildSortModeCheckboxes(parentPanel, pointOffset, labelText, labe
     enabled:SetScript("OnClick", function()
         local checked = not not enabled:GetChecked()
 
+        if options.Enabled == checked then return end
         options.Enabled = checked
 
         showHide(checked)
