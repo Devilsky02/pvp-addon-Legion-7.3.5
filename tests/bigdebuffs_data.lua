@@ -151,3 +151,62 @@ checkTimer(98007,0,0,"totem","target",0,0,nil)
 checkTimer(999999,0,0,"player","target",0,0,nil)
 print("PASS totem timer precedence, target ownership, ambiguity, expiry and destruction")
 
+-- Actual interrupt tracker, CLEU handler and selection logic, with no UI.
+local function stubDriver()
+    return {shown=false,Show=function(self) self.shown=true end,Hide=function(self) self.shown=false end,IsShown=function(self) return self.shown end,SetScript=function() end}
+end
+CreateFrame=stubDriver
+GetSpellTexture=function(id) return id end
+local a=assert(source:find("local function Finite(",1,true))
+local b=assert(source:find("-- Collect hook definitions",a,true))
+local c=assert(source:find("local function InterruptEventSpell(",1,true))
+local d=assert(source:find("local function CombatLogOnEvent(",c,true))
+local e=assert(source:find("local function SelectInterrupt(",1,true))
+local f=assert(source:find("function BigDebuffs:UNIT_AURA_ALL_UNITS()",e,true))
+assert(loadstring(source:sub(a,b-1)..source:sub(c,d-1)..source:sub(e,f-1),"@BigDebuffs/interrupts"))()
+B.active=true
+B.UpdateGUID=function() end
+B.FindInterruptUnit=function() end
+B.units={}
+local function kick(t,stamp,event,src,dest,id,school)
+    clock=t
+    B:COMBAT_LOG_EVENT_UNFILTERED(nil,stamp,event,false,src,"source",0,0,dest,"target",0,0,id,"spell",1,12345,"interrupted",school)
+end
+kick(200,1000,"SPELL_INTERRUPT","rogue","victim",1766,4)
+eq(B.units.victim.locks[4].expires,205)
+kick(200.1,1001,"SPELL_INTERRUPT","mage","victim",2139,16)
+eq(B.units.victim.locks[16].expires,206.1)
+kick(200.2,1000,"SPELL_INTERRUPT","rogue","victim",1766,4)
+eq(B.units.victim.locks[4].expires,205)
+eq(#B.units.victim.interruptPackets,2)
+kick(200.3,1002,"SPELL_INTERRUPT","rogue","victim",1766,4)
+eq(B.units.victim.locks[4].expires,205.3)
+-- Another target may receive its own packet with the same stamp.
+kick(200.3,1002,"SPELL_INTERRUPT","rogue","other",1766,4)
+eq(B.units.other.locks[4].expires,205.3)
+-- A hidden longer school does not suppress a visible shorter one.
+profile.spells[2139]={unitFrames=0}
+local visible=B:GetVisibleInterrupt("victim",B.GetAuraPriority)
+eq(visible.spellId,1766)
+profile.spells[2139]=nil
+clock=205.5
+B:ExpireInterrupts(clock)
+eq(B.units.victim.locks[4],nil)
+eq(B.units.other,nil)
+eq(B:GetVisibleInterrupt("victim",B.GetAuraPriority).spellId,2139)
+clock=207
+B:ExpireInterrupts(clock)
+eq(B.units.victim,nil)
+-- Missed/cast-only interrupts do not produce a school lock.
+kick(208,1003,"SPELL_MISSED","rogue","victim",1766,4)
+kick(208,1004,"SPELL_CAST_SUCCESS","rogue","victim",1766,4)
+eq(B.units.victim,nil)
+-- Composite schools are separate locks and history stays bounded.
+for i=1,40 do kick(210,2000+i,"SPELL_INTERRUPT","rogue","victim",1766,20) end
+eq(B.units.victim.locks[4].expires,215)
+eq(B.units.victim.locks[16].expires,215)
+eq(#B.units.victim.interruptPackets,32)
+kick(212,3000,"SPELL_INTERRUPT","rogue","victim",1766,4)
+eq(#B.units.victim.interruptPackets,1)
+print("PASS interrupted school isolation, exact interleaved packet deduplication, visibility, expiry and miss handling")
+
