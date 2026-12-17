@@ -96,9 +96,16 @@ function E:Evidence(s,id,now)
 end
 function E:Aura(s,id,active,now,notify)
     if R.modeAuras[id] then
+        local previous=s.mode
         s.pvpAuras[id]=active and true or nil
         s.mode=next(s.pvpAuras) and 'pvp' or s.zoneMode or s.mode
         if not next(s.pvpAuras) then s.mode=s.zoneMode or 'unknown' end
+        if previous=='pvp' and s.mode~='pvp' then
+            for talent in pairs(R.modeScopedEvidence or {}) do
+                s.auras[talent]=nil; s.talents[talent]=nil; s.observed[talent]=nil
+                if s.visibleEvidence then s.visibleEvidence[talent]=nil end
+            end
+        end
     elseif R.auraEvidence[id] then
         local d=R.auraEvidence[id]
         s.auras[id]=active and (type(d)=='number' and now+d or true) or nil
