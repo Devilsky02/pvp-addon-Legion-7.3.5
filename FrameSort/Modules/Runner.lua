@@ -67,7 +67,12 @@ local function ScheduleSort(provider)
 end
 
 local function OnProviderRequestedSort(provider, reason)
-    fsLog:Debug("Provider '%s' requested sort due to '%s'.", provider and provider:Name() or "nil", reason or "nil")
+    local name = "nil"
+    if provider then
+        local ok, value = pcall(function() return provider:Name() end)
+        name = ok and type(value) == "string" and value or "<unnamed provider>"
+    end
+    fsLog:Debug("Provider '%s' requested sort due to '%s'.", name, reason or "nil")
 
     ScheduleSort(provider)
 end
@@ -217,7 +222,10 @@ function M:Init()
     addon.Modules.Nameplates:Init()
 
     for _, provider in ipairs(fsProviders.All) do
-        provider:RegisterRequestSortCallback(OnProviderRequestedSort)
+        if type(provider.RegisterRequestSortCallback) == "function" then
+            local ok, err = pcall(provider.RegisterRequestSortCallback, provider, OnProviderRequestedSort)
+            if not ok then fsLog:Error("Provider sort callback registration failed: %s", tostring(err)) end
+        end
     end
 
     fsInspector:RegisterCallback(OnInspectorInfo)
