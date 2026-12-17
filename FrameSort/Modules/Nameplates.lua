@@ -15,6 +15,7 @@ local hooked = false
 local initialised = false
 local fsFrame = addon.WoW.Frame
 local ownedNames = setmetatable({}, { __mode = "k" })
+local plateUnits = setmetatable({}, { __mode = "k" })
 ---@class NameplatesModule : IInitialise
 local M = {}
 addon.Modules.Nameplates = M
@@ -61,6 +62,20 @@ local function FrameText(unit, friendly, frameNumber)
     return text
 end
 
+-- Some Legion nameplate providers expose the token only on the outer
+-- nameplate. Accept an event token only while the API still maps it to
+-- this exact UnitFrame; never reuse a stale association after recycling.
+local function NameplateUnit(frame)
+    local unit = frame.unit
+    if type(unit) == "string" and unit:match("^nameplate%d+$") then return unit end
+    unit = plateUnits[frame]
+    if unit and wow.C_NamePlate and type(wow.C_NamePlate.GetNamePlateForUnit) == "function" then
+        local plate = wow.C_NamePlate.GetNamePlateForUnit(unit)
+        if plate and not fsFrame:IsForbidden(plate) and plate.UnitFrame == frame then return unit end
+    end
+    plateUnits[frame] = nil
+end
+
 -- Restore only text actually written by FrameSort. A recycled nameplate or an
 -- independent nameplate addon may have changed the widget in the meantime.
 local function RestoreName(frame)
@@ -68,8 +83,8 @@ local function RestoreName(frame)
     if not saved then return end
     ownedNames[frame] = nil
     if fsFrame:IsForbidden(frame) then return end
-    local unit = frame.unit
-    if type(unit) ~= "string" or wowEx.UnitGUIDSafe(unit) ~= saved.guid then return end
+    local unit = NameplateUnit(frame)
+    if not unit or wowEx.UnitGUIDSafe(unit) ~= saved.guid then return end
     if saved.platynator then
         SetPlatynatorText(unit, nil)
     elseif frame.name and type(frame.name.GetText) == "function" and type(frame.name.SetText) == "function"
@@ -102,8 +117,8 @@ end
 local function OnUpdateName(frame)
     if wow.InCombatLockdown() or addon.WoW.SortGroupActive() then return end
     if not frame or fsFrame:IsForbidden(frame) then return end
-    local unit = frame.unit
-    if type(unit) ~= "string" or not unit:match("^nameplate%d+$") then return end
+    local unit = NameplateUnit(frame)
+    if not unit then return end
     local config = addon.DB.Options.Nameplates
     local friendly = fsUnit:IsFriendlyUnit(unit)
     local enabled = (friendly and config.FriendlyEnabled) or (not friendly and config.EnemyEnabled)
@@ -150,7 +165,8 @@ local function OnNameplateAdded(_, event, unit)
     end
 
     local unitFrame = nameplate.UnitFrame
-    if unitFrame then
+    if unitFrame and type(unit) == "string" and unit:match("^nameplate%d+$") then
+        plateUnits[unitFrame] = unit
         OnUpdateName(unitFrame)
     end
 end
@@ -166,10 +182,11 @@ function M:Run()
     if wow.InCombatLockdown() then return end
     local config = addon.DB.Options.Nameplates
     for frame in pairs(ownedNames) do
-        if fsFrame:IsForbidden(frame) or type(frame.unit) ~= "string" then
+        local unit = not fsFrame:IsForbidden(frame) and NameplateUnit(frame)
+        if not unit then
             ownedNames[frame] = nil
         else
-            local friendly = fsUnit:IsFriendlyUnit(frame.unit)
+            local friendly = fsUnit:IsFriendlyUnit(unit)
             if (friendly and not config.FriendlyEnabled) or (not friendly and not config.EnemyEnabled) then
                 RestoreName(frame)
             end
