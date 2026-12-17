@@ -88,6 +88,20 @@ local function ExtendTrinket(self, duration)
     end
 end
 
+-- A medallion can be observed before UnitRace returns an arena opponent.
+-- Reconcile from the original event time, never from the later UI refresh.
+local function ApplyObservedTrinketToRacial(self, data)
+    local start = self.trinketObservedAt
+    if not data or not data.sharedCD or not start then return end
+    local now = GetTime()
+    local ending = start + data.sharedCD
+    local current = math.max(self.racialEnd or 0, now + GetRemainingCD(self.Racial.Cooldown))
+    if ending > now and ending > current then
+        self.racialStart, self.racialEnd = start, ending
+        if self.Racial.Texture:GetTexture() then self.Racial.Cooldown:SetCooldown(start, data.sharedCD) end
+    end
+end
+
 function sArenaFrameMixin:FindRacial(event, spellID, isSource)
     -- 214027 is also the passive talent aura. Applying that aura at the
     -- start of a match is not proof that Adaptation has triggered.
@@ -146,14 +160,7 @@ function sArenaFrameMixin:FindRacial(event, spellID, isSource)
         local duration = (isAdaptation or (spellID == 195710 and adaptation[trinket.spellID])) and 60 or medallions[spellID]
         self.trinketObservedCast, self.trinketObservedAt = spellID, now
         ExtendTrinket(self, duration)
-        data = racialData[self.racialObservedRace or self.race or RaceToken(self.unit)]
-        if data and data.sharedCD then
-            local remain = math.max((self.racialEnd or 0) - now, GetRemainingCD(self.Racial.Cooldown))
-            if remain < data.sharedCD then
-                self.racialStart, self.racialEnd = now, now + data.sharedCD
-                if self.Racial.Texture:GetTexture() then self.Racial.Cooldown:SetCooldown(now, data.sharedCD) end
-            end
-        end
+        ApplyObservedTrinketToRacial(self, racialData[self.racialObservedRace or self.race or RaceToken(self.unit)])
     end
 end
 
@@ -185,6 +192,7 @@ end
 function sArenaFrameMixin:UpdateRacial()
     if not self.race then self.race = RaceToken(self.unit) end
     local race = self.racialObservedRace or self.race
+    ApplyObservedTrinketToRacial(self, racialData[race])
     local enabled = race and self.parent and self.parent.db and self.parent.db.profile.racialCategories[race]
     local data = enabled and racialData[race]
     self.Racial.Texture:SetTexture(data and (GetSpellTexture(self.racialLastSpell or data.id) or GetSpellTexture(data.id)) or nil)
