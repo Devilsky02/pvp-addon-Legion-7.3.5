@@ -9,7 +9,8 @@ lua5.1 tests/integration.lua .
 
 The static checker compiles Lua and XML script fragments, parses XML, validates
 TOC interface metadata and file references, and checks declared dependency
-cycles. The integration test executes selected real addon functions with
+cycles. It reports Lua/XML files not reachable from TOC or automatically
+loaded Bindings.xml as review candidates, without deleting them. The integration test executes selected real addon functions with
 explicit mocks, including 24 private LibStub initialization orders and
 ATT/FrameSort, BigDebuffs/FrameSort and BigDebuffs/sArena contracts.
 
@@ -19,5 +20,8 @@ local regression suites that require the supplied client FrameXML are not
 included in public CI. Client data and proprietary client code must not be
 added to this repository. No release is published by the workflow.
 
-For local packaging only, the checker accepts `--package <directory>`.
+For local packaging, the checker accepts `--package <directory>`. The output
+must be outside the addon folders. Each ZIP contains only its corresponding
+addon folder and is reopened to verify its member list, TOC and CRC integrity.
+CI builds these packages in a temporary directory without publishing them.
 Respect the original addons' distribution permissions.
