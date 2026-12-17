@@ -3,7 +3,6 @@ local _, addon = ...
 local fsFrame = addon.WoW.Frame
 local fsProviders = addon.Providers
 local fsLuaEx = addon.Language.LuaEx
-local fsEnumerable = addon.Collections.Enumerable
 local fsLog = addon.Logging.Log
 local wow = addon.WoW.Api
 local wowEx = addon.WoW.WowEx
@@ -66,17 +65,13 @@ function M:Containers()
     local function getFrames()
         local inInstance, instanceType = wowEx.IsInInstance()
         local isArena = inInstance and instanceType == "arena"
-        local frames = {
-            ---@diagnostic disable: undefined-global
-            GladdyButtonFrame1,
-            GladdyButtonFrame2,
-            GladdyButtonFrame3,
-            GladdyButtonFrame4,
-            GladdyButtonFrame5,
-        }
-
-        local count = isArena and wowEx.ArenaOpponentsCount() or #frames
-        return fsEnumerable:From(frames):Take(count):ToTable()
+        local frames = {}
+        local count = isArena and wowEx.ArenaOpponentsCount() or 5
+        for i = 1, math.min(5, math.max(0, tonumber(count) or 0)) do
+            local frame = _G["GladdyButtonFrame"..i]
+            if frame then frames[#frames+1] = frame end
+        end
+        return frames
     end
 
     local charKey = wow.UnitName("player") .. " - " .. wow.GetRealmName()
@@ -92,8 +87,8 @@ function M:Containers()
             Frames = getFrames,
             Spacing = function()
                 local margin = fsLuaEx:SafeGet(profile, { "bottomMargin" }) or 95
-                local highlightBorderSize = fsLuaEx:SafeGet(profile, { "highlightInset" }) and 0 or fsLuaEx:SafeGet(profile, { "highlightBorderSize" }) * 2
-                local powerBarHeight = fsLuaEx:SafeGet(profile, { "powerBarEnabled" }) and (fsLuaEx:SafeGet(profile, { "powerBarHeight" }) + 1) or 0
+                local highlightBorderSize = fsLuaEx:SafeGet(profile, { "highlightInset" }) and 0 or (tonumber(fsLuaEx:SafeGet(profile, { "highlightBorderSize" })) or 0) * 2
+                local powerBarHeight = fsLuaEx:SafeGet(profile, { "powerBarEnabled" }) and ((tonumber(fsLuaEx:SafeGet(profile, { "powerBarHeight" })) or 0) + 1) or 0
 
                 return {
                     Horizontal = 0,
