@@ -162,7 +162,7 @@ end
 ---Returns true if the unit token is a pet.
 ---@param unit string
 function M:IsPet(unit)
-    if not unit then
+    if type(unit) ~= "string" then
         return false
     end
 
@@ -184,7 +184,7 @@ end
 ---@param unit string
 ---@return boolean, integer|nil
 function M:IsRaidTarget(unit)
-    if not unit then
+    if type(unit) ~= "string" then
         return false, nil
     end
 
@@ -225,12 +225,9 @@ end
 ---@param unit string
 ---@return string
 function M:TargetOwner(unit)
-    if not unit then
-        return unit
-    end
-
-    local owner = unit:gsub("target", "")
-    return owner
+    if type(unit) ~= "string" then return unit end
+    if M:IsRaidTarget(unit) then return unit:match("^(raid%d+)") end
+    return unit
 end
 
 ---Returns the pet unit for the specified unit.
@@ -238,7 +235,8 @@ end
 ---@param isEnemy boolean? pass true if unit is an enemy, used to avoid comparing secret values.
 ---@return string
 function M:PetFor(unit, isEnemy)
-    if not unit or unit == "" or unit == "none" then
+    unit = M:NormaliseUnit(unit)
+    if not unit or unit == "none" then
         return "none"
     end
 
@@ -291,18 +289,16 @@ function M:PetOwner(petUnit)
         return "player"
     end
 
-    local pos = string.find(petUnit, "pet", 1, true)
-    if not pos then
-        return petUnit
-    end
-
-    return petUnit:sub(1, pos - 1) .. petUnit:sub(pos + 3)
+    local kind, index = petUnit:match("^(party)pet(%d+)$")
+    if not kind then kind, index = petUnit:match("^(raid)pet(%d+)$") end
+    if not kind then kind, index = petUnit:match("^(arena)pet(%d+)$") end
+    return kind and (kind .. index) or petUnit
 end
 
 ---A safe check wrapper that returns true if the unit is "player"
 ---@param unit string
 function M:IsPlayer(unit)
-    if not unit then
+    if type(unit) ~= "string" or unit == "" then
         fsLog:Error("Unit:IsPlayer() - unit must not be nil.")
         return false
     end
@@ -319,7 +315,7 @@ end
 ---Returns true if the unit is friendly to the current player.
 ---@param unit string
 function M:IsFriendlyUnit(unit)
-    if not unit then
+    if type(unit) ~= "string" or unit == "" then
         fsLog:Error("Unit:IsFriendlyUnit() - unit must not be nil.")
         return false
     end
@@ -331,7 +327,7 @@ end
 ---Returns true if the unit is an enemy of the current player.
 ---@param unit string
 function M:IsEnemyUnit(unit)
-    if not unit then
+    if type(unit) ~= "string" or unit == "" then
         fsLog:Error("Unit:IsEnemyUnit() - unit must not be nil.")
         return false
     end
