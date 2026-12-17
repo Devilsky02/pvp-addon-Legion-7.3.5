@@ -51,34 +51,23 @@ local function NotifyCallbacks(msg, level, timestamp)
     end
 end
 
+local function Integer(value, fallback, minimum, maximum)
+    value = tonumber(value)
+    if not value or value ~= value or value < minimum or value > maximum then return fallback end
+    return math.floor(value)
+end
+
 local function LogPush(db, entry)
-    local fallbackMax = addon.Configuration.DbDefaults.Log.Max or defaultMax
-
-    db.Buffer = db.Buffer or {}
-    db.Max = math.floor(math.min(tonumber(db.Max) or fallbackMax, defaultMax))
-    db.Head = math.floor(tonumber(db.Head) or 1)
-    db.Size = math.floor(tonumber(db.Size) or 0)
-
-    -- the below shouldn't happen unless someone corrupts our saved variables
-    if db.Max < 1 then
-        db.Max = fallbackMax
+    local fallbackMax = Integer(addon.Configuration.DbDefaults.Log.Max, defaultMax, 1, defaultMax)
+    local max = Integer(db.Max, fallbackMax, 1, defaultMax)
+    local head = Integer(db.Head, nil, 1, max)
+    local size = Integer(db.Size, nil, 0, max)
+    if type(db.Buffer) ~= "table" or not head or not size or tonumber(db.Max) ~= max then
+        db.Buffer, head, size = {}, 1, 0
     end
-    if db.Head < 1 then
-        db.Head = 1
-    end
-    if db.Size < 0 then
-        db.Size = 0
-    end
-    if db.Head > db.Max then
-        db.Head = 1
-    end
-    if db.Size > db.Max then
-        db.Size = db.Max
-    end
+    db.Max, db.Head, db.Size = max, head, size
 
     local buf = db.Buffer
-    local max = db.Max
-
     buf[db.Head] = entry
     db.Head = (db.Head % max) + 1
     db.Size = math.min(db.Size + 1, max)
@@ -90,7 +79,9 @@ local function Write(msg, level)
     if LoggingEnabled() then
         NotifyCallbacks(msg, level, ts)
 
-        addon.DB.Log = addon.DB.Log or wow.CopyTable(addon.Configuration.DbDefaults.Log)
+        if type(addon.DB.Log) ~= "table" then
+            addon.DB.Log = wow.CopyTable(addon.Configuration.DbDefaults.Log)
+        end
 
         local entry = {
             Message = msg,
@@ -129,38 +120,14 @@ function M:IterateLog(fn)
         return
     end
 
-    if not addon.DB.Log then
-        return
-    end
-
+    if type(fn) ~= "function" or type(addon.DB.Log) ~= "table" then return end
     local db = addon.DB.Log
     local buffer = db.Buffer
-    local count = tonumber(db.Size)
-    local head = tonumber(db.Head)
-    local max = tonumber(db.Max)
-
-    if not buffer or not count or not head or not max then
-        return
-    end
-
-    if count == 0 then
-        return
-    end
-
-    -- protect against saved variables corruption
-    if max < 1 or max > defaultMax then
-        max = defaultMax
-    end
-    max, head, count = math.floor(max), math.floor(head), math.floor(count)
-    if head < 1 or head > max then
-        head = 1
-    end
-    if count < 0 then
-        count = 0
-    end
-    if count > max then
-        count = max
-    end
+    local max = Integer(db.Max, nil, 1, defaultMax)
+    if type(buffer) ~= "table" or not max then return end
+    local count = Integer(db.Size, nil, 0, max)
+    local head = Integer(db.Head, nil, 1, max)
+    if not count or not head or count == 0 then return end
 
     -- Oldest entry is count steps behind the current head
     local firstIndex = head - count
@@ -177,7 +144,10 @@ function M:IterateLog(fn)
 
         local entry = buffer[index]
 
-        if entry then
+        if type(entry) == "table" and type(entry.Message) == "string"
+            and type(entry.Level) == "number" and levelText[entry.Level]
+            and type(entry.Timestamp) == "number" and entry.Timestamp == entry.Timestamp
+            and entry.Timestamp > -math.huge and entry.Timestamp < math.huge then
             fn(entry)
         end
     end
@@ -301,6 +271,8 @@ end
 ---Adds a callback to be invoked whenever a log entry is added.
 ---@param callback function
 function M:AddLogCallback(callback)
+    if type(callback) ~= "function" then return end
+    for _, existing in ipairs(callbacks) do if existing == callback then return end end
     callbacks[#callbacks + 1] = callback
 end
 
@@ -309,6 +281,8 @@ function M:ClearBufferIfDisabled()
         return
     end
 
+    if not addon.DB then return end
+    if type(addon.DB.Log) ~= "table" then addon.DB.Log = wow.CopyTable(addon.Configuration.DbDefaults.Log) end
     if addon.DB.Log then
         addon.DB.Log.Buffer = {}
         addon.DB.Log.Head = 1
