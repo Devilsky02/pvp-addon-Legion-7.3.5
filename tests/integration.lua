@@ -895,7 +895,7 @@ local sortAddon={WoW={Api={GetTimePreciseSec=function() return 1 end,UnitIsUnit=
     Unit={PetFor=function(_,u) return u=="none" and u or u=="player" and "pet" or u:gsub("(%d+)$","pet%1") end},Frame={},Events={}},
     Collections={},Configuration={},Logging={Log={Debug=function() end,Error=function() end,Bug=function() end}},
     Modules={Macro={},Inspector={EnemyUnitSpec=function(_,u) return enemySpecs[u] end},
-        Sorting={SortedFrames={},Comparer={FriendlySortMode=function() return true end,EnemySortMode=function() return true end}}}}
+        Sorting={SortedFrames={},Comparer={FriendlySortMode=function() return true end,EnemySortMode=function() return true end,SortFunction=function() return nil end,EnemySortFunction=function() return nil end}}}}
 load("FrameSort/Collections/Enumerable.lua","FrameSort",sortAddon)
 load("FrameSort/Configuration/Spec.lua","FrameSort",sortAddon)
 load("FrameSort/Modules/Macro/Parser.lua","FrameSort",sortAddon)
