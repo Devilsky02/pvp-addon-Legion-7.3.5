@@ -1055,8 +1055,10 @@ end
 local function GetMasque()
     for _, key in ipairs({"UwowCompatLibStub", "LibStub", "OmniBarCompatLibStub"}) do
         local stub = _G[key]
-        local api = type(stub)=="table" and type(stub.GetLibrary)=="function" and stub:GetLibrary("Masque", true)
-        if api and type(api.Group)=="function" then return api end
+        if type(stub) == "table" and type(stub.GetLibrary) == "function" then
+            local ok, api = pcall(stub.GetLibrary, stub, "Masque", true)
+            if ok and type(api) == "table" and type(api.Group) == "function" then return api end
+        end
     end
 end
 local function HasMasqueSkin(icon)
