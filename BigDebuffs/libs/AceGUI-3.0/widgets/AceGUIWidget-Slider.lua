@@ -2,7 +2,7 @@
 Slider Widget
 Graphical Slider, like, for Range values.
 -------------------------------------------------------------------------------]]
-local Type, Version = "Slider", 27
+local Type, Version = "Slider", 28
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -243,7 +243,7 @@ local function Constructor()
 	local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	label:SetPoint("TOPLEFT")
 	label:SetPoint("TOPRIGHT")
-	label:SetJustifyH("CENTER")
+	label:SetJustifyH("LEFT")
 	label:SetHeight(16)
 
 	local slider = CreateFrame("Slider", nil, frame)
