@@ -2561,4 +2561,71 @@ test('AceHook retries failed installs and clears secure and replaced script meta
     UwowCompatLibStub,issecurevariable,hooksecurefunc=oldStub,oldSecure,oldHook
 end)
 
+
+test('LibDualSpec validates Legion spec indices and preserves profiles during invalid events',function()
+    local keys={"CreateFrame","UnitClass","GetNumSpecializationsForClassID","GetSpecializationInfoForClassID",
+        "GetSpecialization","GetLocale","IsLoggedIn","wipe"}
+    local saved={}
+    for _,key in ipairs(keys) do saved[key]=_G[key] end
+    for _,entry in ipairs({{"BigDebuffs/libs","UwowCompatLibStub"},{"OmniBar/libs","OmniBarCompatLibStub"}}) do
+        local old=_G[entry[2]];_G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        local spec=1
+        local frame={events={},RegisterEvent=function(self,e) self.events[e]=true end,
+            UnregisterEvent=function(self,e) self.events[e]=nil end,
+            RegisterUnitEvent=function() error("unsupported unit registration") end,
+            SetScript=function(self,e,fn) self.handler=fn end}
+        CreateFrame=function() return frame end
+        UnitClass=function() return "Demon Hunter","DEMONHUNTER",12 end
+        GetNumSpecializationsForClassID=function() return 0/0 end
+        GetSpecializationInfoForClassID=function() return nil end
+        GetSpecialization=function() return spec end
+        GetLocale=function() return "ruRU" end
+        IsLoggedIn=function() return true end
+        wipe=function(t) for k in pairs(t) do t[k]=nil end end
+        load(entry[1].."/LibDualSpec-1.0/LibDualSpec-1.0.lua")
+        local lib=_G[entry[2]]("LibDualSpec-1.0")
+        eq(lib.currentSpec,1);eq(frame.events.PLAYER_SPECIALIZATION_CHANGED,true)
+        assert(lib.options.specProfile1.name());assert(lib.options.specProfile2.name())
+        eq(lib.options.specProfile3,nil)
+        local char={enabled=true,[1]="Original",[2]=true}
+        local db={profile="Original",GetCurrentProfile=function(self) return self.profile end,
+            SetProfile=function(self,name) assert(type(name)=="string");self.profile=name end}
+        lib.registry[db]={db={char=char}}
+        for k,v in pairs(lib.mixin) do db[k]=v end
+        eq(db:GetDualSpecProfile(2),"Original")
+        db:SetDualSpecProfile("Tank",2);eq(char[2],"Tank")
+        db:SetDualSpecProfile("Bad",1.5);db:SetDualSpecProfile("Bad",0/0)
+        db:SetDualSpecProfile({},1);db:SetDualSpecProfile("",1);eq(char[1],"Original")
+        spec=2;frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","party1");eq(db.profile,"Original")
+        frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(db.profile,"Tank")
+        spec=math.huge;frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(lib.currentSpec,0);eq(db.profile,"Tank")
+        eq(char[1],"Original");eq(char[2],"Tank")
+        _G[entry[2]]=old
+    end
+    for _,key in ipairs(keys) do _G[key]=saved[key] end
+end)
+
+test('AceDBOptions profile suggestions follow each database and explicit flags',function()
+    for _,dir in ipairs(aceDirectories) do
+        local handler=aceSlice(dir.."/AceDBOptions-3.0/AceDBOptions-3.0.lua",
+            "local function generateDefaultProfiles(db)","--[[\n\tthe real options table",
+            "local L={default='Default'}; local UnitClass=function() return 'Priest' end; local AceDBOptions={handlers={}}",
+            "return getOptionsHandler")
+        local function db(char,realm)
+            return {keys={char=char,realm=realm,class="PRIEST"},GetCurrentProfile=function() return "Current" end,
+                GetProfiles=function() return {"Current","Existing"} end}
+        end
+        local a,b=db("First","Realm A"),db("Second","Realm B")
+        local ha,hb=handler(a,false),handler(b,false)
+        eq(ha:ListProfiles({arg="common"}).First,"First")
+        local list=hb:ListProfiles({arg="common"})
+        eq(list.Second,"Second");eq(list["Realm B"],"Realm B");eq(list.First,nil)
+        eq(handler(b,true),hb);eq(hb:ListProfiles({arg="common"}).Second,nil)
+        eq(handler(b),hb);eq(hb:ListProfiles({arg="common"}).Second,nil)
+        handler(b,false);eq(hb:ListProfiles({arg="common"}).Second,"Second")
+        eq(hb:ListProfiles({arg="nocurrent"}).Current,nil)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
