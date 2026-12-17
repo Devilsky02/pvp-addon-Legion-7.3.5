@@ -2220,4 +2220,48 @@ test('FrameSort API v3 reports rejected cycle instructions without scheduling a 
     eq(f:CycleFriendlyRoles({"HEALER"},1),true);eq(runs,1)
 end)
 
+
+test('ATT and BigDebuffs fall back to a callable FrameSort API and register only once',function()
+    local previousApi, previousRegistered, previousConnected, previousCallback = FrameSortApi,A.frameSortRegistered,BigDebuffs.frameSortConnected,BigDebuffs.frameSortCallback
+    local callbacks={}
+    local fallback={RegisterPostSortCallback=function(_,fn) callbacks[#callbacks+1]=fn;return true end}
+    FrameSortApi={v3={Sorting={RegisterPostSortCallback=function() return false end}},v2={Sorting=fallback},v1=true}
+    A.frameSortRegistered=nil
+    BigDebuffs.frameSortConnected=nil;BigDebuffs.frameSortCallback=nil
+    A.registerFrameSort();A.registerFrameSort();BigDebuffs:ConnectFrameSort();BigDebuffs:ConnectFrameSort()
+    eq(#callbacks,2);eq(A.frameSortRegistered,fallback);eq(BigDebuffs.frameSortConnected,true)
+    FrameSortApi={v3=true,v2={Sorting=false},v1={Sorting=fallback}}
+    A.frameSortRegistered=nil;BigDebuffs.frameSortConnected=nil
+    A.registerFrameSort();BigDebuffs:ConnectFrameSort();eq(#callbacks,4)
+    FrameSortApi=previousApi;A.frameSortRegistered=previousRegistered
+    BigDebuffs.frameSortConnected=previousConnected;BigDebuffs.frameSortCallback=previousCallback
+end)
+
+test('ATT spec bridge does not accept unknown spec with missing class metadata',function()
+    local original=A.members.A
+    A.members.A={spec=999999}
+    eq(ATT:GetFrameSortSpec("party1"),nil)
+    A.members.A={spec=256,class="PRIEST"}
+    eq(ATT:GetFrameSortSpec("party1"),256)
+    A.members.A=original
+end)
+
+test('sArena provider handles replaced methods and reuses existing owner hooks',function()
+    local original=sArena
+    local first=newArenaOwner();sArena=first;provider:Init()
+    local wrapped=first.UpdateFrameSettings
+    local before=calls
+    first:UpdateFrameSettings();eq(calls,before+1)
+    sArena=newArenaOwner();provider:Init()
+    sArena=first;provider:Init();eq(first.UpdateFrameSettings,wrapped)
+    first:UpdateFrameSettings();eq(calls,before+2)
+    first.UpdateFrameSettings=function() end
+    provider:Init()
+    local current=first.UpdateFrameSettings
+    wrapped(first);eq(calls,before+2)
+    current(first);eq(calls,before+3)
+    provider:Init();eq(first.UpdateFrameSettings,current)
+    sArena=original
+end)
+
 print('Integration contracts: '..count..' passed')
