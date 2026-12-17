@@ -24,8 +24,8 @@ jobs:
           sudo apt-get install -y lua5.1
           lua5.1 -v
           luac5.1 -v
-      - name: Check Lua, XML, TOC and load paths
-        run: python3 tools/check_addons.py
+      - name: Check Lua, XML, TOC, load paths and local ZIP packages
+        run: python3 tools/check_addons.py --package "$RUNNER_TEMP/legion-addons"
       - name: Check cross-addon integration contracts
         run: lua5.1 tests/integration.lua .
       - name: Check ATT and OmniBar data contracts
