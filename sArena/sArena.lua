@@ -200,7 +200,7 @@ function sArenaMixin:OnEvent(event, ...)
     elseif ( event == "COMBAT_LOG_EVENT_UNFILTERED" ) then
         -- 7.3.5 supplies the payload via ...; CombatLogGetCurrentEventInfo is 8.0+.
         if not db or select(2, IsInInstance()) ~= "arena" then return end
-        local timestamp, combatEvent, _, sourceGUID, _, _, _, destGUID, _, _, _, spellID = ...
+        local timestamp, combatEvent, _, sourceGUID, _, _, _, destGUID, _, _, _, spellID, _, _, _, _, extraSchool = ...
         if type(combatEvent) ~= "string" or type(spellID) ~= "number" then return end
         if combatEvent ~= "SPELL_CAST_SUCCESS" and combatEvent ~= "SPELL_INTERRUPT" and not combatEvent:find("^SPELL_AURA_") then return end
 
@@ -215,7 +215,7 @@ function sArenaMixin:OnEvent(event, ...)
                     arenaFrame:FindRacial(combatEvent, spellID, sourceGUID == guid)
                 end
                 if destGUID == guid then
-                    arenaFrame:FindInterrupt(combatEvent, spellID)
+                    arenaFrame:FindInterrupt(combatEvent, spellID, timestamp, sourceGUID, extraSchool)
                     -- FindDR filters by spell IDs; BROKEN_SPELL has a different payload shape.
                     if combatEvent:find("^SPELL_AURA_") then
                         arenaFrame:FindDR(combatEvent, spellID, sourceGUID, timestamp)
@@ -1132,7 +1132,8 @@ function sArenaFrameMixin:FindAura()
     self:UpdateClassIcon()
 end
 
-function sArenaFrameMixin:ClearInterrupt()
+function sArenaFrameMixin:ClearInterrupt(keepPackets)
+    if not keepPackets then self.interruptPackets = nil end
     if self.interruptTimer then
         self.interruptTimer:Cancel()
         self.interruptTimer = nil
@@ -1144,15 +1145,28 @@ function sArenaFrameMixin:ClearInterrupt()
     self.currentInterruptTexture = nil
 end
 
-function sArenaFrameMixin:FindInterrupt(event, spellID)
+function sArenaFrameMixin:FindInterrupt(event, spellID, timestamp, sourceGUID, school)
     local interruptDuration = interruptList[spellID]
     if not interruptDuration or event ~= "SPELL_INTERRUPT" then return end
+    local now = GetTime()
+    -- Record even a shorter lockout which does not replace the portrait.
+    -- Otherwise its duplicate could later displace the original timer.
+    if type(timestamp) == "number" then
+        local packets = self.interruptPackets or {}; self.interruptPackets = packets
+        for i = #packets, 1, -1 do
+            local p = packets[i]
+            if now-p.at > 1 then table.remove(packets, i)
+            elseif p.stamp == timestamp and p.id == spellID and p.source == sourceGUID and p.school == school then return end
+        end
+        if #packets >= 32 then table.remove(packets, 1) end
+        packets[#packets+1] = {stamp=timestamp,id=spellID,source=sourceGUID,school=school,at=now}
+    end
     -- With one portrait, show the longest remaining lockout rather than truncating it.
-    if (self.currentInterruptExpirationTime or 0) > GetTime() + interruptDuration then return end
-    self:ClearInterrupt()
+    if (self.currentInterruptExpirationTime or 0) > now + interruptDuration then return end
+    self:ClearInterrupt(true)
     self.currentInterruptSpellID = spellID
     self.currentInterruptDuration = interruptDuration
-    self.currentInterruptExpirationTime = GetTime() + interruptDuration
+    self.currentInterruptExpirationTime = now + interruptDuration
     self.currentInterruptTexture = GetSpellTexture(spellID)
     local token = self.interruptToken
     local guid = UnitGUID(self.unit) or self.opponentGUID
