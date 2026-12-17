@@ -53,7 +53,7 @@ end
 
 function OmniBar:CanUseBarKey(key)
     return type(key) == "string" and key:match("^OmniBar[1-9]%d*$") and
-        (not _G[key] or (self.framesByKey and self.framesByKey[key] == _G[key]))
+        (rawget(_G, key) == nil or (self.framesByKey and self.framesByKey[key] ~= nil and self.framesByKey[key] == rawget(_G, key)))
 end
 
 function OmniBar:NormalizePosition(settings)
