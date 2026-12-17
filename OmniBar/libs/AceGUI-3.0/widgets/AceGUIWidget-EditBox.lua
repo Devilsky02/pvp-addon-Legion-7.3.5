@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 EditBox Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "EditBox", 29
+local Type, Version = "EditBox", 30
 local AceGUI = OmniBarCompatLibStub and OmniBarCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -70,6 +70,7 @@ end
 
 local function EditBox_OnEnterPressed(frame)
 	local self = frame.obj
+    if not self or self.disabled then return end
 	local value = frame:GetText()
 	local cancel = self:Fire("OnEnterPressed", value)
 	if not cancel then
@@ -80,17 +81,17 @@ end
 
 local function EditBox_OnReceiveDrag(frame)
 	local self = frame.obj
-	local type, id, info, extra = GetCursorInfo()
+    if not self or self.disabled then return end
+	local cursorType, id, info, extra = GetCursorInfo()
 	local name
-	if type == "item" then
+	if cursorType == "item" then
 		name = info
-	elseif type == "spell" then
-		if C_Spell and C_Spell.GetSpellName then
+	elseif cursorType == "spell" then
+		if type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" and extra then
 			name = C_Spell.GetSpellName(extra)
-		else
-			name = GetSpellInfo(id, info)
 		end
-	elseif type == "macro" then
+        if not name and type(GetSpellInfo) == "function" then name = GetSpellInfo(id, info) end
+	elseif cursorType == "macro" then
 		name = GetMacroInfo(id)
 	end
 	if name then
@@ -106,9 +107,10 @@ local function EditBox_OnTextChanged(frame)
 	local self = frame.obj
 	local value = frame:GetText()
 	if tostring(value) ~= tostring(self.lasttext) then
-		self:Fire("OnTextChanged", value)
 		self.lasttext = value
-		ShowButton(self)
+        if self.disabled then return end
+		self:Fire("OnTextChanged", value)
+        if self.lasttext == value and frame:GetText() == value then ShowButton(self) end
 	end
 end
 

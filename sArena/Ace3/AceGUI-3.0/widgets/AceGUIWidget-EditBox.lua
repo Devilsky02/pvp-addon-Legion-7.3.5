@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 EditBox Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "EditBox", 29
+local Type, Version = "EditBox", 30
 local AceGUI = sArenaLegionLibStub and sArenaLegionLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -68,6 +68,7 @@ end
 
 local function EditBox_OnEnterPressed(frame)
 	local self = frame.obj
+    if not self or self.disabled then return end
 	local value = frame:GetText()
 	local cancel = self:Fire("OnEnterPressed", value)
 	if not cancel then
@@ -78,6 +79,7 @@ end
 
 local function EditBox_OnReceiveDrag(frame)
 	local self = frame.obj
+    if not self or self.disabled then return end
 	local type, id, info = GetCursorInfo()
 	local name
 	if type == "item" then
@@ -100,9 +102,10 @@ local function EditBox_OnTextChanged(frame)
 	local self = frame.obj
 	local value = frame:GetText()
 	if tostring(value) ~= tostring(self.lasttext) then
-		self:Fire("OnTextChanged", value)
 		self.lasttext = value
-		ShowButton(self)
+        if self.disabled then return end
+		self:Fire("OnTextChanged", value)
+        if self.lasttext == value and frame:GetText() == value then ShowButton(self) end
 	end
 end
 

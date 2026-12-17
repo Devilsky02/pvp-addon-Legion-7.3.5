@@ -2381,4 +2381,73 @@ test('AceGUI pullout scroll clamps zero range and restores finite offsets',funct
     end
 end)
 
+
+local aceDirectories={"BigDebuffs/libs","OmniBar/libs","sArena/Ace3"}
+
+local function aceSlice(path, first, last, prefix, suffix, ...)
+    local s=read(path)
+    local a=assert(s:find(first,1,true))
+    local b=assert(s:find(last,a+#first,true))
+    return assert(loadstring(prefix.."\n"..s:sub(a,b-1).."\n"..suffix,"@"..path))(...)
+end
+
+test('AceGUI sliders reject nonfinite values and clamp stored values to range',function()
+    for _,dir in ipairs(aceDirectories) do
+        local methods,changed,mouseup=aceSlice(dir.."/AceGUI-3.0/widgets/AceGUIWidget-Slider.lua",
+            "local function Finite(value)","local SliderBackdrop",
+            "local min,max,floor=math.min,math.max,math.floor; local PlaySound=function() end",
+            "return methods,Slider_OnValueChanged,Slider_OnMouseUp")
+        local function noop() end
+        local text={SetText=noop,SetFormattedText=noop}
+        local obj={slider={SetValue=function(self,v) self.value=v end,SetMinMaxValues=noop,SetValueStep=noop},
+            editbox=text,lowtext=text,hightext=text,min=0,max=100,step=1,value=50,
+            Fire=function(self) self.events=(self.events or 0)+1 end}
+        obj.slider.obj=obj
+        methods.SetSliderValues(obj,0,20,1)
+        eq(obj.value,20);eq(obj.slider.value,20)
+        methods.SetValue(obj,100);eq(obj.value,20)
+        methods.SetValue(obj,0/0);methods.SetValue(obj,math.huge);eq(obj.value,20)
+        methods.SetSliderValues(obj,30,10,-1);eq(obj.min,10);eq(obj.max,30);eq(obj.step,1)
+        changed(obj.slider,100);eq(obj.value,30);eq(obj.events,1)
+        changed(obj.slider,0/0);eq(obj.events,1)
+        obj.disabled=true;changed(obj.slider,15);mouseup(obj.slider);eq(obj.value,30);eq(obj.events,1)
+    end
+end)
+
+test('AceGUI disabled editboxes ignore drag and commit; callbacks retain new text',function()
+    for _,dir in ipairs(aceDirectories) do
+        local fire,drag,changed=aceSlice(dir.."/AceGUI-3.0/widgets/AceGUIWidget-EditBox.lua",
+            "local function ShowButton(self)","local methods = {",
+            "local GetCursorInfo=function() error('disabled drag read cursor') end; local PlaySound=function() end",
+            "return EditBox_OnEnterPressed,EditBox_OnReceiveDrag,EditBox_OnTextChanged")
+        local value="input"
+        local obj={disabled=true,lasttext="",button={Show=function() error("unexpected button") end},Fire=function() error("disabled callback") end}
+        local frame={obj=obj,GetText=function() return value end}
+        fire(frame);drag(frame);changed(frame);eq(obj.lasttext,"input")
+        obj.disabled=false
+        obj.Fire=function(self) self.lasttext="replacement";value="replacement" end
+        value="another"
+        changed(frame);eq(obj.lasttext,"replacement")
+    end
+end)
+
+test('AceConfigDialog retains reentrant refresh work and detaches idle update',function()
+    for _,dir in ipairs(aceDirectories) do
+        local dialog={OpenFrames={demo={GetUserDataTable=function() return {} end}}}
+        local frame={apps={demo=true},closing={},closeAllOverride={},
+            SetScript=function(self,event,fn) eq(event,"OnUpdate");self.update=fn end}
+        local calls=0
+        function dialog:Open(name)
+            eq(name,"demo");calls=calls+1
+            if calls==1 then frame.apps.demo=true end
+        end
+        local refresh=aceSlice(dir.."/AceConfig-3.0/AceConfigDialog-3.0/AceConfigDialog-3.0.lua",
+            "local function RefreshOnUpdate(this)","-- Upgrade the OnUpdate script",
+            "local AceConfigDialog=...; local emptyTbl={}",
+            "return RefreshOnUpdate",dialog)
+        refresh(frame);eq(calls,1);eq(frame.apps.demo,true);eq(frame.update,refresh)
+        frame.update(frame);eq(calls,2);eq(next(frame.apps),nil);eq(frame.update,nil)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
