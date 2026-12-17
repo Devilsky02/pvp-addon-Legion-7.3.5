@@ -23,6 +23,7 @@ local unitGuidToSpec = {}
 
 -- the latest/current an inspection is happening for
 local requestedUnit
+local requestedGUID
 
 -- the latest/current unit we've requested an inspection for
 local currentInspectUnit
@@ -53,6 +54,7 @@ local cacheTimeout = 60
 local cacheExpiry = 60 * 60 * 24 * 3
 
 local callbacks = {}
+local EnsureCacheEntry
 local function ATTActive()
     return _G.ATT and type(_G.ATT.GetFrameSortSpec) == "function"
 end
@@ -67,12 +69,10 @@ local function RefreshSharedSpecs()
     for _, unit in ipairs(fsUnit:FriendlyUnits()) do
         local spec = SharedSpec(unit)
         if spec then
-            local guid = wowEx.UnitGUIDSafe(unit)
-            if guid then
-                local entry = unitGuidToSpec[guid] or {}
+            local entry = EnsureCacheEntry(unit)
+            if entry then
                 if entry.SpecId ~= spec then changed = true end
                 entry.SpecId, entry.LastSeen = spec, wow.GetTimePreciseSec()
-                unitGuidToSpec[guid] = entry
             end
         end
     end
@@ -88,7 +88,7 @@ local function OnSpecInformationChanged()
     end
 end
 
-local function EnsureCacheEntry(unit)
+EnsureCacheEntry = function(unit)
     local guid = wowEx.UnitGUIDSafe(unit)
 
     -- this can happen sometimes if the unit is "mouseover", or a player name
@@ -115,11 +115,11 @@ end
 local function Inspect(unit)
     local specId = wowEx.GetInspectSpecializationSafe(unit)
 
-    if specId then
+    if specId and fsSpec:GetSpecInfo(specId) then
         local cacheEntry = EnsureCacheEntry(unit)
 
         if not cacheEntry then
-            requestedUnit, currentInspectUnit, isOurInspect = nil, nil, false
+            requestedUnit, requestedGUID, currentInspectUnit, inspectStarted, isOurInspect = nil, nil, nil, nil, false
             return
         end
 
@@ -137,13 +137,9 @@ local function Inspect(unit)
         fsLog:Debug("Failed to determine spec for unit '%s'.", unit)
     end
 
-    if isOurInspect then
-        currentInspectUnit = nil
-        requestedUnit = nil
-        isOurInspect = false
-        -- Inspect data may still be needed by other INSPECT_READY handlers.
-        -- Do not clear the shared client inspection buffer on this event.
-    end
+    -- Both our own and externally observed requests have completed.
+    -- Do not clear the shared client inspection buffer on this event.
+    requestedUnit, requestedGUID, currentInspectUnit, inspectStarted, isOurInspect = nil, nil, nil, nil, false
 end
 
 local function GetNextTarget()
@@ -219,9 +215,7 @@ local function InspectNext()
     local unit = GetNextTarget()
 
     if not unit then
-        inspectStarted = nil
-        requestedUnit = nil
-        currentInspectUnit = nil
+        requestedUnit, requestedGUID, currentInspectUnit, inspectStarted, isOurInspect = nil, nil, nil, nil, false
         return false
     end
 
@@ -236,12 +230,15 @@ local function InspectNext()
     cacheEntry.LastAttempt = wow.GetTimePreciseSec()
 
     -- Use the live global so post-hooks installed by other addons observe it.
+    local guid = wowEx.UnitGUIDSafe(unit)
+    if not guid or wow.issecretvalue(guid) then return true end
     local ok = pcall(_G.NotifyInspect, unit)
     if not ok then return true end
     isOurInspect = true
 
     inspectStarted = wow.GetTimePreciseSec()
     requestedUnit = unit
+    requestedGUID = guid
     currentInspectUnit = unit
 
     fsLog:Debug("Requesting inspection for unit '%s'.", unit)
@@ -281,7 +278,7 @@ end
 local function OnClearInspect()
     -- someone finished with their inspection
     -- set unitInspecting to nil so we can queue ours up next
-    requestedUnit, currentInspectUnit, inspectStarted, isOurInspect = nil, nil, nil, false
+    requestedUnit, requestedGUID, currentInspectUnit, inspectStarted, isOurInspect = nil, nil, nil, nil, false
 end
 
 local function OnNotifyInspect(unit)
@@ -292,6 +289,7 @@ local function OnNotifyInspect(unit)
 
     -- override the inspected unit so we get it's information
     requestedUnit = unit
+    requestedGUID = wowEx.UnitGUIDSafe(unit)
     inspectStarted = wow.GetTimePreciseSec()
     isOurInspect = false
 end
@@ -416,6 +414,9 @@ RunLoop = function()
         if wow.IsInGroup() and M:IsNeeded() then ScheduleLoop() end
         return
     end
+    if requestedUnit and (not requestedGUID or wowEx.UnitGUIDSafe(requestedUnit) ~= requestedGUID) then
+        OnClearInspect()
+    end
     local timeSinceLastInspect = inspectStarted and (wow.GetTimePreciseSec() - inspectStarted) or inspectTimeout
 
     -- if we've requested an inspection and we're still within the timeout period, keep waiting
@@ -431,9 +432,7 @@ RunLoop = function()
             -- The shared inspection buffer may now belong to another addon.
         end
 
-        requestedUnit = nil
-        currentInspectUnit = nil
-        isOurInspect = false
+        OnClearInspect()
     end
 
     if not needUpdate or not M:IsNeeded() then
@@ -453,7 +452,8 @@ end
 
 function M:ProcessEvent(event, ...)
     if event == events.INSPECT_READY then
-        if requestedUnit and select(1, ...) == wowEx.UnitGUIDSafe(requestedUnit) then
+        if requestedUnit and requestedGUID and select(1, ...) == requestedGUID
+            and wowEx.UnitGUIDSafe(requestedUnit) == requestedGUID then
             Inspect(requestedUnit)
         end
         if ATTActive() and M:IsNeeded() then ScheduleLoop() end
@@ -467,6 +467,7 @@ function M:ProcessEvent(event, ...)
         InvalidateEntry(unit)
     elseif event == events.PLAYER_ENTERING_WORLD then
         priorityStack = {}
+        OnClearInspect()
         needUpdate = true
         if M:IsNeeded() then ScheduleLoop() end
     end

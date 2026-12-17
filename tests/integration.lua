@@ -951,4 +951,94 @@ test('FrameSort Legion specialization catalog covers all 36 specs and 12 classes
     eq(#specs.Specs,36);eq(counts[specs.Type.Tank],6);eq(counts[specs.Type.Healer],6)
     eq(counts[specs.Type.Hunter],3);eq(counts[specs.Type.Caster],9);eq(counts[specs.Type.Melee],12)
 end)
+
+-- Real Inspector event handling with mutable unit tokens and a shared inspect API.
+local function inspectorFixture()
+    local f={guid="A",clock=100,needed=false,queued={},hooks={},requests={},spec=256,changes=0}
+    local api={GetTimePreciseSec=function() return f.clock end,issecretvalue=function() return false end,
+        wipe=function(t) for k in pairs(t) do t[k]=nil end end,UnitExists=function() return true end,
+        UnitIsUnit=function(a,b) return a==b end,UnitIsConnected=function() return true end,
+        CanInspect=function() return true end,GetInspectSpecialization=function() return f.spec end,
+        ClearInspectPlayer=function() error("must not clear shared inspect buffer") end,
+        IsInGroup=function() return true end,InCombatLockdown=function() return false end,
+        hooksecurefunc=function(name,fn) f.hooks[name]=fn end}
+    api.NotifyInspect=function(unit)
+        f.requests[#f.requests+1]=unit
+        f.hooks.NotifyInspect(unit)
+    end
+    local addon={WoW={Api=api,WowEx={UnitGUIDSafe=function(u) if u=="party1" then return f.guid end end,
+        GetInspectSpecializationSafe=function() return f.spec end},
+        Capabilities={HasSpecializations=function() return true end,HasC_TooltipInfo=function() return false end},
+        Unit={FriendlyUnits=function() return {"party1"} end,IsPet=function() return false end,IsRaidTarget=function() return false end},
+        Events={INSPECT_READY="ready",GROUP_ROSTER_UPDATE="roster",PLAYER_SPECIALIZATION_CHANGED="spec",PLAYER_ENTERING_WORLD="world"},
+        SortGroupActive=function() return false end},
+        Configuration={Specs={GetSpecInfo=function(_,id) return id==256 or id==257 end}},
+        Logging={Log={Debug=function() end,Warning=function() end,Error=function(_,msg) error(msg) end}},
+        Scheduling={Scheduler={RunAfter=function(_,delay,fn) f.queued[#f.queued+1]=fn end}},
+        Modules={},DB={}}
+    load("FrameSort/Modules/Inspector.lua","FrameSort",addon)
+    f.module=addon.Modules.Inspector
+    f.module.IsNeeded=function() return f.needed end
+    f.module:Init()
+    f.module:RegisterCallback(function() f.changes=f.changes+1 end)
+    f.cache=addon.DB.SpecCache
+    function f:tick()
+        self.clock=self.clock+.5
+        local fn=assert(table.remove(self.queued,1));fn()
+    end
+    f.notify=api.NotifyInspect
+    return f
+end
+test('FrameSort Inspector binds external inspection to the originally requested GUID',function()
+    local saved=ATT;ATT=nil
+    local f=inspectorFixture()
+    f.hooks.NotifyInspect("party1")
+    f.guid="B"
+    f.module:ProcessEvent("ready","A")
+    f.module:ProcessEvent("ready","B")
+    eq(f.cache.A,nil);eq(f.cache.B,nil);eq(f.changes,0)
+    f.hooks.NotifyInspect("party1")
+    f.module:ProcessEvent("ready","B")
+    eq(f.cache.B.SpecId,256);eq(f.changes,1)
+    f.spec=257
+    f.module:ProcessEvent("ready","B") -- completed request cannot be reused
+    eq(f.cache.B.SpecId,256);eq(f.changes,1)
+    f.hooks.NotifyInspect("party1")
+    f.module:ProcessEvent("world")
+    f.module:ProcessEvent("ready","B")
+    eq(f.cache.B.SpecId,256)
+    ATT=saved
+end)
+test('FrameSort Inspector retries after token reuse and rejects unknown specializations',function()
+    local saved,notify,inspectFrame=ATT,NotifyInspect,InspectFrame
+    ATT=nil;InspectFrame=nil
+    local f=inspectorFixture()
+    NotifyInspect=f.notify
+    f.needed=true;f.module:ProcessEvent("roster");f:tick()
+    eq(#f.requests,1)
+    f.guid="B"
+    f.module:ProcessEvent("ready","B")
+    eq(f.cache.B,nil)
+    f:tick() -- abandon A immediately rather than waiting ten seconds
+    eq(#f.requests,2)
+    f.spec=999999
+    f.module:ProcessEvent("ready","B")
+    eq(f.cache.B.SpecId,nil);eq(f.changes,0)
+    f.hooks.NotifyInspect("party1");f.spec=257
+    f.module:ProcessEvent("ready","B")
+    eq(f.cache.B.SpecId,257);eq(f.changes,1)
+    ATT,NotifyInspect,InspectFrame=saved,notify,inspectFrame
+end)
+test('FrameSort shared ATT specialization cache follows the same bound without competing inspection',function()
+    local saved=ATT;ATT=nil
+    local f=inspectorFixture()
+    for i=1,2048 do f.cache["old"..i]={SpecId=256,LastSeen=100} end
+    ATT={GetFrameSortSpec=function(_,unit) return unit=="party1" and 257 or nil end}
+    f.needed=true;f.module:ProcessEvent("roster");f:tick()
+    eq(f.cache.A.SpecId,257);eq(f.module:FriendlyUnitSpec("party1"),257)
+    local n=0;for _ in pairs(f.cache) do n=n+1 end
+    eq(n,1);eq(#f.requests,0);eq(f.changes,1)
+    f:tick();eq(f.changes,1);eq(#f.requests,0)
+    ATT=saved
+end)
 print('Integration contracts: '..count..' passed')
