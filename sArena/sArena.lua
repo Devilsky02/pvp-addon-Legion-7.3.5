@@ -200,7 +200,7 @@ function sArenaMixin:OnEvent(event, ...)
     elseif ( event == "COMBAT_LOG_EVENT_UNFILTERED" ) then
         -- 7.3.5 supplies the payload via ...; CombatLogGetCurrentEventInfo is 8.0+.
         if not db or select(2, IsInInstance()) ~= "arena" then return end
-        local _, combatEvent, _, sourceGUID, _, _, _, destGUID, _, _, _, spellID = ...
+        local timestamp, combatEvent, _, sourceGUID, _, _, _, destGUID, _, _, _, spellID = ...
         if type(combatEvent) ~= "string" or type(spellID) ~= "number" then return end
         if combatEvent ~= "SPELL_CAST_SUCCESS" and combatEvent ~= "SPELL_INTERRUPT" and not combatEvent:find("^SPELL_AURA_") then return end
 
@@ -218,7 +218,7 @@ function sArenaMixin:OnEvent(event, ...)
                     arenaFrame:FindInterrupt(combatEvent, spellID)
                     -- FindDR filters by spell IDs; BROKEN_SPELL has a different payload shape.
                     if combatEvent:find("^SPELL_AURA_") then
-                        arenaFrame:FindDR(combatEvent, spellID, sourceGUID)
+                        arenaFrame:FindDR(combatEvent, spellID, sourceGUID, timestamp)
                         arenaFrame:HandleAuraRemoval(combatEvent, spellID, sourceGUID)
                     end
                 end
