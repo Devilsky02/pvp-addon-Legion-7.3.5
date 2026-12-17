@@ -15,7 +15,8 @@ end
 
 function M.HasEnemySpecSupport()
     -- MoP onwards have these functions; early xpacs do not
-    return wow.GetArenaOpponentSpec ~= nil and wow.GetSpecializationInfoByID ~= nil and (wow.GetNumArenaOpponentSpecs or wow.GetNumArenaOpponents) ~= nil
+    return type(wow.GetArenaOpponentSpec) == "function" and type(wow.GetSpecializationInfoByID) == "function"
+        and (type(wow.GetNumArenaOpponentSpecs) == "function" or type(wow.GetNumArenaOpponents) == "function")
 end
 
 function M.HasArena()
@@ -70,7 +71,7 @@ end
 ---Specs were introduced in MoP, and prior expansions used a talent system.
 ---@return boolean
 function M.HasSpecializations()
-    return true
+    return type(wow.GetSpecialization) == "function" and type(wow.GetSpecializationInfo) == "function"
 end
 
 ---MoP for some reason ignores the raidOptionDisplayMainTankAndAssist cvar.
@@ -85,6 +86,7 @@ end
 
 function M.CanGetArenaNameplates()
     -- since 12.0.1 you can no longer do C_NamePlate:GetNamePlateForUnit("arenaX")
+    if type(wow.GetBuildInfo) ~= "function" then return false end
     local _, _, _, build = wow.GetBuildInfo()
     return type(build) == "number" and build < 120001 and wow.C_NamePlate and type(wow.C_NamePlate.GetNamePlateForUnit) == "function"
 end
