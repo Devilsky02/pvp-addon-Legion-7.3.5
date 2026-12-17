@@ -306,9 +306,24 @@ function A.medallionEvent(m,raw,t)
  end
  return true
 end
-function A.cast(m,raw,source,actor,t)
+function A.cast(m,raw,source,actor,t,stamp,dest)
  if not m or not A.num(raw,1,10000000) then return end
- t=t or now(); if raw==195901 or raw==195710 or raw==208683 then A.medallionEvent(m,raw,t);return end
+ t=t or now()
+ -- UNIT/CLEU pairing below handles different event sources. Repeated
+ -- identical CLEU packets need a separate bounded history; recording
+ -- before pairing also covers a CLEU already consumed by a UNIT event.
+ if source=='CLEU' and type(stamp)=='number' then
+  local q=m.castPackets or {};m.castPackets=q
+  local guid=actor or m.guid
+  for i=#q,1,-1 do
+   local p=q[i]
+   if t-p.at>1 then table.remove(q,i)
+   elseif p.stamp==stamp and p.raw==raw and p.actor==guid and p.dest==dest then return end
+  end
+  if #q>=32 then table.remove(q,1) end
+  q[#q+1]={stamp=stamp,raw=raw,actor=guid,dest=dest,at=t}
+ end
+ if raw==195901 or raw==195710 or raw==208683 then A.medallionEvent(m,raw,t);return end
  if seenCast(m,raw,source,actor or m.guid,t) then return end
  local id=A.canonical(m,raw); if raw==21169 then id=20608 end
  local e=A.index[id]
@@ -405,7 +420,7 @@ function A.finalizePriority(m,t)
  end
 end
 function A.combat(...)
- local _,event,_,src,_,_,_,dest,_,_,_,id,_,_,a,b,c,d,e,f,g=...
+ local stamp,event,_,src,_,_,_,dest,_,_,_,id,_,_,a,b,c,d,e,f,g=...
  if not event or (event~='UNIT_DIED' and event~='UNIT_DESTROYED' and event~='SPELL_SUMMON' and event~='SPELL_CAST_SUCCESS' and event~='SPELL_DAMAGE' and event~='SPELL_HEAL' and event~='SPELL_INTERRUPT' and event~='SPELL_DISPEL' and event~='SPELL_STOLEN' and event~='PARTY_KILL' and not event:find('^SPELL_AURA_')) then return end
  local t=now(); local m=A.members[src] or A.pets[src]; local target=A.members[dest]
  -- 48153 is the sacrifice heal. A dispel/steal can come from an enemy,
@@ -434,7 +449,7 @@ function A.combat(...)
  if id==195901 and target and event=='SPELL_AURA_APPLIED' then A.medallionEvent(target,id,t);return end
  if not m then return end
  if event=='SPELL_SUMMON' and dest then A.pets[dest]=m;A.summons[dest]=t+120;return end
- if event=='SPELL_CAST_SUCCESS' then A.cast(m,id,'CLEU',src,t) end
+ if event=='SPELL_CAST_SUCCESS' then A.cast(m,id,'CLEU',src,t,stamp,dest) end
  if event=='SPELL_INTERRUPT' then if id==97547 and dest then solarInterrupt(m,t) end;return end
  if event=='SPELL_HEAL' and src==m.guid and dest==m.guid then soul(m,id,t) end
  if event:find('^SPELL_AURA_') and type(id)=='number' then auraEvent(m,event,id,dest,b,t) end
