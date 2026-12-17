@@ -147,6 +147,10 @@ local function RefreshNameplates()
     for _, plate in ipairs(wow.C_NamePlate.GetNamePlates() or {}) do
         local unitFrame = not fsFrame:IsForbidden(plate) and plate.UnitFrame
         if unitFrame then
+            local token = plate.namePlateUnitToken or plate.unitToken
+            if type(token) == "string" and token:match("^nameplate%d+$") then
+                plateUnits[unitFrame] = token
+            end
             OnUpdateName(unitFrame)
         end
     end
