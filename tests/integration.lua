@@ -1250,4 +1250,67 @@ test('FrameSort ElvUI LoadUnits does not duplicate hooks or notify stale frames'
     ElvUI,ElvUF_PartyGroup1,ElvUF_Arena1=oldElv,oldParty,oldArena
 end)
 
+
+test('FrameSort Grid2 SUF and Cell attach existing and replacement headers only once',function()
+    local a=providerFixture()
+    local events=a.WoW.Events
+    events.GROUP_ROSTER_UPDATE="roster";events.PLAYER_ENTERING_WORLD="world"
+    events.PLAYER_ROLES_ASSIGNED="roles";events.PLAYER_SPECIALIZATION_CHANGED="spec"
+    events.UNIT_PET="pet";events.ARENA_PREP_OPPONENT_SPECIALIZATIONS="prep"
+    local function frame()
+        return {hooks={},HookScript=function(self,event,fn) self.hooks[#self.hooks+1]=fn end}
+    end
+    local saves={}
+    local function save(key) saves[#saves+1]={key,_G[key]} end
+    for _,key in ipairs({"Grid2LayoutHeader1","Grid2Layout","SUFHeaderparty","SUFHeaderarena","ShadowUF","CellPartyFrameHeader"}) do save(key);_G[key]=nil end
+    local lifecycle={}
+    a.WoW.Api.hooksecurefunc=function(owner,method,fn)
+        lifecycle[owner]=lifecycle[owner] or {}
+        table.insert(lifecycle[owner],fn)
+    end
+    Grid2Layout={LoadLayout=function() end};ShadowUF={OnInitialize=function() end}
+    for _,cfg in ipairs({{"Grid2","Grid2LayoutHeader1",Grid2Layout},{"Suf","SUFHeaderparty",ShadowUF},{"Cell","CellPartyFrameHeader"}}) do
+        local name,key,owner=unpack(cfg)
+        load("FrameSort/Providers/"..name..".lua","FrameSort",a)
+        local p=a.Providers[name]
+        local calls=0;p:RegisterRequestSortCallback(function() calls=calls+1 end)
+        local original=frame();_G[key]=original
+        p:Init();p:Init();eq(#original.hooks,1)
+        if owner then eq(#lifecycle[owner],1);lifecycle[owner][1]();eq(#original.hooks,1) end
+        p:ProcessEvent("roster");eq(calls,0)
+        original.hooks[1](original,"roster");eq(calls,1)
+        _G[key]=nil;p:ProcessEvent("roster");eq(calls,2)
+        local replacement=frame();_G[key]=replacement
+        p:ProcessEvent("roster");eq(calls,3);eq(#replacement.hooks,1)
+        original.hooks[1](original,"roster");eq(calls,3)
+        replacement.hooks[1](replacement,"roster");eq(calls,4)
+        p:ProcessEvent("roster");eq(calls,4);eq(#replacement.hooks,1)
+        if owner then
+            local nextHeader=frame();_G[key]=nextHeader
+            lifecycle[owner][1]();eq(calls,5);eq(#nextHeader.hooks,1)
+            lifecycle[owner][1]();eq(calls,5);eq(#nextHeader.hooks,1)
+        end
+    end
+    local p=a.Providers.Suf
+    local calls=0;p:RegisterRequestSortCallback(function() calls=calls+1 end)
+    p:ProcessEvent("opponent");eq(calls,1)
+    SUFHeaderarena=frame();p:ProcessEvent("opponent");eq(calls,2);eq(#SUFHeaderarena.hooks,1)
+    p:ProcessEvent("opponent");eq(calls,2)
+    for _,entry in ipairs(saves) do _G[entry[1]]=entry[2] end
+end)
+test('FrameSort header providers preserve event fallback when HookScript fails',function()
+    local a=providerFixture()
+    a.WoW.Events.GROUP_ROSTER_UPDATE="roster"
+    local saved=CellPartyFrameHeader
+    CellPartyFrameHeader={HookScript=function() error("incompatible header") end}
+    local failures,calls=0,0
+    a.Logging.Log.Error=function() failures=failures+1 end
+    load("FrameSort/Providers/Cell.lua","FrameSort",a)
+    local p=a.Providers.Cell
+    p:RegisterRequestSortCallback(function() calls=calls+1 end)
+    p:Init();p:ProcessEvent("roster")
+    eq(failures,2);eq(calls,1)
+    CellPartyFrameHeader=saved
+end)
+
 print('Integration contracts: '..count..' passed')
