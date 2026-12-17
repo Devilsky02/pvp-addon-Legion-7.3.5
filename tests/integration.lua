@@ -2025,6 +2025,7 @@ local function sortPanelFixture()
     local function noop() end
     local function make()
         local f={scripts={},shown=true,checked=false}
+        function f:SetPoint(...) self.point={...} end
         function f:SetScript(e,fn) self.scripts[e]=fn end
         function f:HookScript(e,fn) self.scripts[e]=fn end
         function f:SetChecked(v) self.checked=not not v end
@@ -2075,6 +2076,7 @@ test('FrameSort sorting method panel tracks reload reminder and rejects combat c
     load("FrameSort/Configuration/Panels/SortingMethod.lua","FrameSort",a)
     local p=a.Configuration.Panels.SortingMethod:Build({name="FrameSort"})
     local secure,traditional,reload=frames[2],frames[3],frames[4]
+    eq(traditional.point[3],"BOTTOMLEFT");eq(reload.point[3],"BOTTOMLEFT")
     eq(secure.checked,true);eq(traditional.checked,false);eq(reload.shown,false)
     traditional:SetChecked(true);traditional.scripts.OnClick()
     eq(a.DB.Options.Sorting.Method,"Traditional");eq(secure.checked,false);eq(reload.shown,true)
@@ -2106,8 +2108,8 @@ test('FrameSort nameplates use add-event fallback and restore only owned text',f
     local config={FriendlyEnabled=true,EnemyEnabled=false,FriendlyFormat="$framenumber",EnemyFormat="$framenumber"}
     local guid,text,writes="A","Original",0
     local name={GetText=function() return text end,SetText=function(_,v) text=v;writes=writes+1 end}
-    local unitFrame={unit="nameplate1",name=name}
-    local plate={UnitFrame=unitFrame}
+    local unitFrame={name=name}
+    local plate={UnitFrame=unitFrame,namePlateUnitToken="nameplate1"}
     local eventFrame={RegisterEvent=function(_,e) eq(e,"NAME_PLATE_UNIT_ADDED") end,SetScript=function(self,e,fn) self.handler=fn end}
     local created,registered,specReads=0,0,0
     local noop=function() end
@@ -2138,6 +2140,11 @@ test('FrameSort nameplates use add-event fallback and restore only owned text',f
     text="Other addon";config.FriendlyEnabled=false;m:Run();eq(text,"Other addon")
     config.FriendlyEnabled=true;m:Run();guid="B";text="New unit";config.FriendlyEnabled=false;m:Run()
     eq(text,"New unit")
+    config.FriendlyEnabled=true;config.FriendlyFormat="$framenumber";m:Run();eq(text,"2")
+    local replacement={unit="nameplate1",name={}}
+    plate.UnitFrame=replacement
+    config.FriendlyEnabled=false;m:Run()
+    eq(text,"2") -- old frame no longer belongs to that nameplate token
     CompactUnitFrame_UpdateName=saved
 end)
 
@@ -3330,6 +3337,45 @@ test('BigDebuffs localized labels are measured without clipping and reserve room
     local button=control("Button","Enable or disable the test mode");fit(button);assert(button.frame.width>170);eq(button.width,nil)
     local wide=control("CheckBox","Hide all other harmful effects",340);fit(wide);eq(wide.width,nil)
     local before=measure;long.width="fill";fit(long);eq(measure,before);eq(hosts,1)
+end)
+
+
+test('FrameSort empty group mode preserves center and agrees with restricted ordering',function()
+    local f=comparerFixture()
+    f.mode="";f.playerMode="Middle"
+    local tokens={"party4","party2","player","party3","party1"}
+    local compare=f.c:SortFunction(tokens)
+    strictOrder(compare,tokens);table.sort(tokens,compare)
+    eq(table.concat(tokens,","),"party1,party2,player,party3,party4")
+    local path="FrameSort/Modules/Sorting/SecureDynamic.lua"
+    local src=read(path)
+    assert(src:find('mode=="" or mode=="Group"',1,true))
+    local first=assert(src:find("            for i=2,#order do",1,true))
+    local last=assert(src:find("            for k=1,self:GetAttribute",first,true))
+    local restrictedOrder=assert(loadstring("local order,mode,reverse,playerMode,player=...;local strmatch=string.match\n"..src:sub(first,last-1).."\nreturn order"))
+    for _,reverse in ipairs({false,true}) do
+        f.reverse=reverse
+        local input={"party4","party2","player","party3","party1"}
+        table.sort(input,f.c:SortFunction(input))
+        local order={}
+        for _,u in ipairs({"party4","party2","player","party3","party1"}) do order[#order+1]={Unit=u} end
+        restrictedOrder(order,"",reverse,"Middle","player")
+        eq(order[3].Unit,"player")
+        for i,u in ipairs(input) do eq(order[i].Unit,u) end
+    end
+end)
+
+test('FrameSort frame number resolves a visible nameplate to its canonical group token',function()
+    local m={FriendlyUnits=function() return {"party1","player","party2"} end,
+        ArenaUnits=function() return {"arena1","arena2"} end}
+    local get=aceSlice("FrameSort/Modules/Sorting/SortedUnits.lua","function M:FrameNumberForUnit(unit)","function M:ProcessEvent",
+        "local M,fsUnit,wow=...","return M.FrameNumberForUnit",m,
+        {IsFriendlyUnit=function(_,u) return u=="nameplate1" end,ResolveUnit=function(_,u) return u end},
+        {UnitIsUnit=function(a,b) return (a=="party2" and b=="nameplate1") or (a=="arena2" and b=="nameplate2") end,
+            issecretvalue=function() return false end})
+    local n,u=get(m,"nameplate1");eq(n,3);eq(u,"party2")
+    n,u=get(m,"nameplate2");eq(n,2);eq(u,"arena2")
+    n,u=get(m,"nameplate3");eq(n,nil);eq(u,nil)
 end)
 
 print('Integration contracts: '..count..' passed')
