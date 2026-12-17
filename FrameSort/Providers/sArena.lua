@@ -8,7 +8,8 @@ local events = addon.WoW.Events
 local M = {}
 local sortCallbacks = {}
 local wow = addon.WoW.Api
-local hooked, restoring, sortedOwner
+local restoring, sortedOwner
+local hooks = setmetatable({}, { __mode = "k" })
 local function LayoutSettings()
     local layout = fsLuaEx:SafeGet(sArena, { "db", "profile", "currentLayout" }) or "BlizzArena"
     return fsLuaEx:SafeGet(sArena, { "db", "profile", "layoutSettings", layout })
@@ -104,13 +105,21 @@ function M:Containers()
 end
 
 function M:Init()
-    if not M:Enabled() or hooked == sArena or type(sArena.UpdateFrameSettings) ~= "function" then return end
+    if not M:Enabled() or type(sArena.UpdateFrameSettings) ~= "function" then return end
     if type(wow.hooksecurefunc) ~= "function" then return end
     local owner = sArena
-    wow.hooksecurefunc(owner, "UpdateFrameSettings", function()
-        if restoring or sArena ~= owner then return end
+    local previous = hooks[owner]
+    if previous and previous.method == owner.UpdateFrameSettings then return end
+    local record = {}
+    local ok, err = pcall(wow.hooksecurefunc, owner, "UpdateFrameSettings", function()
+        if restoring or sArena ~= owner or hooks[owner] ~= record or owner.UpdateFrameSettings ~= record.method then return end
         sortedOwner = nil
         RequestSort("sArena layout changed")
     end)
-    hooked = owner
+    if not ok then
+        fsLog:Error("sArena layout hook failed: %s", tostring(err))
+        return
+    end
+    record.method = owner.UpdateFrameSettings
+    hooks[owner] = record
 end
