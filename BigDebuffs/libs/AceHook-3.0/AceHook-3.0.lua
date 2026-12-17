@@ -10,7 +10,7 @@
 -- @class file
 -- @name AceHook-3.0
 -- @release $Id: AceHook-3.0.lua 1284 2022-09-25 09:15:30Z nevcairiel $
-local ACEHOOK_MAJOR, ACEHOOK_MINOR = "AceHook-3.0", 9
+local ACEHOOK_MAJOR, ACEHOOK_MINOR = "AceHook-3.0", 10
 local AceHook, oldminor = UwowCompatLibStub:NewLibrary(ACEHOOK_MAJOR, ACEHOOK_MINOR)
 
 if not AceHook then return end -- No upgrade needed
@@ -206,44 +206,35 @@ function hook(self, obj, method, handler, script, secure, raw, forceSecure, usag
 		orig = _G[method]
 	end
 
-	if not orig then
+	if type(orig) ~= "function" then
 		error(format("%s: Attempting to hook a non existing target", usage), 3)
 	end
 
 	uid = createHook(self, handler, orig, secure, not (raw or secure))
 
-	if obj then
-		self.hooks[obj] = self.hooks[obj] or {}
-		registry[self][obj] = registry[self][obj] or {}
-		registry[self][obj][method] = uid
+    -- Publish the hook only after the client accepts its installation.
+    -- Failed protected hooks must remain retryable.
+    if script then
+        if secure then obj:HookScript(method, uid) else obj:SetScript(method, uid) end
+    elseif secure then
+        if obj then hooksecurefunc(obj, method, uid) else hooksecurefunc(method, uid) end
+    elseif obj then
+        obj[method] = uid
+    else
+        _G[method] = uid
+    end
 
-		if not secure then
-			self.hooks[obj][method] = orig
-		end
-
-		if script then
-			if not secure then
-				obj:SetScript(method, uid)
-			else
-				obj:HookScript(method, uid)
-			end
-		else
-			if not secure then
-				obj[method] = uid
-			else
-				hooksecurefunc(obj, method, uid)
-			end
-		end
-	else
-		registry[self][method] = uid
-
-		if not secure then
-			_G[method] = uid
-			self.hooks[method] = orig
-		else
-			hooksecurefunc(method, uid)
-		end
-	end
+    if obj then
+        registry[self][obj] = registry[self][obj] or {}
+        registry[self][obj][method] = uid
+        if not secure then
+            self.hooks[obj] = self.hooks[obj] or {}
+            self.hooks[obj][method] = orig
+        end
+    else
+        registry[self][method] = uid
+        if not secure then self.hooks[method] = orig end
+    end
 
 	actives[uid], handlers[uid], scripts[uid] = true, handler, script and true or nil
 end
@@ -439,7 +430,8 @@ function AceHook:Unhook(obj, method)
 		return false
 	end
 
-	actives[uid], handlers[uid] = nil, nil
+	local wasScript = scripts[uid]
+	actives[uid], handlers[uid], scripts[uid] = nil, nil, nil
 
 	if obj then
 		registry[self][obj][method] = nil
@@ -448,9 +440,8 @@ function AceHook:Unhook(obj, method)
 		-- if the hook reference doesnt exist, then its a secure hook, just bail out and dont do any unhooking
 		if not self.hooks[obj] or not self.hooks[obj][method] then return true end
 
-		if scripts[uid] and obj:GetScript(method) == uid then  -- unhooks scripts
+		if wasScript and obj:GetScript(method) == uid then  -- unhooks scripts
 			obj:SetScript(method, self.hooks[obj][method] ~= donothing and self.hooks[obj][method] or nil)
-			scripts[uid] = nil
 		elseif obj and self.hooks[obj] and self.hooks[obj][method] and obj[method] == uid then -- unhooks methods
 			obj[method] = self.hooks[obj][method]
 		end
