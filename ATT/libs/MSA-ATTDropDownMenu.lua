@@ -1,5 +1,5 @@
 
-local name, version = "MSA-DropDownMenu-1.0", 8
+local name, version = "MSA-DropDownMenu-1.0", 9
 
 local lib = ATTPrivateLibStub:NewLibrary(name, version)
 if not lib then return end
@@ -988,6 +988,21 @@ function MSA_DropDownMenu_GetButtonWidth(button)
     return width;
 end
 
+-- ATT controls own their value/label pairs. The shared list may belong to
+-- another dropdown (or still contain the previous specialization list).
+local function RefreshOwnValueText(frame, useValue)
+    if type(frame.values) ~= "table" or frame.selectedValue == nil then return false end
+    local label = ""
+    for i=1,#frame.values,2 do
+        if frame.values[i] == frame.selectedValue then
+            label = useValue and tostring(frame.selectedValue) or frame.values[i+1]
+            break
+        end
+    end
+    MSA_DropDownMenu_SetText(frame, label)
+    return true
+end
+
 function MSA_DropDownMenu_Refresh(frame, useValue, dropdownLevel)
     local button, checked, checkImage, uncheckImage, normalText, width;
     local maxWidth = 0;
@@ -997,6 +1012,10 @@ function MSA_DropDownMenu_Refresh(frame, useValue, dropdownLevel)
     end
 
     local listFrame = _G["MSA_DropDownList"..dropdownLevel];
+    if not listFrame or listFrame.dropdown ~= frame then
+        RefreshOwnValueText(frame, useValue)
+        return
+    end
     listFrame.numButtons = listFrame.numButtons or 0;
     -- Just redraws the existing menu
     for i=1, MSA_DROPDOWNMENU_MAXBUTTONS do
@@ -1056,8 +1075,8 @@ function MSA_DropDownMenu_Refresh(frame, useValue, dropdownLevel)
             end
         end
     end
-    if(somethingChecked == nil) then
-        MSA_DropDownMenu_SetText(frame, VIDEO_QUALITY_LABEL6);
+    if not RefreshOwnValueText(frame, useValue) and not somethingChecked then
+        MSA_DropDownMenu_SetText(frame, "");
     end
     if (not frame.noResize) then
         for i=1, MSA_DROPDOWNMENU_MAXBUTTONS do
@@ -1129,9 +1148,11 @@ function MSA_DropDownMenu_GetSelectedID(frame)
     if ( frame.selectedID ) then
         return frame.selectedID;
     else
-        -- If no explicit selectedID then try to send the id of a selected value or name
+        -- Only resolve IDs against buttons owned by this dropdown.
+        local list = _G["MSA_DropDownList"..MSA_DROPDOWNMENU_MENU_LEVEL];
+        if not list or list.dropdown ~= frame then return end
         local button;
-        for i=1, MSA_DROPDOWNMENU_MAXBUTTONS do
+        for i=1, math.min(list.numButtons or 0, MSA_DROPDOWNMENU_MAXBUTTONS) do
             button = _G["MSA_DropDownList"..MSA_DROPDOWNMENU_MENU_LEVEL.."Button"..i];
             -- See if checked or not
             if ( MSA_DropDownMenu_GetSelectedName(frame) ) then
