@@ -1750,10 +1750,21 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     if event ~= "SPELL_INTERRUPT" then return end
     self.recentInterrupt = self.recentInterrupt or {}
     for guid, at in pairs(self.recentInterrupt) do if now-at > 2 then self.recentInterrupt[guid] = nil end end
-    self.recentInterrupt[destGUID] = now
     local data = self.units[destGUID]
     local eventKey = tostring(sourceGUID)..":"..spellId..":"..tostring(extraSchool)
-    if timestamp and data and data.lastEventKey == eventKey and data.lastEventTime == timestamp then return end
+    -- Exact CLEU packets may recur after another school was interrupted.
+    -- Keep a bounded history on the existing per-target lockout record.
+    local packets = data and data.interruptPackets or {}
+    if type(timestamp) == "number" then
+        for i = #packets, 1, -1 do
+            local packet = packets[i]
+            if now-packet.at > 1 then table.remove(packets, i)
+            elseif packet.stamp == timestamp and packet.key == eventKey then return end
+        end
+        if #packets >= 32 then table.remove(packets, 1) end
+        packets[#packets+1] = {stamp=timestamp, key=eventKey, at=now}
+    end
+    self.recentInterrupt[destGUID] = now
     local row = self.channelEvidence and self.channelEvidence[destGUID]
     if row then
         row.ambiguous = true
@@ -1761,7 +1772,7 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     end
     -- Even an unrepresented target retains its confirmed lockout by GUID.
     self:TrackInterrupt(destGUID, spellId, InterruptDuration(self:FindInterruptUnit(destGUID), spell.duration), extraSchool)
-    if self.units[destGUID] then self.units[destGUID].lastEventKey, self.units[destGUID].lastEventTime = eventKey, timestamp end
+    if self.units[destGUID] and type(timestamp) == "number" then self.units[destGUID].interruptPackets = packets end
 end
 
 function BigDebuffs:UNIT_AURA_ALL_UNITS()
