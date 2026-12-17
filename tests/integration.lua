@@ -168,4 +168,45 @@ test('OmniBar short shared lockout never overwrites a longer active cooldown',fu
     local c=assert(engine:Cast(s,900002,100,1,'X'))
     eq(engine:Lockout(s,900002,105),c); eq(c.finish,160)
 end)
+
+-- Untracked successful casts can reduce a tracked cooldown. A repeated
+-- packet must not apply the same reduction twice, even after another cast.
+local rules=OmniBar.enemyRules
+rules.resets={}
+rules.reductions={[2060]={[2050]=6}}
+rules.holyWords={[2050]=true}
+local function priestState()
+    local s=engine:Get({zone='arena'},'priest',100)
+    s.spec=257
+    s.spells[2050]={key=2050,id=2050,spent=1,max=1,duration=60,finish=160}
+    return s,s.spells[2050]
+end
+test('OmniBar untracked reduction trigger deduplication',function()
+    local s,c=priestState()
+    local updates=0
+    local notify=function() updates=updates+1 end
+    engine:Effects(s,2060,100,notify,42,'A')
+    eq(c.finish,154)
+    engine:Effects(s,2060,100.01,notify,42,'B')
+    eq(c.finish,148)
+    engine:Effects(s,2060,100.02,notify,42,'A')
+    eq(c.finish,148); eq(updates,2)
+    engine:Effects(s,2060,100.03,notify,43,'A')
+    eq(c.finish,142); eq(updates,3)
+end)
+test('OmniBar reduction deduplication preserves unstamped and independent sources',function()
+    local s,c=priestState()
+    local other,oc=priestState()
+    local notify=function() end
+    engine:Effects(s,2060,100,notify,42,'A')
+    engine:Effects(other,2060,100,notify,42,'A')
+    eq(c.finish,154); eq(oc.finish,154)
+    engine:Effects(s,2060,100,notify,nil,'A')
+    engine:Effects(s,2060,100,notify,nil,'A')
+    eq(c.finish,142)
+    for i=1,40 do engine:Effects(s,999999,100,notify,i+100,'A') end
+    eq(#s.effectPackets,32)
+    engine:Effects(s,999999,102,notify,200,'A')
+    eq(#s.effectPackets,1)
+end)
 print('Integration contracts: '..count..' passed')
