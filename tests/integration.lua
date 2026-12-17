@@ -2123,4 +2123,60 @@ test('FrameSort macro help documents the actual enemy damage selector',function(
     assert(read("FrameSort/Modules/Macro/Parser.lua"):find('type == "enemydps" or type == "ed"',1,true))
 end)
 
+
+test('FrameSort API versions restore sorting on disable and reject malformed options',function()
+    local a,db=configurationFixture();a.DB=db;a.Api={}
+    local runs,notifications=0,0
+    a.Modules.Sorting={Comparer={},SortedUnits={}}
+    a.Modules.Macro={Parser={}}
+    a.Modules.Run=function() runs=runs+1 end
+    a.Configuration.NotifyChanged=function() notifications=notifications+1 end
+    a.WoW.Frame={};a.WoW.Unit={}
+    for _,version in ipairs({"v1","v2","v3"}) do load("FrameSort/Api/"..version..".lua","FrameSort",a) end
+    for i,version in ipairs({"v1","v2","v3"}) do
+        local o=a.Api[version].Options
+        db.Options.Sorting.World.Enabled=true
+        o:SetEnabled("World",false)
+        eq(db.Options.Sorting.World.Enabled,false);eq(runs,i)
+        o:SetPlayerSortMode("World","None")
+        eq(db.Options.Sorting.World.PlayerSortMode,"None")
+        runs=runs-1
+        local ok,result=pcall(o.SetEnabled,o,"World","false")
+        if version=="v3" then eq(ok,true);eq(result,false) else eq(ok,false) end
+        eq(db.Options.Sorting.World.Enabled,false)
+        ok,result=pcall(o.SetPlayerSortMode,o,"EnemyArena","Top")
+        if version=="v3" then eq(ok,true);eq(result,false) else eq(ok,false) end
+        eq(db.Options.Sorting.EnemyArena.PlayerSortMode,nil)
+    end
+    eq(notifications,6)
+    eq(pcall(a.Api.v1.Options.SetEnabled,a.Api.v1.Options,"Ordering",true),false)
+    eq(pcall(a.Api.v2.Options.SetSpacing,a.Api.v2.Options,"Party",math.huge,0),false)
+    eq(a.Api.v3.Options:SetSpacing("Party",0,0/0),false)
+    eq(db.Options.Spacing.Party.Horizontal,0)
+end)
+
+test('FrameSort API v3 preserves multiple return values with nil holes',function()
+    local a,db=configurationFixture();a.DB=db;a.Api={}
+    a.Modules.Sorting={Comparer={},SortedUnits={FrameNumberForUnit=function() return nil,"party1",nil end}}
+    a.Modules.Macro={Parser={}};a.WoW.Frame={};a.WoW.Unit={}
+    load("FrameSort/Api/v3.lua","FrameSort",a)
+    local f=a.Api.v3.Frame
+    local first,second=f:FrameNumberForUnit("party1")
+    eq(first,nil);eq(second,"party1")
+    eq(select("#",f:FrameNumberForUnit("party1")),3)
+end)
+
+test('FrameSort locale falls back to English text for missing translations and invalid selections',function()
+    local a,db=configurationFixture();a.DB=db
+    a.Locale={Current={},enUS={Special="English text"},ruRU={Other="Русский"}}
+    a.WoW.Api.GetLocale=function() return "ruRU" end
+    a.Logging.Log.WarnOnce=function() end;a.Logging.Log.ErrorOnce=function() end
+    load("FrameSort/Locales/Locale.lua","FrameSort",a)
+    a.Locale:Init()
+    eq(a.Locale.Current.Other,"Русский");eq(a.Locale.Current.Special,"English text")
+    eq(a.Locale.Current.Untranslated,"Untranslated")
+    db.Options.Locale="Current";a.Locale:Init();eq(a.Locale.Current.Special,"English text")
+    db.Options.Locale="unknown";a.Locale:Init();eq(a.Locale.Current.Special,"English text")
+end)
+
 print('Integration contracts: '..count..' passed')
