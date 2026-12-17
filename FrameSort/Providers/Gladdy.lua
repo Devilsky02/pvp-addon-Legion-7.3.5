@@ -8,7 +8,7 @@ local wow = addon.WoW.Api
 local wowEx = addon.WoW.WowEx
 local events = addon.WoW.Events
 local M = {}
-local useEvents = false
+local hookedOwner, hookedMethod, hookToken
 local sortCallbacks = {}
 
 fsProviders.Gladdy = M
@@ -23,6 +23,33 @@ end
 
 local function OnUpdateFrame()
     RequestSort("UpdateFrame hook")
+end
+
+local function CurrentOwner()
+    return addon.WoW.ExternalLibrary("Gladdy")
+end
+
+local function EnsureHook()
+    local owner = CurrentOwner()
+    if type(owner) ~= "table" or type(owner.UpdateFrame) ~= "function"
+        or type(wow.hooksecurefunc) ~= "function" then
+        hookedOwner, hookedMethod, hookToken = nil, nil, nil
+        return false, false
+    end
+    if hookedOwner == owner and hookedMethod == owner.UpdateFrame then return true, false end
+    local token = {}
+    local ok, err = pcall(wow.hooksecurefunc, owner, "UpdateFrame", function()
+        if hookToken == token and CurrentOwner() == owner and owner.UpdateFrame == hookedMethod and M:Enabled() then
+            OnUpdateFrame()
+        end
+    end)
+    if not ok then
+        hookedOwner, hookedMethod, hookToken = nil, nil, nil
+        fsLog:Error("Gladdy hook failed: %s", tostring(err))
+        return false, false
+    end
+    hookedOwner, hookedMethod, hookToken = owner, owner.UpdateFrame, token
+    return true, true
 end
 
 function M:Name()
@@ -48,15 +75,11 @@ end
 function M:RegisterContainersChangedCallback() end
 
 function M:ProcessEvent(event)
-    if not useEvents then
-        return
-    end
-
-    if event == events.ARENA_OPPONENT_UPDATE then
-        RequestSort(event)
-    elseif event == events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then
-        RequestSort(event)
-    end
+    if not M:Enabled() then return end
+    if event ~= events.PLAYER_ENTERING_WORLD and event ~= events.ARENA_OPPONENT_UPDATE
+        and event ~= events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then return end
+    local ready, added = EnsureHook()
+    if not ready or added or event == events.PLAYER_ENTERING_WORLD then RequestSort(event) end
 end
 
 function M:Containers()
@@ -108,17 +131,5 @@ function M:Containers()
 end
 
 function M:Init()
-    if not M:Enabled() then
-        return
-    end
-
-    local gladdy = addon.WoW.ExternalLibrary("Gladdy")
-
-    if gladdy and gladdy.UpdateFrame then
-        wow.hooksecurefunc(gladdy, "UpdateFrame", OnUpdateFrame)
-    else
-        fsLog:Bug("Gladdy:UpdateFrame is nil.")
-
-        useEvents = true
-    end
+    if M:Enabled() then EnsureHook() end
 end
