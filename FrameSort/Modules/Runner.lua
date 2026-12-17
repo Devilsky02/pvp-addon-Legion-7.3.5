@@ -46,12 +46,9 @@ local function Run(forceRunAll)
 end
 
 local function OnUpdate()
-    if not run then
-        assert(timerFrame)
-        timerFrame:SetScript("OnUpdate", nil)
-        return
-    end
-
+    -- Disarm before running: a request raised during the pass can arm the next frame.
+    timerFrame:SetScript("OnUpdate", nil)
+    if not run then return end
     run = false
     Run()
 end
@@ -63,6 +60,7 @@ local function ScheduleSort(provider)
         runAll = true
     end
 
+    if run then return end
     run = true
 
     assert(timerFrame)
@@ -87,6 +85,7 @@ local function OnEnteringCombat()
     end
 
     run = false
+    timerFrame:SetScript("OnUpdate", nil)
 
     -- we are entering combat, last chance to run a sort if one was scheduled
     -- there is a scenario with Gladius where an enemy stealthy comes out of stealth
@@ -210,6 +209,7 @@ end
 
 ---Initialises all modules.
 function M:Init()
+    if timerFrame then return end
     timerFrame = wow.CreateFrame("Frame")
     addon.Modules.Sorting.SortedUnits:Init()
     addon.Modules.AutoLeader:Init()
