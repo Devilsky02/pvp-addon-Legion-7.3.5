@@ -9,7 +9,7 @@ local wow = addon.WoW.Api
 local wowEx = addon.WoW.WowEx
 local events = addon.WoW.Events
 local M = {}
-local useEvents = false
+local hookedOwner, hookedMethod, hookToken
 local sortCallbacks = {}
 
 fsProviders.Gladius = M
@@ -24,6 +24,33 @@ end
 
 local function OnUpdateUnit()
     RequestSort("UpdateUnit hook")
+end
+
+local function CurrentOwner()
+    return Gladius
+end
+
+local function EnsureHook()
+    local owner = CurrentOwner()
+    if type(owner) ~= "table" or type(owner.UpdateUnit) ~= "function"
+        or type(wow.hooksecurefunc) ~= "function" then
+        hookedOwner, hookedMethod, hookToken = nil, nil, nil
+        return false, false
+    end
+    if hookedOwner == owner and hookedMethod == owner.UpdateUnit then return true, false end
+    local token = {}
+    local ok, err = pcall(wow.hooksecurefunc, owner, "UpdateUnit", function()
+        if hookToken == token and CurrentOwner() == owner and owner.UpdateUnit == hookedMethod and M:Enabled() then
+            OnUpdateUnit()
+        end
+    end)
+    if not ok then
+        hookedOwner, hookedMethod, hookToken = nil, nil, nil
+        fsLog:Error("Gladius hook failed: %s", tostring(err))
+        return false, false
+    end
+    hookedOwner, hookedMethod, hookToken = owner, owner.UpdateUnit, token
+    return true, true
 end
 
 function M:Name()
@@ -49,15 +76,11 @@ end
 function M:RegisterContainersChangedCallback() end
 
 function M:ProcessEvent(event)
-    if not useEvents then
-        return
-    end
-
-    if event == events.ARENA_OPPONENT_UPDATE then
-        RequestSort(event)
-    elseif event == events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then
-        RequestSort(event)
-    end
+    if not M:Enabled() then return end
+    if event ~= events.PLAYER_ENTERING_WORLD and event ~= events.ARENA_OPPONENT_UPDATE
+        and event ~= events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then return end
+    local ready, added = EnsureHook()
+    if not ready or added or event == events.PLAYER_ENTERING_WORLD then RequestSort(event) end
 end
 
 function M:Containers()
@@ -146,20 +169,5 @@ function M:Containers()
 end
 
 function M:Init()
-    if not M:Enabled() then
-        return
-    end
-
-    if not Gladius then
-        useEvents = true
-        return
-    end
-
-    if type(Gladius.UpdateUnit) == "function" then
-        wow.hooksecurefunc(Gladius, "UpdateUnit", OnUpdateUnit)
-    else
-        fsLog:Bug("Gladius:UpdateUnit is nil.")
-
-        useEvents = true
-    end
+    if M:Enabled() then EnsureHook() end
 end

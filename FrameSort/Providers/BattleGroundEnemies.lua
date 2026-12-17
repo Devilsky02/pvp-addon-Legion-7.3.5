@@ -8,7 +8,7 @@ local wow = addon.WoW.Api
 local wowEx = addon.WoW.WowEx
 local events = addon.WoW.Events
 local M = {}
-local useEvents = false
+local hooks = {}
 local sortCallbacks = {}
 
 fsProviders.BattleGroundEnemies = M
@@ -24,7 +24,7 @@ end
 local function OnUpdateArenaPlayers()
     local target = BattleGroundEnemies and BattleGroundEnemies.Enemies
 
-    if not target or not target.IsVisible or not target:IsVisible() then
+    if not target or type(target.IsVisible) ~= "function" or not target:IsVisible() then
         return
     end
 
@@ -34,11 +34,36 @@ end
 local function OnGroupRosterUpdate()
     local target = BattleGroundEnemies and BattleGroundEnemies.Allies
 
-    if not target or not target.IsVisible or not target:IsVisible() then
+    if not target or type(target.IsVisible) ~= "function" or not target:IsVisible() then
         return
     end
 
     RequestSort("GROUP_ROSTER_UPDATE hook")
+end
+
+local function EnsureHook(method, callback)
+    local owner = BattleGroundEnemies
+    local old = hooks[method]
+    if type(owner) ~= "table" or type(owner[method]) ~= "function"
+        or type(wow.hooksecurefunc) ~= "function" then
+        hooks[method] = nil
+        return false, false
+    end
+    if old and old.owner == owner and old.method == owner[method] then return true, false end
+    local state = { owner = owner }
+    local ok, err = pcall(wow.hooksecurefunc, owner, method, function()
+        if hooks[method] == state and BattleGroundEnemies == owner and owner[method] == state.method and M:Enabled() then
+            callback()
+        end
+    end)
+    if not ok then
+        hooks[method] = nil
+        fsLog:Error("BattleGroundEnemies %s hook failed: %s", method, tostring(err))
+        return false, false
+    end
+    state.method = owner[method]
+    hooks[method] = state
+    return true, true
 end
 
 function M:Name()
@@ -124,37 +149,22 @@ function M:Containers()
 end
 
 function M:ProcessEvent(event, ...)
-    if not useEvents then
-        return
-    end
-
-    if event == events.GROUP_ROSTER_UPDATE then
+    if not M:Enabled() then return end
+    if event == events.PLAYER_ENTERING_WORLD then
+        EnsureHook("UpdateArenaPlayers", OnUpdateArenaPlayers)
+        EnsureHook("GROUP_ROSTER_UPDATE", OnGroupRosterUpdate)
         RequestSort(event)
-    elseif event == events.ARENA_OPPONENT_UPDATE then
-        RequestSort(event)
-    elseif event == events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then
-        RequestSort(event)
+    elseif event == events.GROUP_ROSTER_UPDATE then
+        local ready, added = EnsureHook("GROUP_ROSTER_UPDATE", OnGroupRosterUpdate)
+        if not ready or added then RequestSort(event) end
+    elseif event == events.ARENA_OPPONENT_UPDATE or event == events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then
+        local ready, added = EnsureHook("UpdateArenaPlayers", OnUpdateArenaPlayers)
+        if not ready or added then RequestSort(event) end
     end
 end
 
 function M:Init()
-    if not M:Enabled() then
-        return
-    end
-
-    if BattleGroundEnemies and BattleGroundEnemies.UpdateArenaPlayers then
-        wow.hooksecurefunc(BattleGroundEnemies, "UpdateArenaPlayers", OnUpdateArenaPlayers)
-    else
-        fsLog:Bug("BattleGroundEnemies:UpdateArenaPlayers is nil.")
-
-        useEvents = true
-    end
-
-    if BattleGroundEnemies and BattleGroundEnemies.GROUP_ROSTER_UPDATE then
-        wow.hooksecurefunc(BattleGroundEnemies, "GROUP_ROSTER_UPDATE", OnGroupRosterUpdate)
-    else
-        fsLog:Bug("BattleGroundEnemies:GROUP_ROSTER_UPDATE is nil.")
-
-        useEvents = true
-    end
+    if not M:Enabled() then return end
+    EnsureHook("UpdateArenaPlayers", OnUpdateArenaPlayers)
+    EnsureHook("GROUP_ROSTER_UPDATE", OnGroupRosterUpdate)
 end
