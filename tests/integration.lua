@@ -1764,4 +1764,94 @@ test('FrameSort LuaEx and Math handle malformed inputs without corrupting geomet
     eq(errors,4)
 end)
 
+
+local function configurationFixture()
+    local function copy(value)
+        assert(type(value)=="table")
+        local result={}
+        for k,v in pairs(value) do result[k]=type(v)=="table" and copy(v) or v end
+        return result
+    end
+    local function noop() end
+    local a={WoW={Api={CopyTable=copy},Capabilities={}},Configuration={},Collections={},
+        Modules={Inspector={}},Logging={Log={Debug=noop,Warning=noop,Error=noop,Bug=noop}}}
+    for _,file in ipairs({"Collections/Enumerable","Configuration/SortMode","Configuration/SortingMethod","Configuration/Spec","Configuration/Defaults","Configuration/Upgrader"}) do
+        load("FrameSort/"..file..".lua","FrameSort",a)
+    end
+    return a,copy(a.Configuration.DbDefaults)
+end
+
+test('FrameSort current options repair only malformed settings and retain custom priority',function()
+    local a,db=configurationFixture()
+    local o=db.Options
+    o.Sorting.Method="Invalid";o.Sorting.World.GroupSortMode="Invalid"
+    o.Sorting.World.PlayerSortMode="Bottom";o.Sorting.World.Enabled=false
+    o.Sorting.Arena.Twos.Reverse=true;o.Sorting.Miscellaneous.PlayerRoleSort="Hidden"
+    o.Sorting.Ordering={Tanks=4,Healers=1,Casters=4,Hunters=2,Melee=0/0,Unknown=3}
+    o.Sorting.SpecPriority.Healers={[1]=270,[3]=65,[4]=270,[6]=99999,[8]=71,[10]=105,extra=264}
+    o.Spacing.Party.Horizontal=150;o.Spacing.Party.Vertical=math.huge
+    o.Nameplates.EnemyFormat="Custom";o.Locale="ruRU"
+    eq(a.Configuration.Upgrader:UpgradeDb(db),true)
+    eq(o.Sorting.Method,"Secure");eq(o.Sorting.World.GroupSortMode,"Group")
+    eq(o.Sorting.World.PlayerSortMode,"Bottom");eq(o.Sorting.World.Enabled,false)
+    eq(o.Sorting.Arena.Twos.Reverse,true);eq(o.Sorting.Miscellaneous.PlayerRoleSort,"None")
+    eq(o.Sorting.Ordering.Tanks,4);eq(o.Sorting.Ordering.Healers,1);eq(o.Sorting.Ordering.Hunters,2)
+    eq(o.Sorting.Ordering.Casters,3);eq(o.Sorting.Ordering.Melee,5);eq(o.Sorting.Ordering.Unknown,nil)
+    eq(table.concat(o.Sorting.SpecPriority.Healers,","),"270,65,105")
+    eq(o.Spacing.Party.Horizontal,150);eq(o.Spacing.Party.Vertical,0)
+    eq(o.Nameplates.EnemyFormat,"Custom");eq(o.Locale,"ruRU")
+    eq(a.Configuration.Upgrader:UpgradeDb(db),true)
+    eq(table.concat(o.Sorting.SpecPriority.Healers,","),"270,65,105")
+end)
+
+test('FrameSort version migration rejects malformed versions and requires forward progress',function()
+    local a,db=configurationFixture()
+    local u=a.Configuration.Upgrader
+    for _,v in ipairs({"26",0,-1,25.5,0/0,math.huge,27}) do
+        db.Options.Version=v;eq(u:UpgradeDb(db),false)
+    end
+    db.Options.Version=25
+    db.Options.Sorting.World.Reverse=true
+    eq(u:UpgradeDb(db),true);eq(db.Options.Version,26);eq(db.Options.Sorting.World.Reverse,true)
+    db.Options.Version=25
+    u.UpgradeToVersion26=function() return true end
+    eq(u:UpgradeDb(db),false)
+end)
+
+test('FrameSort localized spec lookup accepts Legion catalog and removes stale names',function()
+    local a=configurationFixture()
+    local wow=a.WoW.Api
+    local name="Discipline"
+    wow.GetClassInfo=function(id) if id==5 then return "Priest","PRIEST" end end
+    wow.GetNumSpecializationsForClassID=function() return 4 end
+    wow.GetSpecializationInfoForClassID=function(_,i)
+        if i==1 then return 256,name elseif i==2 then return 71,"Wrong class"
+        elseif i==3 then return 99999,"Unknown" else return 257,true end
+    end
+    local s=a.Configuration.Specs
+    eq(#s.Specs,36);s:Init()
+    eq(s:SpecIdFromName("PRIEST","Discipline"),256)
+    eq(s:SpecIdFromTooltip("Discipline Priest"),256)
+    eq(s:SpecIdFromName("PRIEST","Wrong class"),nil)
+    eq(s:SpecIdFromName("PRIEST","Unknown"),nil)
+    name="Послушание";s:Init()
+    eq(s:SpecIdFromName("PRIEST","Discipline"),nil)
+    eq(s:SpecIdFromName("PRIEST",name),256)
+    wow.GetNumSpecializationsForClassID=function() return math.huge end
+    s:Init();eq(s:SpecIdFromName("PRIEST",name),nil)
+end)
+
+test('FrameSort configuration callbacks reject invalid and duplicate registrations',function()
+    local a=configurationFixture()
+    load("FrameSort/Configuration/Options.lua","FrameSort",a)
+    local count=0
+    local fn=function() count=count+1 end
+    a.Configuration:RegisterConfigurationChangedCallback(true)
+    a.Configuration:RegisterConfigurationChangedCallback(fn)
+    a.Configuration:RegisterConfigurationChangedCallback(fn)
+    a.Configuration:RegisterConfigurationChangedCallback(function() error("broken callback") end)
+    a.Configuration:RegisterConfigurationChangedCallback(function() count=count+1 end)
+    a.Configuration:NotifyChanged();eq(count,2)
+end)
+
 print('Integration contracts: '..count..' passed')
