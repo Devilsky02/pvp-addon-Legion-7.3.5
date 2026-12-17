@@ -1705,4 +1705,63 @@ test('FrameSort Runner coalesces requests and disarms OnUpdate without losing re
     eq(runs,3);eq(frame.update,nil);eq(writes,6)
 end)
 
+
+test('FrameSort Enumerable preserves false values and stable array exhaustion',function()
+    local a={Collections={}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    local e=a.Collections.Enumerable
+    local seq=e:From({false,true,false}):ToTable()
+    eq(#seq,3);eq(seq[1],false);eq(seq[2],true);eq(seq[3],false)
+    local item,index=e:From({false,true}):First();eq(item,false);eq(index,1)
+    item,index=e:From({true,false}):Last();eq(item,false);eq(index,2)
+    item,index=e:From({true,false,true,false}):Nth(2,function(v) return v==false end)
+    eq(item,false);eq(index,4)
+    eq(e:From({false,true}):All(function(v) return v end),false)
+    eq(e:From({false}):Any(),true)
+    eq(e:From({false,true}):IndexOf(false),1)
+    local filtered=e:From({false,true,false}):Where(function(v) return v end):ToTable()
+    eq(#filtered,1);eq(filtered[1],true)
+    local combined=e:From({false}):Concat({true,false}):Distinct():ToTable()
+    eq(#combined,2);eq(combined[1],false);eq(combined[2],true)
+    local source=e:From({1});eq(source.Next(),1);eq(source.Next(),nil);eq(source.Next(),nil)
+    eq(#e:From({1,2,3}):Take(-1):ToTable(),0)
+    eq(#e:From({1,2,3}):Take(1.5):ToTable(),1)
+end)
+
+test('FrameSort Enumerable aggregates without materializing intermediate arrays',function()
+    local a={Collections={}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    local e=a.Collections.Enumerable
+    local function source()
+        local s=e:From({3,1,3,2})
+        s.ToTable=function() error("unexpected allocation") end
+        return s
+    end
+    eq(source():Min(),1);eq(source():Max(),3);eq(source():Sum(),9)
+    eq(source():Min(function(v) return -v end),3)
+    eq(source():Max(function(v) return -v end),1)
+    eq(source():Sum(function(v) return v*2 end),18)
+    eq(e:New():Min(),nil);eq(e:New():Max(),nil);eq(e:New():Sum(),0)
+    local dict=source():ToDictionary(function(v) return v end,function(v,i,previous) return (previous or 0)+i end)
+    eq(dict[3],4);eq(dict[1],2);eq(dict[2],4)
+end)
+
+test('FrameSort LuaEx and Math handle malformed inputs without corrupting geometry',function()
+    local errors=0
+    local a={Language={},Numerics={},Logging={Log={Error=function() errors=errors+1 end}}}
+    load("FrameSort/Language/LuaEx.lua","FrameSort",a)
+    load("FrameSort/Numerics/Math.lua","FrameSort",a)
+    local l,m=a.Language.LuaEx,a.Numerics.Math
+    eq(l:SafeGet({a={b=false}},{"a","b"}),false)
+    eq(l:SafeGet({a=17},{"a","b"}),nil)
+    eq(l:SafeGet({a=false},{"a","b"}),nil)
+    eq(l:SafeGet({a=1},"a"),nil)
+    eq(m:Round(1.234,2),1.23);eq(m:Round(-1.5),-1)
+    eq(m:Round(15,-1),20)
+    eq(m:Round(0/0),0);eq(m:Round(math.huge),0);eq(m:Round("123"),0)
+    eq(m:Round(1.234,math.huge),1.234)
+    eq(m:Round(1e308,308),1e308)
+    eq(errors,4)
+end)
+
 print('Integration contracts: '..count..' passed')
