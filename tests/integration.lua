@@ -377,4 +377,97 @@ test('OmniBar Guardian Spirit duplicate removals preserve original expiry',funct
     engine:FinalizeGuardian(bar,110.8,function() end)
     near(c.finish,200.1)
 end)
+
+-- Execute the actual DR module with mocked Legion aura data and frame methods.
+local drClock=100
+local drAuras={}
+GetTime=function() return drClock end
+UnitExists=function() return true end
+UnitGUID=function(unit) return unit end
+UnitAura=function(unit,i)
+    local aura=drAuras[i]
+    if aura then return "CC",nil,nil,nil,nil,aura.duration,aura.expires,aura.caster,nil,nil,aura.id end
+end
+wipe=function(t) for k in pairs(t) do t[k]=nil end return t end
+sArenaMixin={defaultSettings={profile={}},auraList={},interruptList={}}
+sArenaFrameMixin={}
+SlashCmdList=SlashCmdList or {}
+load('sArena/Modules/DiminishingReturns.lua')
+local function drFrame()
+    local f={unit="arena1",parent={db={profile={drCategories=sArenaMixin.defaultSettings.profile.drCategories}}}}
+    setmetatable(f,{__index=sArenaFrameMixin})
+    for _,cat in ipairs(sArenaMixin.drCategories) do
+        f[cat]={severity=1,Border={SetVertexColor=function(self,r,g,b) self.color={r,g,b} end},Icon={SetTexture=function() end},Cooldown={SetCooldown=function(self,start,duration) self.ending=start+duration end,Clear=function() end},Show=function(self) self.shown=true end,Hide=function(self) self.shown=false end}
+    end
+    f.UpdateDRPositions=function() end
+    return f
+end
+test('sArena DR distinguishes stamped refreshes from interleaved duplicate packets',function()
+    drClock=100
+    local f=drFrame()
+    drAuras={{id=853,caster="paladin",duration=6,expires=106}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",1000)
+    eq(f.Stun.severity,2);near(f.Stun.drEnd,124)
+    drClock=100.05
+    drAuras[1].duration=3;drAuras[1].expires=103.05
+    f:FindDR("SPELL_AURA_REFRESH",853,"paladin",1001)
+    eq(f.Stun.severity,3);near(f.Stun.drEnd,121.05)
+    drClock=100.2
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",1000)
+    f:FindDR("SPELL_AURA_REFRESH",853,"paladin",1001)
+    eq(#f.Stun.drPackets,2);near(f.Stun.drEnd,121.05)
+    eq(f.Stun.Border.color[1],1);eq(f.Stun.Border.color[2],1)
+    drClock=101
+    f:FindDR("SPELL_AURA_REMOVED",853,"paladin",1002)
+    near(f.Stun.drEnd,119)
+    drClock=101.1
+    drAuras[1].expires=102.6
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",1003)
+    near(f.Stun.drEnd,120.6)
+    drClock=101.2
+    f:FindDR("SPELL_AURA_REMOVED",853,"paladin",1002)
+    assert(f.Stun.activeAuras["853:paladin"])
+    near(f.Stun.drEnd,120.6)
+    f:ResetDR()
+    eq(f.Stun.drPackets,nil);eq(f.Stun.drEnd,nil);eq(f.Stun.severity,1)
+end)
+test('sArena DR does not discard confirmed overlapping auras with unknown caster',function()
+    drClock=200
+    local f=drFrame()
+    drAuras={{id=853,caster="one",duration=6,expires=206},{id=853,caster="two",duration=3,expires=203}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"one",2000)
+    f:FindDR("SPELL_AURA_APPLIED",853,"two",2001)
+    f:RefreshDRDurations()
+    assert(f.Stun.confirmedAuras["853:one"] and f.Stun.confirmedAuras["853:two"])
+    drClock=201
+    drAuras={{id=853,duration=2,expires=203}}
+    f:RefreshDRDurations()
+    eq(f.Stun.activeAuras["853:one"],206);eq(f.Stun.activeAuras["853:two"],203)
+    near(f.Stun.drEnd,224)
+    drClock=202
+    drAuras={{id=853,caster="two",duration=3,expires=203}}
+    f:RefreshDRDurations()
+    eq(f.Stun.activeAuras["853:one"],nil)
+    near(f.Stun.drEnd,221)
+    drClock=203
+    drAuras={}
+    f:FindDR("SPELL_AURA_REMOVED",853,"two",2002)
+    near(f.Stun.drEnd,221)
+    drClock=221
+    f:RefreshDRDurations()
+    eq(f.Stun.drEnd,nil);eq(f.Stun.severity,1);eq(f.Stun.drPackets,nil)
+end)
+test('sArena DR categories remain independent and custom racial is opt-in',function()
+    drClock=300
+    local f=drFrame()
+    drAuras={{id=853,caster="one",duration=6,expires=306},{id=118,caster="two",duration=8,expires=308}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"one",3000)
+    f:FindDR("SPELL_AURA_APPLIED",118,"two",3001)
+    near(f.Stun.drEnd,324);near(f.Incapacitate.drEnd,326)
+    f:FindDR("SPELL_AURA_APPLIED",287712,"three",3002)
+    eq(f.Stun.lastDRSpell,853)
+    f.parent.db.profile.uwowCustomRacials=true
+    f:FindDR("SPELL_AURA_APPLIED",287712,"three",3003)
+    eq(f.Stun.lastDRSpell,287712);eq(f.Incapacitate.severity,2)
+end)
 print('Integration contracts: '..count..' passed')
