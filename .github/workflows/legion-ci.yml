@@ -25,10 +25,18 @@ jobs:
           lua5.1 -v
           luac5.1 -v
       - name: Check Lua, XML, TOC, load paths and local ZIP packages
-        run: python3 tools/check_addons.py --package "$RUNNER_TEMP/legion-addons"
+        run: python3 tools/check_addons.py --package "$RUNNER_TEMP/legion-addons" --source-revision "$GITHUB_SHA"
       - name: Check cross-addon integration contracts
         run: lua5.1 tests/integration.lua .
       - name: Check ATT and OmniBar data contracts
         run: lua5.1 tests/cooldown_data.lua .
       - name: Check BigDebuffs catalog and display filters
         run: lua5.1 tests/bigdebuffs_data.lua .
+      - name: Verify release candidate checksums
+        working-directory: ${{ runner.temp }}/legion-addons
+        run: sha256sum -c SHA256SUMS
+      - name: Verify reproducible ZIP build
+        run: |
+          python3 tools/check_addons.py --package "$RUNNER_TEMP/legion-addons-repeat" --source-revision "$GITHUB_SHA"
+          diff "$RUNNER_TEMP/legion-addons/SHA256SUMS" "$RUNNER_TEMP/legion-addons-repeat/SHA256SUMS"
+          diff "$RUNNER_TEMP/legion-addons/manifest.json" "$RUNNER_TEMP/legion-addons-repeat/manifest.json"
