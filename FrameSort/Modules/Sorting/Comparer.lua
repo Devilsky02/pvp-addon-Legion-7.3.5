@@ -237,6 +237,12 @@ end
 -- possible category of their class (e.g. Retribution is not a tank).
 local function SpecSortKey(data, meta)
     data = data or {}
+    -- Cache the lexicographic key for this comparator only, not across
+    -- passes or across newly constructed comparators.
+    local keys = meta.SpecSortKeys
+    if not keys then keys = {}; meta.SpecSortKeys = keys end
+    local cached = keys[data]
+    if cached then return unpack(cached, 1, 5) end
     local spec = data.SpecId and fsSpec:GetSpecInfo(data.SpecId)
     local role = data.Role
     local assigned = role and meta.RoleOrderLookup[role]
@@ -253,7 +259,9 @@ local function SpecSortKey(data, meta)
         -- Move only the player to the earliest DPS category; keep other keys stable.
         order = math.min(config.Ordering.Casters, config.Ordering.Hunters, config.Ordering.Melee)
     end
-    return hasRole and 0 or 1, order, playerFirst and 0 or 1, priority, data.ClassId or 99
+    local result = {hasRole and 0 or 1, order, playerFirst and 0 or 1, priority, data.ClassId or 99}
+    keys[data] = result
+    return unpack(result, 1, 5)
 end
 
 local function CompareSpec(leftToken, rightToken, meta)
@@ -407,7 +415,11 @@ local function EnemyCompare(leftToken, rightToken, groupSortMode, reverse, meta)
     local leftMeta, rightMeta = meta[leftToken], meta[rightToken]
 
     if not leftMeta or not rightMeta then
-        return leftToken < rightToken
+        -- Pet owners need not be in the provider's original list. Resolve
+        -- them just like the friendly comparator rather than compare tokens.
+        leftMeta = leftMeta or PrecomputeUnitMetadata(leftToken, meta, true)
+        rightMeta = rightMeta or PrecomputeUnitMetadata(rightToken, meta, true)
+        meta[leftToken], meta[rightToken] = leftMeta, rightMeta
     end
 
     -- used to have UnitExists() checks here
@@ -516,8 +528,10 @@ function M:SortFunction(units)
     for _, unit in ipairs(units) do
         local unitMeta = meta[unit]
 
-        if not unitMeta.IsPet and unitMeta.Exists then
-            notPets[#notPets + 1] = unit
+        if not unitMeta.IsPet then
+            if unitMeta.Exists then notPets[#notPets + 1] = unit end
+            -- Missing prep-room units still need a position consistent with
+            -- the base ordering; otherwise player-middle can create a cycle.
             index[unit] = #notPets
         end
     end
