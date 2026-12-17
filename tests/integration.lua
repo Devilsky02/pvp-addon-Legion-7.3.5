@@ -1622,4 +1622,87 @@ test('FrameSort event dispatcher preserves registration and world-entry cache or
     eq(table.concat(order,","),"scheduler,cache,provider,inspector,leader,hide,runner");eq(errors,3)
 end)
 
+
+test('FrameSort health checks isolate broken providers and detect SortGroup without Blizzard frames',function()
+    local bad={Name=function() return "Broken" end,Containers=function() error("broken provider") end}
+    local goodFrame={IsVisible=function() return true end}
+    local good={Name=function() return "Working" end,Containers=function()
+        return {{Frame={},Frames=function() return {goodFrame} end}}
+    end}
+    local blizzard={Name=function() return "Blizzard" end,Enabled=function() return false end}
+    local active=true
+    local providers={All={blizzard,bad,good},Blizzard=blizzard}
+    function providers:EnabledNotSelfManaged() return {bad,good} end
+    function providers:EnabledSelfManaged() return {} end
+    function providers:Enabled() return {bad,good} end
+    local failures=0
+    local a={WoW={Api={IsInGroup=function() return true end},
+        Capabilities={HasEditMode=function() return false end},
+        WowEx={IsAddOnEnabled=function() return false end},
+        Frame={IsForbidden=function() return false end},
+        SortGroupActive=function() return active end},
+        Collections={},Providers=providers,Configuration={SortingMethod={Traditional=1,Secure=2}},
+        Language={},Locale={Current=setmetatable({},{__index=function(_,key) return key end})},
+        Logging={Log={ErrorOnce=function() failures=failures+1 end}},Health={},
+        DB={Options={Sorting={Method=2,World={Enabled=false},Raid={Enabled=false},EnemyArena={Enabled=false}},Spacing={}}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/Language/LuaEx.lua","FrameSort",a)
+    load("FrameSort/Health/HealthCheck.lua","FrameSort",a)
+    local healthy,results=a.Health.HealthCheck:IsHealthy()
+    eq(results[1].Passed,true);eq(results[6].Passed,false);eq(healthy,false);eq(failures,1)
+    active=false;healthy,results=a.Health.HealthCheck:IsHealthy()
+    eq(results[6].Passed,true);eq(healthy,true)
+end)
+
+test('FrameSort log recovers malformed saved buffers and deduplicates callbacks',function()
+    local defaults={Buffer={},Head=1,Size=0,Max=3}
+    local a={WoW={Api={GetTimePreciseSec=function() return 10 end,
+        CopyTable=function() return {Buffer={},Head=1,Size=0,Max=3} end},Events={}},
+        Locale={Current={}},Logging={},Configuration={DbDefaults={Log=defaults}},
+        DB={Options={Logging={Enabled=true}},Log={Buffer="invalid",Head=0/0,Size=math.huge,Max=3}}}
+    load("FrameSort/Logging/Log.lua","FrameSort",a)
+    local l=a.Logging.Log
+    local count=0;local callback=function() count=count+1 end
+    l:AddLogCallback("invalid");l:AddLogCallback(callback);l:AddLogCallback(callback)
+    l:Debug("one");l:Debug("two");l:Debug("three");l:Debug("four")
+    eq(count,4);eq(a.DB.Log.Size,3)
+    local messages={}
+    l:IterateLog(function(entry) messages[#messages+1]=entry.Message end)
+    eq(table.concat(messages,","),"two,three,four")
+    a.DB.Log.Buffer[2]={Message="bad",Level=1,Timestamp=math.huge}
+    messages={};l:IterateLog(function(entry) messages[#messages+1]=entry.Message end)
+    eq(table.concat(messages,","),"three,four")
+    a.DB.Log="broken";l:Debug("recovered")
+    eq(a.DB.Log.Size,1)
+    a.DB.Log.Head=0/0;l:IterateLog(function() error("invalid log read") end)
+    a.DB.Options.Logging.Enabled=false;a.DB.Log="broken";l:ClearBufferIfDisabled()
+    eq(a.DB.Log.Size,0);eq(type(a.DB.Log.Buffer),"table")
+end)
+
+test('FrameSort Runner coalesces requests and disarms OnUpdate without losing reentrant work',function()
+    local function noop() end
+    local writes,creates,runs=0,0,0
+    local frame={SetScript=function(self,script,fn) eq(script,"OnUpdate");writes=writes+1;self.update=fn end}
+    local provider={Name=function() return "provider" end,RegisterRequestSortCallback=function(self,fn) self.request=fn end}
+    local modules={Sorting={SortedUnits={Init=noop},Init=noop},AutoLeader={Init=noop},
+        HidePlayer={Init=noop},Targeting={Init=noop},Macro={Init=noop},Nameplates={Init=noop},
+        Inspector={Init=noop,RegisterCallback=noop}}
+    local a={Providers={All={provider}},Scheduling={Scheduler={}},Modules=modules,Collections={},
+        WoW={Api={CreateFrame=function() creates=creates+1;return frame end},Events={PLAYER_REGEN_DISABLED="combat",PLAYER_REGEN_ENABLED="peace",PLAYER_ENTERING_WORLD="world"},
+            Unit={},Frame={},SortGroupActive=function() return false end},
+        Logging={Log={Debug=noop,Error=function(_,msg) error(msg) end}}}
+    modules.Sorting.Comparer={}
+    load("FrameSort/Modules/Runner.lua","FrameSort",a)
+    modules:Init();modules:Init();eq(creates,1)
+    modules.Run=function(self,providers)
+        runs=runs+1
+        if runs==1 then eq(#providers,1);provider.request(provider,"reentrant") end
+    end
+    for i=1,20 do provider.request(provider,"event") end
+    eq(writes,1);frame.update();eq(runs,1);eq(writes,3)
+    frame.update();eq(runs,2);eq(frame.update,nil);eq(writes,4)
+    provider.request(provider,"combat");modules:ProcessEvent("combat")
+    eq(runs,3);eq(frame.update,nil);eq(writes,6)
+end)
+
 print('Integration contracts: '..count..' passed')
