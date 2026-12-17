@@ -50,14 +50,8 @@ local function SpecName(specId)
     local class = spec and wow.GetClassInfo and wow.GetClassInfo(spec.ClassId)
     local _, name
     if wow.GetSpecializationInfoByID then _, name = wow.GetSpecializationInfoByID(specId) end
-    if class and name then return string.format("%s - %s", class, name) end
+    if type(class) == "string" and type(name) == "string" then return string.format("%s - %s", class, name) end
     return type(name) == "string" and name or string.format("Spec Id %d", specId)
-end
-
-local function HasSpec(specId)
-    -- The Legion catalog is authoritative; temporarily unavailable localized names
-    -- must not erase a saved priority.
-    return fsSpecs:GetSpecInfo(specId) ~= nil
 end
 
 local function Move(tbl, from, to)
