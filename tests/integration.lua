@@ -2179,4 +2179,45 @@ test('FrameSort locale falls back to English text for missing translations and i
     db.Options.Locale="unknown";a.Locale:Init();eq(a.Locale.Current.Special,"English text")
 end)
 
+
+test('FrameSort role cycles retain validated snapshots and reject invalid instructions',function()
+    sorted:ResetFriendlyCycles();sorted:ResetEnemyCycles()
+    local roles={HEALER=true,DAMAGER=false}
+    eq(sorted:CycleFriendlyRoles(roles,1),true)
+    roles.HEALER=false;roles.DAMAGER=true
+    eq(sorted:CycleFriendlyRoles({"UNKNOWN"},1),false)
+    eq(sorted:CycleFriendlyRoles({HEALER=false},1),false)
+    eq(sorted:CycleFriendlyRoles({"HEALER"},0/0),false)
+    eq(sorted:CycleFriendlyRoles({"HEALER"},1.5),false)
+    eq(sorted:CycleFriendlyRoles({"HEALER"},"bad"),false)
+    eq(sorted:CycleEnemyRoles({HEALER=1},1),false)
+    local attrs={}
+    local manager={SetAttribute=function(_,k,v) attrs[k]=v end}
+    eq(sorted:PublishCombatCycles(manager,"Dynamic",true),true)
+    eq(attrs.DynamicCycleCount,1);eq(attrs.DynamicCycle1HEALER,true);eq(attrs.DynamicCycle1DAMAGER,false)
+    eq(table.concat(sorted:Sort({"party1","player","party2","party3","party4"},true),","),"party3,player,party2,party1,party4")
+    eq(sorted:PublishCombatCycles(manager,"ArenaDynamic",false),true);eq(attrs.ArenaDynamicCycleCount,0)
+    local enemy={"DAMAGER","HEALER"}
+    eq(sorted:CycleEnemyRoles(enemy,1),true);enemy[1]="TANK"
+    eq(sorted:PublishCombatCycles(manager,"ArenaDynamic",false),true)
+    eq(attrs.ArenaDynamicCycleCount,1);eq(attrs.ArenaDynamicCycle1DAMAGER,true);eq(attrs.ArenaDynamicCycle1TANK,false)
+    sorted:ResetFriendlyCycles();sorted:ResetEnemyCycles()
+end)
+
+test('FrameSort API v3 reports rejected cycle instructions without scheduling a run',function()
+    local a,db=configurationFixture();a.DB=db;a.Api={}
+    local runs=0
+    a.Modules.Sorting={Comparer={},SortedUnits={
+        CycleFriendlyRoles=function(_,roles,cycles) return cycles==1 end,
+        CycleEnemyRoles=function() return false end}}
+    a.Modules.Run=function() runs=runs+1 end
+    a.Modules.Macro={Parser={}};a.WoW.Frame={};a.WoW.Unit={}
+    a.WoW.Api.InCombatLockdown=function() return false end
+    load("FrameSort/Api/v3.lua","FrameSort",a)
+    local f=a.Api.v3.Frame
+    eq(f:CycleFriendlyRoles({"HEALER"},-1),false);eq(runs,0)
+    eq(f:CycleEnemyRoles({"HEALER"},1),false);eq(runs,0)
+    eq(f:CycleFriendlyRoles({"HEALER"},1),true);eq(runs,1)
+end)
+
 print('Integration contracts: '..count..' passed')
