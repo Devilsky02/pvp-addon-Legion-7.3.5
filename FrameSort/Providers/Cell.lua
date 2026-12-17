@@ -8,7 +8,7 @@ local wow = addon.WoW.Api
 local wowEx = addon.WoW.WowEx
 local events = addon.WoW.Events
 local M = {}
-local useEvents = false
+local hookedHeaders = setmetatable({}, { __mode = "k" })
 local sortCallbacks = {}
 
 fsProviders.Cell = M
@@ -21,8 +21,26 @@ local function RequestSort(reason)
     end
 end
 
-local function OnHook(_, event)
-    RequestSort(event)
+local function OnHook(frame, event)
+    if frame ~= CellPartyFrameHeader then return end
+    if M:Enabled() then RequestSort(event) end
+end
+
+local function HookHeader(frame)
+    if not frame or type(frame.HookScript) ~= "function" then return false, false end
+    if hookedHeaders[frame] then return true, false end
+    local ok, err = pcall(frame.HookScript, frame, "OnEvent", OnHook)
+    if not ok then
+        fsLog:Error("Cell header hook failed: %s", tostring(err))
+        return false, false
+    end
+    hookedHeaders[frame] = true
+    return true, true
+end
+
+local function RefreshHeaders()
+    local ready0, added0 = HookHeader(CellPartyFrameHeader)
+    return ready0, added0
 end
 
 function M:Name()
@@ -48,19 +66,14 @@ end
 function M:RegisterContainersChangedCallback() end
 
 function M:ProcessEvent(event)
-    if not useEvents then
-        return
-    end
+    if not M:Enabled() then return end
+    if event ~= events.GROUP_ROSTER_UPDATE and event ~= events.PLAYER_ROLES_ASSIGNED
+        and event ~= events.PLAYER_SPECIALIZATION_CHANGED and event ~= events.UNIT_PET
+        and event ~= events.PLAYER_ENTERING_WORLD then return end
 
-    if event == events.GROUP_ROSTER_UPDATE then
-        RequestSort(event)
-    elseif event == events.PLAYER_ROLES_ASSIGNED then
-        RequestSort(event)
-    elseif event == events.PLAYER_SPECIALIZATION_CHANGED then
-        RequestSort(event)
-    elseif event == events.UNIT_PET then
-        RequestSort(event)
-    end
+    local ready, added = RefreshHeaders()
+    -- A header created after initialization may have missed this event.
+    if not ready or added or event == events.PLAYER_ENTERING_WORLD then RequestSort(event) end
 end
 
 function M:Containers()
@@ -134,18 +147,6 @@ function M:Containers()
 end
 
 function M:Init()
-    if not M:Enabled() then
-        return
-    end
-
-    if CellPartyFrameHeader then
-        CellPartyFrameHeader:HookScript("OnEvent", OnHook)
-    else
-        fsLog:Bug("CellPartyFrameHeader is nil.")
-
-        useEvents = true
-    end
-
-    -- no need to hook CellRaidFrameHeader0 as it would just double up on the sort trigger
-    -- it can't hurt, but just introduces log noise
+    if not M:Enabled() then return end
+    RefreshHeaders()
 end
