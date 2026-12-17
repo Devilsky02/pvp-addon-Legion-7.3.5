@@ -150,6 +150,17 @@ function A.lock(m,id,sec,t)
  if id==208683 and A.medallionKind(m)==196029 then return end
  local s=A.state(m,id,t); if s and sec>0 and t+sec>(s.lockEnd or 0) then s.lockEnd=t+sec;s.lockDuration=sec end
 end
+-- Both Brewmaster buttons expose the same charge pool. Mirror the
+-- authoritative fields, not the entire state (per-icon fields stay separate).
+local function mirrorBrew(m,id,s)
+ if m.spec~=268 or m.class~='MONK' then return end
+ local otherID=id==115308 and 119582 or id==119582 and 115308
+ if not otherID then return end
+ local other=m.states[otherID] or {};m.states[otherID]=other
+ other.max=s.max;other.charges=s.charges;other.endAt=s.endAt;other.duration=s.duration
+ other.authoritative=s.authoritative;other.sampleAt=s.sampleAt
+ if s.castAt then other.castAt=math.max(other.castAt or 0,s.castAt) end
+end
 function A.applySample(m,id,remaining,duration,c,n,t)
  if id==208683 then
   local kind=A.medallionKind(m);local expected=({[208683]=120,[214027]=60,[195710]=180})[kind or 0]
@@ -177,6 +188,7 @@ function A.applySample(m,id,remaining,duration,c,n,t)
  s=s or {}; m.states[id]=s
  s.duration=duration>0 and duration or s.duration or (A.index[id] and A.model(m,A.index[id])) or 1
  s.max=n;s.charges=c;s.endAt=c<n and t+remaining or nil;s.authoritative=true;s.sampleAt=t
+ mirrorBrew(m,id,s)
  return true
 end
 function A.remaining(s,t) A.advance(s,t); return max(0,(s.endAt or t)-t,(s.lockEnd or t)-t) end
@@ -351,7 +363,7 @@ function A.cast(m,raw,source,actor,t,stamp,dest)
    for i=1,#(shared or {}),2 do
     local sid,sec=shared[i],shared[i+1]
     if (id==115308 and sid==119582) or (id==119582 and sid==115308) then
-     local other=A.state(m,sid,t); if other then other.charges=min(other.max,s.charges);other.endAt=s.endAt;other.duration=s.duration end
+     mirrorBrew(m,id,s)
     elseif A.index[sid] and (m.states[sid] or A.applicable(m,A.index[sid])) then A.lock(m,sid,sec,t) end
    end
   end
