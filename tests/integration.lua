@@ -1551,4 +1551,75 @@ test('FrameSort pet and target owner helpers only transform matching unit tokens
     eq(u:IsPlayer(12),false);eq(u:IsFriendlyUnit({}),false);eq(u:IsEnemyUnit(""),false)
 end)
 
+
+test('FrameSort API resolves callable Legion globals when modern namespaces are incomplete',function()
+    local keys={"C_SpecializationInfo","C_AddOns","GetSpecialization","GetSpecializationInfo","GetAddOnMetadata"}
+    local saved={}
+    for _,key in ipairs(keys) do saved[key]=_G[key] end
+    local oldSpec=function() return 2 end
+    local newInfo=function() return 256 end
+    GetSpecialization=oldSpec;GetSpecializationInfo=function() return 63 end
+    GetAddOnMetadata=function() return "legacy" end
+    C_SpecializationInfo={GetSpecialization=true,GetSpecializationInfo=newInfo}
+    C_AddOns={GetAddOnMetadata="invalid"}
+    local a={WoW={}}
+    load("FrameSort/WoW/WoW.lua","FrameSort",a)
+    eq(a.WoW.Api.GetSpecialization,oldSpec)
+    eq(a.WoW.Api.GetSpecializationInfo,newInfo)
+    eq(a.WoW.Api.GetAddOnMetadata(),"legacy")
+    for _,key in ipairs(keys) do _G[key]=saved[key] end
+end)
+
+test('FrameSort Inspector requires callable inspection functions',function()
+    local M={}
+    local wow={CanInspect=function() end,NotifyInspect=function() end,ClearInspectPlayer=function() end,GetInspectSpecialization=function() end}
+    local capabilities={HasSpecializations=function() return true end}
+    slice("FrameSort/Modules/Inspector.lua","function M:CanRun()","function M:IsNeeded()","local M, wow, capabilities = ...",M,wow,capabilities)
+    eq(M:CanRun(),true)
+    wow.CanInspect=false;eq(M:CanRun(),false)
+    wow.CanInspect=function() end;wow.NotifyInspect="invalid";eq(M:CanRun(),false)
+    wow.NotifyInspect=function() end;capabilities.HasSpecializations=function() return false end;eq(M:CanRun(),false)
+end)
+
+test('FrameSort event dispatcher preserves registration and world-entry cache ordering',function()
+    local order,registered={},{}
+    local created,missing,errors=0,0,0
+    local arena=false
+    local frame={RegisterEvent=function(_,event)
+        if event=="START_TIMER" then error("unsupported event") end
+        registered[event]=true
+    end,SetScript=function(self,event,fn) eq(event,"OnEvent");self.handler=fn end}
+    local function step(name)
+        return {ProcessEvent=function() order[#order+1]=name end}
+    end
+    local a={WoW={Api={CreateFrame=function() created=created+1;return frame end},
+        WowEx={IsInstanceArena=function() return arena end},
+        Capabilities={HasSpecializations=function() return true end,HasEnemySpecSupport=function() return true end,HasPvPMatchState=function() return false end}},
+        Modules={Sorting={SortedUnits=step("cache")},Inspector=step("inspector"),AutoLeader=step("leader"),HidePlayer=step("hide")},
+        Providers={},Scheduling={Scheduler=step("scheduler")},
+        Logging={Log={IsEnabled=function() return true end,Debug=function() end,
+            ErrorOnce=function() missing=missing+1 end,Error=function() errors=errors+1 end}}}
+    a.Modules.Inspector.CanRun=function() return true end
+    a.Modules.ProcessEvent=step("runner").ProcessEvent
+    local bad={Name=function() return "bad" end,ProcessEvent=function() error("bad provider") end}
+    local good=step("provider")
+    a.Providers.EnabledNotSelfManaged=function() return {bad,good} end
+    load("FrameSort/WoW/Events.lua","FrameSort",a)
+    load("FrameSort/Modules/EventDispatcher.lua","FrameSort",a)
+    local m=a.Modules.EventDispatcher
+    m:Init();m:Init()
+    eq(created,1);eq(missing,1)
+    eq(registered.PLAYER_ENTERING_WORLD,true);eq(registered.START_TIMER,nil)
+    eq(registered.PLAYER_REGEN_ENABLED,true);eq(registered.INSPECT_READY,true)
+    eq(registered.ARENA_PREP_OPPONENT_SPECIALIZATIONS,true)
+    frame.handler(frame,"PLAYER_ENTERING_WORLD",nil,"arg",nil)
+    eq(table.concat(order,","),"cache,scheduler,provider,inspector,leader,hide,runner");eq(errors,1)
+    order={};frame.handler(frame,"GROUP_ROSTER_UPDATE")
+    eq(table.concat(order,","),"scheduler,cache,provider,inspector,leader,hide,runner");eq(errors,2)
+    order={};frame.handler(frame,"ARENA_OPPONENT_UPDATE","arena1")
+    eq(table.concat(order,","),"scheduler,cache,inspector,leader,hide,runner");eq(errors,2)
+    arena=true;order={};frame.handler(frame,"ARENA_OPPONENT_UPDATE","arena1")
+    eq(table.concat(order,","),"scheduler,cache,provider,inspector,leader,hide,runner");eq(errors,3)
+end)
+
 print('Integration contracts: '..count..' passed')
