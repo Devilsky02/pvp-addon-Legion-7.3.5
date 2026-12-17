@@ -247,9 +247,9 @@ local function EndAuraBatch()
     auraDepth = auraDepth - 1
     if auraDepth == 0 then wipe(auraCache) end
 end
-local function CachedAura(reader, side, unit, index, filter)
+local function CachedAura(reader, side, unit, index, filter, guid)
     if auraDepth == 0 or filter ~= nil then return reader(unit, index, filter) end
-    local guid = UnitGUID(unit)
+    guid = guid or UnitGUID(unit)
     if not guid then return reader(unit, index, filter) end
     local entry = auraCache[guid]
     if not entry then entry = {}; auraCache[guid] = entry end
@@ -264,8 +264,8 @@ local function CachedAura(reader, side, unit, index, filter)
     end
     return unpack(row, 1, 18)
 end
-local function UnitDebuff(unit, index, filter) return CachedAura(RawUnitDebuff, 1, unit, index, filter) end
-local function UnitBuff(unit, index, filter) return CachedAura(RawUnitBuff, 2, unit, index, filter) end
+local function UnitDebuff(unit, index, filter, guid) return CachedAura(RawUnitDebuff, 1, unit, index, filter, guid) end
+local function UnitBuff(unit, index, filter, guid) return CachedAura(RawUnitBuff, 2, unit, index, filter, guid) end
 
 local unitKeys, unitSlots = {}, {}
 for i = 1, #units do unitKeys[units[i]], unitSlots[units[i]] = (units[i]:gsub("%d", "")), i end
@@ -302,8 +302,8 @@ local function ForgetTotemSource(guid)
         if not next(auras) then totemAuraSources[target] = nil end
     end
 end
-local function TotemTime(id, duration, expires, caster, unit)
-    local now = GetTime()
+local function TotemTime(id, duration, expires, caster, unit, now)
+    now = now or GetTime()
     if AuraTime(duration) and duration > 0 and AuraTime(expires) and expires > now then return duration, expires, "aura" end
     local summon = totemAura[id]
     -- Do not resurrect an explicitly expired aura or guess an unknown caster.
@@ -2120,6 +2120,7 @@ end
 -- Copy this function to check for testing mode
 local function CompactUnitFrame_UtilSetDebuff(debuffFrame, unit, index, filter, isBossAura, isBossBuff, test, selectedInterrupt)
 	local UnitDebuff = test and UnitDebuffTest or UnitDebuff
+    local guid, now = UnitGUID(unit), GetTime()
 	-- make sure you are using the correct index here!
 	--isBossAura says make this look large.
 	--isBossBuff looks in HELPFULL auras otherwise it looks in HARMFULL ones
@@ -2127,8 +2128,8 @@ local function CompactUnitFrame_UtilSetDebuff(debuffFrame, unit, index, filter, 
 
 	if index == -1 then
 		-- it's an interrupt
-		local spell = selectedInterrupt or BigDebuffs.units[UnitGUID(unit)]
-		if not spell or not AuraTime(spell.expires) or spell.expires <= GetTime() then debuffFrame:Hide() return end
+		local spell = selectedInterrupt or BigDebuffs.units[guid]
+		if not spell or not AuraTime(spell.expires) or spell.expires <= now then debuffFrame:Hide() return end
 		spellId = spell.spellId
 		icon = GetSpellTexture(spellId)
 		count = 1
@@ -2136,17 +2137,17 @@ local function CompactUnitFrame_UtilSetDebuff(debuffFrame, unit, index, filter, 
 		expirationTime = spell.expires
 	else
 		if (isBossBuff) then
-			name, rank, icon, count, debuffType, duration, expirationTime, unitCaster, canStealOrPurge, shouldConsolidate, spellId = UnitBuff(unit, index, filter);
+			name, rank, icon, count, debuffType, duration, expirationTime, unitCaster, canStealOrPurge, shouldConsolidate, spellId = UnitBuff(unit, index, filter, guid);
 		else
-			name, rank, icon, count, debuffType, duration, expirationTime, unitCaster, canStealOrPurge, shouldConsolidate, spellId = UnitDebuff(unit, index, filter);
+			name, rank, icon, count, debuffType, duration, expirationTime, unitCaster, canStealOrPurge, shouldConsolidate, spellId = UnitDebuff(unit, index, filter, guid);
 		end
 	end
 
 	if not icon or not debuffFrame.icon or not debuffFrame.cooldown or not debuffFrame.count or not debuffFrame.border then debuffFrame:Hide() return end
 	debuffFrame.filter = filter;
 	if debuffFrame.bdTooltip then
-		if TooltipSafe() and GameTooltip:IsOwned(debuffFrame) and (debuffFrame.bdSpellID ~= spellId or debuffFrame.bdGUID ~= UnitGUID(unit) or debuffFrame:GetID() ~= index) then GameTooltip:Hide() end
-        debuffFrame.bdSpellID, debuffFrame.bdInterrupt, debuffFrame.bdGUID = spellId, index == -1, UnitGUID(unit)
+		if TooltipSafe() and GameTooltip:IsOwned(debuffFrame) and (debuffFrame.bdSpellID ~= spellId or debuffFrame.bdGUID ~= guid or debuffFrame:GetID() ~= index) then GameTooltip:Hide() end
+        debuffFrame.bdSpellID, debuffFrame.bdInterrupt, debuffFrame.bdGUID = spellId, index == -1, guid
 		debuffFrame.bdTestAura = test and true or nil
 	end
 	if not debuffFrame.bdTooltip or debuffFrame.bdLastTexture ~= icon then
@@ -2164,14 +2165,14 @@ local function CompactUnitFrame_UtilSetDebuff(debuffFrame, unit, index, filter, 
 		debuffFrame.count:Hide();
 	end
 	debuffFrame:SetID(index);
-	if AuraTime(expirationTime) and expirationTime > GetTime() and AuraTime(duration) and duration > 0 then
+	if AuraTime(expirationTime) and expirationTime > now and AuraTime(duration) and duration > 0 then
 		local startTime = expirationTime - duration;
-		if not debuffFrame.bdTooltip or debuffFrame.bdExpires ~= expirationTime or debuffFrame.bdDuration ~= duration or debuffFrame.bdCooldownSpell ~= spellId or debuffFrame.bdCooldownGUID ~= UnitGUID(unit) then
+		if not debuffFrame.bdTooltip or debuffFrame.bdExpires ~= expirationTime or debuffFrame.bdDuration ~= duration or debuffFrame.bdCooldownSpell ~= spellId or debuffFrame.bdCooldownGUID ~= guid then
 			debuffFrame.cooldown:SetCooldown(startTime, duration);
 			if debuffFrame.bdTooltip then
 				SetCountdown(debuffFrame.cooldown, BigDebuffs.db.profile.raidFrames)
 				debuffFrame.bdExpires, debuffFrame.bdDuration = expirationTime, duration
-                debuffFrame.bdCooldownSpell, debuffFrame.bdCooldownGUID = spellId, UnitGUID(unit)
+                debuffFrame.bdCooldownSpell, debuffFrame.bdCooldownGUID = spellId, guid
 			end
 		end
 		if debuffFrame.bdTooltip and CountdownChanged(debuffFrame.cooldown, BigDebuffs.db.profile.raidFrames) then
@@ -2463,7 +2464,7 @@ function BigDebuffs:RenderAuraIcon(unit, frame, config, priorityFor, auraSide)
 		-- In dual mode each list is read only by its own icon.
 		if scanDebuffs then
 		-- Check debuffs
-		local name, _, n, _, _, d, e, caster, _, _, id = UnitDebuff(unit, i)
+		local name, _, n, _, _, d, e, caster, _, _, id = UnitDebuff(unit, i, nil, guid)
 		if not name then scanDebuffs = false end
 		if name and id then
 			if self.Spells[id] then
@@ -2490,7 +2491,7 @@ function BigDebuffs:RenderAuraIcon(unit, frame, config, priorityFor, auraSide)
 		end
 		if scanBuffs then
 		-- Check buffs
-		local name, _, n, _, _, d, e, caster, _, _, id = UnitBuff(unit, i)
+		local name, _, n, _, _, d, e, caster, _, _, id = UnitBuff(unit, i, nil, guid)
 		if not name then scanBuffs = false end
 		if name and id and id ~= 212365 then
 			if self.Spells[id] then
@@ -2538,10 +2539,10 @@ function BigDebuffs:RenderAuraIcon(unit, frame, config, priorityFor, auraSide)
 	end -- live aura scan
 
 	if debuff and icon then
-        if buff and not testing then duration, expires = TotemTime(auraID, duration, expires, selectedCaster, unit) end
+        if buff and not testing then duration, expires = TotemTime(auraID, duration, expires, selectedCaster, unit, now) end
 		local tooltipChanged = (frame.current ~= icon or frame.buff ~= buff or
 			frame.interrupt ~= interrupt or frame:GetID() ~= debuff or frame.auraID ~= auraID or frame.currentGUID ~= guid)
-		local hasCooldown = AuraTime(duration) and duration > 0 and AuraTime(expires) and expires > GetTime()
+		local hasCooldown = AuraTime(duration) and duration > 0 and AuraTime(expires) and expires > now
 		if not hasCooldown then duration = 0 end
 
         if frame.current ~= icon or frame.bdPortraitStyle ~= not not frame.bdPortraitRound then
@@ -2635,7 +2636,8 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
         HideExtraBuffs(frame) return
     end
     local unit = frame.displayedUnit
-    if not UnitGUID(unit) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) or (UnitIsConnected and not UnitIsConnected(unit)) then HideExtraBuffs(frame) return end
+    local guid = UnitGUID(unit)
+    if not guid or (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) or (UnitIsConnected and not UnitIsConnected(unit)) then HideExtraBuffs(frame) return end
     local now = GetTime()
     local candidates = frame.bdBuffCandidates or {}; frame.bdBuffCandidates = candidates; wipe(candidates)
     local pool = frame.bdBuffCandidatePool or {}; frame.bdBuffCandidatePool = pool
@@ -2643,7 +2645,7 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
     -- Reconstruct the native three slots using the same Blizzard predicates.
     -- Index is unique within the helpful list, unlike a spell ID with multiple casters.
     for i = 1, 40 do
-        local name, _, texture, _, _, duration, expires, _, _, _, id, canApply = UnitBuff(unit, i)
+        local name, _, texture, _, _, duration, expires, caster, _, _, id, canApply = UnitBuff(unit, i, nil, guid)
         if not name then break end
         local boss = CompactUnitFrame_UtilIsBossAura(unit, i, nil, true)
         if not boss then
@@ -2665,7 +2667,7 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
                 if priority ~= nil then
                     local slot = #candidates + 1
                     local row = pool[slot] or {}; pool[slot] = row
-                    row[1], row[2], row[3] = i, priority, expires or 0
+                    row[1], row[2], row[3], row[4], row[5], row[6], row[7] = i, priority, expires or 0, duration, expires, caster, id
                     candidates[slot] = row
                 end
             end
@@ -2681,10 +2683,10 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
         if button then
             if row then
                 CompactUnitFrame_UtilSetBuff(button, unit, row[1], nil)
-                local _, _, _, _, _, d, e, caster, _, _, id = UnitBuff(unit, row[1])
+                local d, e, caster, id = row[4], row[5], row[6], row[7]
                 if button.cooldown then
-                    d,e = TotemTime(id,d,e,caster,unit)
-                    if AuraTime(d) and d>0 and AuraTime(e) and e>GetTime() then
+                    d,e = TotemTime(id,d,e,caster,unit,now)
+                    if AuraTime(d) and d>0 and AuraTime(e) and e>now then
                         button.cooldown:SetCooldown(e-d,d); SetCountdown(button.cooldown,raid); button.cooldown:Show()
                     else button.cooldown:Hide() end
                 end

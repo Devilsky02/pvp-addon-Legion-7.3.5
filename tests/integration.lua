@@ -2754,4 +2754,69 @@ test('OmniBar visible aura scan resolves enemy once and retains removal callback
     eq(next(state.visibleMode),nil);eq(next(state.visibleEvidence),nil)
 end)
 
+
+test('BigDebuffs aura batches reuse known GUID and keep filters and recycled units separate',function()
+    local reads,guids=0,0
+    local identity="G1"
+    local function reader(unit,index,filter)
+        reads=reads+1
+        if index>2 then return end
+        return identity..index..(filter or ""),nil,123,nil,nil,10,30,nil,nil,nil,100+index
+    end
+    local begin,finish,buff,debuff=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local RawUnitDebuff, RawUnitBuff = UnitDebuff, UnitBuff","local unitKeys, unitSlots",
+        "local UnitDebuff,UnitBuff,UnitGUID=...; local wipe=function(t) for k in pairs(t) do t[k]=nil end end",
+        "return BeginAuraBatch,EndAuraBatch,UnitBuff,UnitDebuff",
+        reader,reader,function() guids=guids+1;return identity end)
+    begin()
+    eq(buff("target",1,nil,"G1"),"G11")
+    eq(buff("focus",1,nil,"G1"),"G11");eq(reads,1);eq(guids,0)
+    eq(select(11,buff("target",1,nil,"G1")),101)
+    eq(debuff("target",1,nil,"G1"),"G11");eq(reads,2)
+    eq(buff("target",3,nil,"G1"),nil);eq(buff("target",4,nil,"G1"),nil);eq(reads,3)
+    eq(buff("target",1,"PLAYER","G1"),"G11PLAYER");eq(reads,4)
+    identity="G2"
+    eq(buff("target",1,nil,"G2"),"G21");eq(reads,5)
+    begin();eq(buff("target",1,nil,"G2"),"G21");finish();eq(reads,5)
+    finish();begin();eq(buff("target",1), "G21");eq(reads,6);eq(guids,1);finish()
+end)
+
+test('BigDebuffs totem time uses supplied clock without inventing fallback durations',function()
+    local clocks=0
+    local timer,summons,sources=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local totemAura = data.TotemAuras","-- Rare totem changes only",
+        "local GetTime=...; local data={TotemAuras={[101]=201},TotemSummonDurations={[201]=15}}; local AuraTime=function(v) return type(v)=='number' and v==v and v>=0 and v<math.huge end; local UnitGUID=function(unit) return unit end",
+        "return TotemTime,totemSummons,totemAuraSources",function() clocks=clocks+1;return 10 end)
+    local d,e,kind=timer(101,5,12,nil,"target",10)
+    eq(d,5);eq(e,12);eq(kind,"aura");eq(clocks,0)
+    summons.T={spell=201,owner="owner",duration=15,expires=20}
+    d,e,kind=timer(101,0,0,"T","target",10);eq(d,15);eq(e,20);eq(kind,"summon estimate (totem GUID)")
+    d,e,kind=timer(101,0,9,"T","target",10);eq(e,9);eq(kind,nil)
+    d,e,kind=timer(999,0,0,"T","target",10);eq(e,0);eq(kind,nil)
+    sources.target={[101]={T=true}}
+    d,e,kind=timer(101,0,0,nil,"target",10);eq(e,20);eq(kind,"summon estimate (aura event)")
+    d,e,kind=timer(101,0,0,nil,"target",20);eq(e,0);eq(kind,nil)
+    eq(clocks,0);timer(101,5,12,nil,"target");eq(clocks,1)
+end)
+
+test('BigDebuffs extra buff slots reuse sorted aura metadata',function()
+    local reads,guids,clocks=0,0,0
+    local db={active=true,db={profile={raidFrames={enabled=true,increaseBuffs=true}}},ShowInRaids=function() return true end,
+        ResolveSpell=function() end}
+    local assigned={}
+    local hook=aceSlice("BigDebuffs/BigDebuffs.lua",
+        'HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)',"-- Legion nameplates",
+        "local BigDebuffs,UnitBuff,UnitGUID,GetTime,assigned=...; local hook; local HookIfAvailable=function(_,fn) hook=fn end; local SafeFrame=function() return true end; local UnitIsPlayer=function() return true end; local UnitIsConnected=function() return true end; local UnitIsDeadOrGhost=function() return false end; local HideExtraBuffs=function() end; local CompactUnitFrame_UtilShouldDisplayBuff=function() return true end; local CompactUnitFrame_UtilIsBossAura=function() return false end; local CompactUnitFrame_UtilSetBuff=function(button,unit,index) assigned[#assigned+1]=index end; local AuraTime=function(v) return type(v)=='number' and v>=0 end; local IsNonAura=function() return false end; local wipe=function(t) for k in pairs(t) do t[k]=nil end end; local MAX_BUFFS=6; local SetCountdown=function() end; local TotemTime=function(id,d,e,caster,unit,now) assert(now==10);assert(caster=='caster'..id);return d,e end",
+        "return hook",db,function(_,i) reads=reads+1;if i<=5 then return "Buff",nil,1,nil,nil,20,30+i,"caster"..i,nil,nil,i,true end end,
+        function() guids=guids+1;return "G" end,function() clocks=clocks+1;return 10 end,assigned)
+    local function button()
+        return {Hide=function() end,cooldown={SetCooldown=function(self,start,d) self.start,self.duration=start,d end,Show=function() end,Hide=function() end}}
+    end
+    local f={displayedUnit="party1",buffFrames={},bdExtraBuffs={[4]=button(),[5]=button(),[6]=button()},optionTable={displayBuffs=true},maxBuffs=3}
+    hook(f)
+    eq(reads,6);eq(guids,1);eq(clocks,1)
+    eq(assigned[1],5);eq(assigned[2],4)
+    eq(f.bdExtraBuffs[4].cooldown.start,15);eq(f.bdExtraBuffs[5].cooldown.start,14)
+end)
+
 print('Integration contracts: '..count..' passed')
