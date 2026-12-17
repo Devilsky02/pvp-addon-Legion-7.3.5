@@ -1,5 +1,5 @@
 --[[ $Id: CallbackHandler-1.0.lua 1298 2022-12-12 15:10:10Z nevcairiel $ ]]
-local MAJOR, MINOR = "CallbackHandler-1.0", 8
+local MAJOR, MINOR = "CallbackHandler-1.0", 9
 local CallbackHandler = UwowCompatLibStub:NewLibrary(MAJOR, MINOR)
 
 if not CallbackHandler then return end -- No upgrade needed
@@ -52,6 +52,20 @@ function CallbackHandler.New(_self, target, RegisterName, UnregisterName, Unregi
 	local events = setmetatable({}, meta)
 	local registry = { recurse=0, events=events }
 
+    local function Install(event, object, func)
+        local callbacks = events[event]
+        local first = not next(callbacks)
+        callbacks[object] = func
+        if first and registry.OnUsed then
+            local ok, err = pcall(registry.OnUsed, registry, target, event)
+            if not ok then
+                callbacks[object] = nil
+                return false, err
+            end
+        end
+        return true
+    end
+
 	-- registry:Fire() - fires the given event/message into the registry
 	function registry:Fire(eventname, ...)
 		if not rawget(events, eventname) or not next(events[eventname]) then return end
@@ -64,18 +78,14 @@ function CallbackHandler.New(_self, target, RegisterName, UnregisterName, Unregi
 
 		if registry.insertQueue and oldrecurse==0 then
 			-- Something in one of our callbacks wanted to register more callbacks; they got queued
-			for event,callbacks in pairs(registry.insertQueue) do
-				local first = not rawget(events, event) or not next(events[event])	-- test for empty before. not test for one member after. that one member may have been overwritten.
-				for object,func in pairs(callbacks) do
-					events[event][object] = func
-					-- fire OnUsed callback?
-					if first and registry.OnUsed then
-						registry.OnUsed(registry, target, event)
-						first = nil
-					end
-				end
-			end
-			registry.insertQueue = nil
+            local queue = registry.insertQueue
+            registry.insertQueue = nil
+            for event, callbacks in pairs(queue) do
+                for object, func in pairs(callbacks) do
+                    local ok, err = Install(event, object, func)
+                    if not ok then geterrorhandler()(err) end
+                end
+            end
 		end
 	end
 
@@ -90,8 +100,6 @@ function CallbackHandler.New(_self, target, RegisterName, UnregisterName, Unregi
 		end
 
 		method = method or eventname
-
-		local first = not rawget(events, eventname) or not next(events[eventname])	-- test for empty before. not test for one member after. that one member may have been overwritten.
 
 		if type(method) ~= "string" and type(method) ~= "function" then
 			error("Usage: "..RegisterName.."(\"eventname\", \"methodname\"): 'methodname' - string or function expected.", 2)
@@ -133,11 +141,8 @@ function CallbackHandler.New(_self, target, RegisterName, UnregisterName, Unregi
 		if events[eventname][self] or registry.recurse<1 then
 		-- if registry.recurse<1 then
 			-- we're overwriting an existing entry, or not currently recursing. just set it.
-			events[eventname][self] = regfunc
-			-- fire OnUsed callback?
-			if registry.OnUsed and first then
-				registry.OnUsed(registry, target, eventname)
-			end
+            local ok, err = Install(eventname, self, regfunc)
+            if not ok then error(err, 2) end
 		else
 			-- we're currently processing a callback in this registry, so delay the registration of this new entry!
 			-- yes, we're a bit wasteful on garbage, but this is a fringe case, so we're picking low implementation overhead over garbage efficiency
