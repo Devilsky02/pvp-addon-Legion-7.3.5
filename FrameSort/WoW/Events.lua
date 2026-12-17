@@ -26,7 +26,7 @@ addon.WoW.Events = {
     -- Fired when a pet is created/destroyed which performs a frame layout.
     UNIT_PET = "UNIT_PET",
 
-    -- Retail only even that's fired at the start of each arena match/round when the opponent specs have been loaded.
+    -- Fired when arena preparation opponent specializations have been loaded (including Legion).
     ARENA_PREP_OPPONENT_SPECIALIZATIONS = "ARENA_PREP_OPPONENT_SPECIALIZATIONS",
 
     -- Fires whenever an arena opponent is seen/unseen/killed/removed
