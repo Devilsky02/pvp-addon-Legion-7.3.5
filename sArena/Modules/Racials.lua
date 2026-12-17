@@ -160,10 +160,14 @@ end
 function sArenaFrameMixin:CorrectAdaptationFallback(spellID)
     if adaptation[spellID] and (self.trinketObservedCast == 195710 or adaptation[self.trinketObservedCast]) and self.trinketObservedAt then
         local ending = self.trinketObservedAt + 60
-        if self.trinketApiEnd and self.trinketApiEnd > ending and (self.trinketApiStart or 0) <= self.trinketObservedAt + 2 then
+        -- Only correct timing samples associated with this observed proc.
+        -- A later racial shared lockout is an independent timing source.
+        if self.trinketApiEnd and self.trinketApiEnd > ending and self.trinketApiStart
+            and math.abs(self.trinketApiStart - self.trinketObservedAt) <= 2 then
             self.trinketApiStart, self.trinketApiEnd = self.trinketObservedAt, ending
         end
-        if self.trinketFallbackEnd and self.trinketFallbackEnd > ending then
+        if self.trinketFallbackEnd and self.trinketFallbackEnd > ending
+            and self.trinketFallbackStart == self.trinketObservedAt then
             self.trinketFallbackStart, self.trinketFallbackEnd = self.trinketObservedAt, ending
             if ending > GetTime() then self.Trinket.Cooldown:SetCooldown(self.trinketObservedAt, 60)
             else self.Trinket.Cooldown:Clear() end
