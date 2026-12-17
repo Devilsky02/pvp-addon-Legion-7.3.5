@@ -694,4 +694,60 @@ test('sArena portrait restores class and notifies BigDebuffs after control expir
     f:FindAura()
     eq(f.currentAuraSpellID,642)
 end)
+
+-- Execute the real deferred layout, mouse and preview paths. Protected
+-- operations in this harness fail immediately if called during combat.
+local locked,instance=false,"none"
+InCombatLockdown=function() return locked end
+IsInInstance=function() return instance~="none",instance end
+local queueDB={profile={currentLayout="BlizzArena"}}
+local secureCalls=0
+local function safe() assert(not locked,"protected operation during combat");secureCalls=secureCalls+1 end
+slice('sArena/sArena.lua','function sArenaMixin:QueueLayout(layout)','function sArenaMixin:Initialize()', 'local db=...',queueDB)
+slice('sArena/sArena.lua','function sArenaMixin:SetMouseState(state)','function sArenaFrameMixin:OnLoad(', '')
+slice('sArena/sArena.lua','function sArenaMixin:OnEvent(event, ...)','local function ChatCommand(input)', 'local db, UpdateBlizzVisibility = ...',queueDB,safe)
+load('sArena/Modules/Test.lua')
+local function secureOwner()
+    local o=setmetatable({testing=true,db=queueDB,events={},layoutsApplied={}}, {__index=sArenaMixin})
+    function o:RegisterEvent(event) self.events[event]=true end
+    function o:UnregisterEvent(event) self.events[event]=nil end
+    function o:PrepareSecureVisibility() safe() end
+    function o:SetLayout(_,layout) safe();self.layoutsApplied[#self.layoutsApplied+1]=layout;assert(not self.testing,"preview must be hidden before layout is applied") end
+    local function mouse() return {EnableMouse=function(self,value) safe();self.value=value end} end
+    for i=1,3 do o["arena"..i]={CastBar=mouse(),Stun=mouse(),SpecIcon=mouse(),Trinket=mouse(),Racial=mouse(),OnEvent=function(self,event) safe();eq(event,"PLAYER_ENTERING_WORLD");self.dismissed=true end} end
+    return o
+end
+test('sArena deferred protected operations preserve explicit layout and dismiss preview after combat',function()
+    local o=secureOwner()
+    locked=true;instance="none"
+    local before=secureCalls
+    o:QueueLayout("Xaryu")
+    o:QueueLayout()
+    eq(o.pendingLayout,"Xaryu")
+    o:QueueLayout("BlizzTourney")
+    o:QueueLayout()
+    eq(o.pendingLayout,"BlizzTourney")
+    o:SetMouseState(true);o:SetMouseState(false)
+    o:HideTest()
+    eq(o.pendingHideTest,true);eq(o.testing,true);eq(o.pendingMouse,false)
+    o:OnEvent("PLAYER_REGEN_ENABLED")
+    eq(secureCalls,before);eq(o.events.PLAYER_REGEN_ENABLED,true)
+    locked=false
+    o:OnEvent("PLAYER_REGEN_ENABLED")
+    eq(o.testing,false);eq(o.pendingHideTest,nil);eq(o.pendingLayout,nil);eq(o.pendingMouse,nil)
+    eq(#o.layoutsApplied,1);eq(o.layoutsApplied[1],"BlizzTourney")
+    for i=1,3 do eq(o["arena"..i].dismissed,true);eq(o["arena"..i].CastBar.value,false) end
+    eq(o.events.PLAYER_REGEN_ENABLED,nil)
+end)
+test('sArena world transition cancels stale preview dismissal and never hides live arena as a preview',function()
+    local o=secureOwner()
+    locked=true;instance="none";o:HideTest();eq(o.pendingHideTest,true)
+    locked=false;instance="arena"
+    o:OnEvent("PLAYER_ENTERING_WORLD")
+    eq(o.pendingHideTest,nil);eq(o.testing,false)
+    o:HideTest()
+    for i=1,3 do eq(o["arena"..i].dismissed,nil) end
+    eq(o.events.COMBAT_LOG_EVENT_UNFILTERED,true)
+    instance="none"
+end)
 print('Integration contracts: '..count..' passed')
