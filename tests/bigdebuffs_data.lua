@@ -163,7 +163,7 @@ local c=assert(source:find("local function InterruptEventSpell(",1,true))
 local d=assert(source:find("local function CombatLogOnEvent(",c,true))
 local e=assert(source:find("local function SelectInterrupt(",1,true))
 local f=assert(source:find("function BigDebuffs:UNIT_AURA_ALL_UNITS()",e,true))
-assert(loadstring(source:sub(a,b-1)..source:sub(c,d-1)..source:sub(e,f-1),"@BigDebuffs/interrupts"))()
+assert(loadstring(source:sub(a,b-1)..source:sub(first,source:find("-- Only known persistent totem auras.",first,true)-1)..source:sub(c,d-1)..source:sub(e,f-1),"@BigDebuffs/interrupts"))()
 B.active=true
 B.UpdateGUID=function() end
 B.FindInterruptUnit=function() end
@@ -209,4 +209,62 @@ eq(#B.units.victim.interruptPackets,32)
 kick(212,3000,"SPELL_INTERRUPT","rogue","victim",1766,4)
 eq(#B.units.victim.interruptPackets,1)
 print("PASS interrupted school isolation, exact interleaved packet deduplication, visibility, expiry and miss handling")
+
+-- Channel fallback needs a unique cast, interrupt and premature stop.
+local queued={}
+C_Timer={After=function(delay,fn) queued[#queued+1]=fn end}
+B.cleuRegistered=true
+guids.target="victim"
+local function startChannel(t)
+    clock=t
+    B.units={};B.channelEvidence={};B.recentInterrupt={};queued={}
+    B.FindInterruptUnit=function() return "target" end
+    UnitChannelInfo=function() return "Channel","Rank","Display","Texture",t*1000,(t+3)*1000,false,false end
+    B:ChannelStarted(nil,"target")
+    -- No unit identity is needed for these baseline-duration tests.
+    B.FindInterruptUnit=function() end
+    assert(B.channelEvidence.victim)
+end
+local function interrupted(t)
+    clock=t;B:ChannelInterrupted(nil,"target");B:ChannelStopped(nil,"target")
+end
+local function flush(t)
+    clock=t
+    local callbacks=queued;queued={}
+    for _,fn in ipairs(callbacks) do fn() end
+end
+startChannel(300)
+kick(300.1,4000,"SPELL_CAST_SUCCESS","rogue","victim",1766,4)
+interrupted(300.15)
+kick(300.2,4000,"SPELL_CAST_SUCCESS","rogue","victim",1766,4)
+eq(B.channelEvidence.victim.castAt,300.1)
+interrupted(300.25)
+eq(B.channelEvidence.victim.interrupted,300.15)
+eq(B.channelEvidence.victim.stopped,300.15)
+flush(300.4)
+eq(B.units.victim.locks[0].expires,305.1)
+-- Real school evidence replaces the inferred unknown-school lock.
+kick(300.45,4001,"SPELL_INTERRUPT","rogue","victim",1766,4)
+eq(B.units.victim.locks[0],nil)
+assert(B.units.victim.locks[4])
+
+startChannel(310)
+kick(310.1,4010,"SPELL_CAST_SUCCESS","rogue","victim",1766,4)
+interrupted(310.15)
+kick(310.2,4011,"SPELL_CAST_SUCCESS","rogue","victim",1766,4)
+flush(310.4)
+eq(B.units.victim,nil)
+startChannel(320)
+kick(320.1,4020,"SPELL_CAST_SUCCESS","rogue","victim",1766,4)
+interrupted(320.15)
+kick(320.2,4021,"SPELL_MISSED","rogue","victim",1766,4)
+flush(320.4)
+eq(B.units.victim,nil)
+startChannel(330)
+kick(330.1,4030,"SPELL_CAST_SUCCESS","rogue","victim",1766,4)
+interrupted(330.15)
+B.channelEvidence.victim.ends=330.2
+flush(330.4)
+eq(B.units.victim,nil)
+print("PASS channel fallback preserves first evidence, rejects competing casts and misses, revalidates delayed callback")
 
