@@ -77,7 +77,12 @@ local Run = [=[
     end
     self:RunAttribute("JournalBegin","Enemy")
     for _,p in ipairs(plans) do
-        if p.Move and not self:RunAttribute("JournalAdd",p.Frame,"CENTER","$parent","CENTER",p.X,p.Y) then self:RunAttribute("JournalCommit"); return false end
+        if p.Move then
+            FSJournalInput=newtable()
+            FSJournalInput.F=p.Frame; FSJournalInput.NP="CENTER"; FSJournalInput.NR="$parent"
+            FSJournalInput.NRP="CENTER"; FSJournalInput.NX=p.X; FSJournalInput.NY=p.Y
+            if not self:RunAttribute("JournalAdd") then self:RunAttribute("JournalCommit"); return false end
+        end
     end
     self:RunAttribute("JournalArm")
     for _,p in ipairs(plans) do if p.Move then p.Frame:ClearAllPoints() end end
