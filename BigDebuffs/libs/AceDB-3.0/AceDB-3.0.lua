@@ -280,13 +280,13 @@ local function validateSavedSections(sv)
         if type(section) == "table" and name ~= "global" then
             for key, value in pairs(section) do
                 if name == "profileKeys" then
-                    if type(value) ~= "string" or value == "" then
+                    if type(value) ~= "string" then
                         local backup = sv.__UwowCompatRecovery
                         if type(backup) ~= "table" then backup = {}; sv.__UwowCompatRecovery = backup end
                         backup[#backup+1] = {path=name.."/"..tostring(key), value=value}
                         section[key] = nil
                     end
-                elseif name == "profiles" and (type(key) ~= "string" or key == "") then
+                elseif name == "profiles" and type(key) ~= "string" then
                     local backup = sv.__UwowCompatRecovery
                     if type(backup) ~= "table" then backup = {}; sv.__UwowCompatRecovery = backup end
                     backup[#backup+1] = {path=name.."/"..tostring(key), value=value}
