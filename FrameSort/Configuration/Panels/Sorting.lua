@@ -8,8 +8,8 @@ local fsModules = addon.Modules
 local fsInspector = addon.Modules.Inspector
 local L = addon.Locale.Current
 local verticalSpacing = fsConfig.VerticalSpacing
-local horizontalSpacing = fsConfig.HorizontalSpacing * 1.5
-local labelWidth = 50
+local horizontalSpacing = fsConfig.HorizontalSpacing * 1.25
+local labelWidth = 85
 local M = {}
 fsConfig.Panels.Sorting = M
 
