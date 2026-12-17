@@ -89,6 +89,9 @@ local JournalVerify = [=[
         local p,r,rp,x,y=f:GetPoint(1)
         if f:GetNumPoints()~=1 or p~=e.NP or r~=e.NR or rp~=e.NRP or type(x)~="number" or type(y)~="number" or math.abs(x-e.NX)>0.01 or math.abs(y-e.NY)>0.01 then
             self:SetAttribute("RecoveryBlocked",true)
+            -- Disable positional actions immediately; the next state tick may
+            -- not yet have run recovery, and the visual order is uncertain.
+            self:RunAttribute("JournalDisableTargets")
             return false
         end
     end
@@ -260,12 +263,21 @@ local DirtyUnit = [=[
     end
 ]=]
 local DirtyVisibility = [=[
+    -- A visibility change must never start a second journal over a failed move.
+    if control:GetAttribute("JournalPending") then
+        control:SetAttribute("state-framesort-run", "dirty")
+        return
+    end
     if not control:GetAttribute("Busy") and not control:GetAttribute("RecoveryBlocked") then
         if control:GetAttribute("ArenaDynamicEnabled") and strmatch(self:GetName() or "", "^sArenaEnemyFrame%d+$") and SecureCmdOptionParse("[combat] combat; peace")=="combat" then
             -- Native OnShow/OnHide runs after visibility changes. Keep secure
             -- enemy target buttons aligned immediately, not one tick later.
             control:SetAttribute("Busy", true)
             local changed=control:RunAttribute("SortArenaDynamic")
+            if control:GetAttribute("JournalPending") then
+                control:SetAttribute("state-framesort-run", "dirty")
+                return
+            end
             control:SetAttribute("Busy", false)
             if changed then control:CallMethod("OnSecureSorted") end
         end
@@ -447,6 +459,10 @@ function M:Disarm()
             log:Error("Secure anchor recovery pending: %s",tostring(err or "layout changed"))
             return false
         end
+        pendingNotification = true
+        units:InvalidateCache()
+        frameUtil:InvalidatePass()
+        compare:InvalidateUnitMetadata()
     end
     for _,entry in ipairs(recoveryButtons) do
         local b=entry.Button
