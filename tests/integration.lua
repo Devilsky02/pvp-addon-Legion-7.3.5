@@ -2994,4 +2994,72 @@ test('sArena secure visibility retries incomplete drivers and stays inactive unt
     for _,key in ipairs(keys) do _G[key]=old[key] end
 end)
 
+
+test('FrameSort macro changes coalesce into a full rescan of current slots',function()
+    local locked=false
+    local nextFrame,editHook,eventHook,deferred
+    local queued,runs,disarms,edits=0,0,0,0
+    local macros={[1]="FS old",[2]="ordinary"}
+    local failResult
+    local wow={InCombatLockdown=function() return locked end,GetTimePreciseSec=function() return 1 end,
+        GetMacroInfo=function(id) assert(type(id)=="number" and id>=1 and id<=3);return nil,nil,macros[id] end,
+        EditMacro=function(id,_,_,body)
+            assert(not locked);edits=edits+1
+            if failResult then return failResult end
+            macros[id]=body;editHook(id);eventHook();return id
+        end,
+        hooksecurefunc=function(name,fn) eq(name,"EditMacro");editHook=fn end,
+        CreateFrame=function() return {SetScript=function(_,_,fn) eventHook=fn end,RegisterEvent=function() end} end}
+    local a={WoW={Api=wow,Events={UPDATE_MACROS="UPDATE_MACROS"},Unit={IsPet=function() return false end}},
+        Collections={},Scheduling={Scheduler={RunNextFrame=function(_,fn) queued=queued+1;nextFrame=fn end}},
+        Modules={Macro={Parser={IsFrameSortMacro=function(_,body) return body:sub(1,2)=="FS" end,
+            GetNewBody=function() return "FS correct" end,CombatDependencies=function() return true,false end}},
+            Sorting={SortedUnits={FriendlyUnits=function() return {"player"} end,ArenaUnits=function() return {} end},
+                Secure={InCombat={Disarm=function() disarms=disarms+1;return not locked end}}}},
+        Logging={Log={Debug=function() end,Error=function() end}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/Modules/Macro/Macro.lua","FrameSort",a)
+    local m=a.Modules.Macro;m.MaxMacros=3;m:Init()
+    function a.Modules:Run()
+        runs=runs+1
+        if locked then deferred=function() m:Run() end else m:Run() end
+    end
+    m:Run();eq(macros[1],"FS correct");eq(m:IsReadyForCombat(),true);eq(queued,0)
+    locked=true;editHook(1);eventHook();editHook("macro name")
+    eq(queued,1);eq(m:IsReadyForCombat(),false)
+    macros[1]="ordinary";macros[2]="FS moved"
+    nextFrame();eq(runs,1);eq(edits,1);assert(deferred)
+    locked=false;deferred();eq(macros[1],"ordinary");eq(macros[2],"FS correct")
+    eq(m:IsReadyForCombat(),true);eq(m:AllowsDynamicCombat("Friendly"),false);eq(m:AllowsDynamicCombat("Enemy"),true)
+    eq(queued,1);eq(edits,2)
+    macros[2]="FS old";failResult=0;m:Run();eq(m:IsReadyForCombat(),false);eq(macros[2],"FS old")
+    assert(disarms>=3)
+end)
+
+test('FrameSort disarm preserves inaccessible recovery buttons for a later safe retry',function()
+    local locked=true
+    local forbidden=true
+    local blocked={attrs={FSRecoveryDisabled=true}}
+    local available={attrs={FSRecoveryDisabled=true}}
+    local function setup(b)
+        function b:GetAttribute(k) assert(not locked);assert(not (self==blocked and forbidden));return self.attrs[k] end
+        function b:SetAttribute(k,v) assert(not locked);assert(not (self==blocked and forbidden));self.attrs[k]=v end
+    end
+    setup(blocked);setup(available)
+    local manager={GetAttribute=function() return false end}
+    local recovery={{Button=blocked,Type="target"},{Button=available,Type="focus"}}
+    local writes={}
+    local disarm,pending=aceSlice("FrameSort/Modules/Sorting/SecureInCombat.lua","function M:Disarm()","function M:Prepare()",
+        "local wow,manager,recoveryButtons,frameUtil,Set=...;local M={};local log={Error=function() end};local sorting={Secure={}};local prepared={}",
+        "return M.Disarm,function() return #recoveryButtons end",
+        {InCombatLockdown=function() return locked end},manager,recovery,
+        {IsForbidden=function(_,b) return b==blocked and forbidden end},
+        function(k,v) assert(not locked);writes[k]=v end)
+    eq(disarm(),false);eq(pending(),2);eq(available.attrs.type,nil)
+    locked=false;eq(disarm(),false);eq(pending(),1);eq(available.attrs.type,"focus")
+    eq(available.attrs.FSRecoveryDisabled,nil);eq(blocked.attrs.FSRecoveryDisabled,true);eq(next(writes),nil)
+    forbidden=false;eq(disarm(),true);eq(pending(),0);eq(blocked.attrs.type,"target");eq(blocked.attrs.FSRecoveryDisabled,nil)
+    eq(writes.FriendlyCount,0);eq(writes.EnemyCount,0)
+end)
+
 print('Integration contracts: '..count..' passed')

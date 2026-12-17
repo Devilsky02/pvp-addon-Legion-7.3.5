@@ -13,6 +13,7 @@ local readyForCombat = false
 local hasFsMacros = false
 local friendlyMacros, enemyMacros = false, false
 local eventFrame = nil
+local rescanQueued = false
 ---@type table<number, boolean>
 local isFsMacroCache = {}
 ---@class MacroModule: IInitialise
@@ -46,7 +47,7 @@ local function Rewrite(id, friendlyUnits, enemyUnits)
     isSelfEditingMacro = true
     local ok, newId = pcall(wow.EditMacro, id, nil, nil, newBody)
     isSelfEditingMacro = false
-    if not ok or not newId then return false, true, id, false end
+    if not ok or type(newId) ~= "number" or newId < 1 or newId > M.MaxMacros or newId % 1 ~= 0 then return false, true, id, false end
     local _, _, actual = wow.GetMacroInfo(newId)
     return true, true, newId, actual == newBody
 end
@@ -108,36 +109,26 @@ local function ScanMacros()
     fsLog:Debug("Update macros took %fms, %d updated.", (stop - start) * 1000, updatedCount)
 end
 
-local function OnEditMacro(id, _, _, _)
-    -- prevent recursion from EditMacro hook
-    if isSelfEditingMacro or type(id) ~= "number" then
-        return
-    end
-
-    readyForCombat = false
-    addon.Modules.Sorting.Secure.InCombat:Disarm()
-    fsScheduler:RunWhenCombatEnds(function()
-        local updated = UpdateMacro(id, nil, nil, true)
-
-        if updated then
-            fsLog:Debug("Updated macro: %s", id)
-        end
-    end, "EditMacro" .. id)
-end
-
-local function OnUpdateMacros()
-    -- if the event was triggered by us, then ignore it
-    if isSelfEditingMacro then
-        return
-    end
-
-    -- someone else has edited a macro
-    -- invalidate our cache as ids may have all completely changed
-    -- macro "ids" aren't really an id, just the index they are visually displayed in the macro window
-    -- therefore simply creating or deleting 1 macro can change a lot of ids
+local function QueueRescan()
     isFsMacroCache = {}
     readyForCombat = false
     addon.Modules.Sorting.Secure.InCombat:Disarm()
+    if rescanQueued then return end
+    rescanQueued = true
+    -- Macro indices may shift before deferred work runs. Recompute against
+    -- the current complete list and restore secure readiness in runner order.
+    fsScheduler:RunNextFrame(function()
+        rescanQueued = false
+        addon.Modules:Run()
+    end)
+end
+
+local function OnEditMacro()
+    if not isSelfEditingMacro then QueueRescan() end
+end
+
+local function OnUpdateMacros()
+    if not isSelfEditingMacro then QueueRescan() end
 end
 
 function M:AllowsDynamicCombat(side)
