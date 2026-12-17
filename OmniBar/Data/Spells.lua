@@ -512,6 +512,7 @@ OmniBar.cooldowns = {
 		[153626] = { duration = 20, class = "MAGE", specID = { 62 } }, -- Arcane Orb
 		[157980] = { duration = 25, class = "MAGE", specID = { 62 } }, -- Supernova
 		[195676] = { duration = 30, class = "MAGE", specID = { 62 } }, -- Displacement
+			[212801] = { parent = 195676 }, -- Displacement (Shimmer variant, Legion)
 		[198158] = { duration = 60, class = "MAGE", specID = { 62 } }, -- Mass Invisibility
 		[205025] = { duration = 60, class = "MAGE", specID = { 62 } }, -- Presence of Mind
 		[224968] = { duration = 60, class = "MAGE", specID = { 62 } }, -- Mark of Aluneth

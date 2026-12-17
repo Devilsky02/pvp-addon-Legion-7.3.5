@@ -121,3 +121,42 @@ checkReduction(268,true,121253,nil,{[115399]=4})
 checkReduction(268,true,100780,nil,{[115399]=1})
 print("PASS Black Ox Brew reduction triggers in both addons")
 
+-- The Shimmer form must track Displacement itself as well as its charge refund.
+assert(O.cooldowns[212801] and O.cooldowns[212801].parent==195676)
+assert(O:GetDuration(212801,62)==O:GetDuration(195676,62))
+local function castAndEffects(s,id,now,stamp)
+    local c,duplicate=E:Cast(s,id,now,stamp,s.guid,s.spec)
+    if not duplicate then E:Effects(s,id,now,function() end,stamp,s.guid) end
+    return c,duplicate
+end
+for _,order in ipairs({{195676,212801},{212801,195676}}) do
+    local s=E:Get({zone="arena"},"mage",100)
+    s.spec=62
+    local blink=assert(E:Cast(s,212653,100,1,"mage",62))
+    E:Cast(s,212653,101,2,"mage",62)
+    assert(blink.spent==2)
+    local disp=assert(castAndEffects(s,order[1],102,3))
+    assert(s.spells[195676]==disp and disp.finish==132 and blink.spent==1)
+    local again,duplicate=castAndEffects(s,order[2],102,3)
+    assert(again==disp and duplicate==true and blink.spent==1)
+end
+print("PASS Displacement tracks both variants and refunds only one Shimmer charge per paired packet")
+-- Demon Reborn: manual Metamorphosis only, with observed talent evidence.
+for _,talented in ipairs({false,true}) do
+    local s=E:Get({zone="arena"},"dh",100)
+    s.spec=577
+    for _,id in ipairs({198013,179057,212800,196555}) do
+        s.spells[id]={key=id,id=id,spent=1,max=1,duration=60,finish=160}
+    end
+    if talented then E:Aura(s,193897,true,100) end
+    E:Effects(s,162264,101,function() end,1,"dh")
+    for _,id in ipairs({198013,179057,212800}) do assert(s.spells[id].finish==160) end
+    E:Effects(s,191427,102,function() end,2,"dh")
+    for _,id in ipairs({198013,179057,212800}) do
+        if talented then assert(s.spells[id].finish==nil and s.spells[id].spent==0)
+        else assert(s.spells[id].finish==160) end
+    end
+    assert(s.spells[196555].finish==160)
+end
+print("PASS Demon Reborn resets Eye Beam, Chaos Nova and Blur only on manual Metamorphosis with talent evidence")
+
