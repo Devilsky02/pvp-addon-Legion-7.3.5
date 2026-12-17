@@ -3104,4 +3104,54 @@ test('ATT dropdown labels remain independent when the shared list belongs to ano
     env.MSA_DropDownMenu_SetSelectedValue(class,"ROGUE");eq(class.label,"Rogue")
 end)
 
+
+test('BigDebuffs Flow layout measures both sides of the alignment line and nested height',function()
+    local layout
+    local ace={RegisterLayout=function(_,name,fn) eq(name,"Flow");layout=fn end}
+    aceSlice("BigDebuffs/libs/AceGUI-3.0/AceGUI-3.0.lua",'AceGUI:RegisterLayout("Flow",',"-- Get alignment method",
+        "local AceGUI=...;local math_max,math_min=math.max,math.min;local safelayoutcall=function(o,m,...) o[m](o,...) end;local safecall=function(fn,...) fn(...) end",
+        "",ace)
+    local reported
+    local content={width=420,obj={LayoutFinished=function(_,_,h) reported=h end}}
+    local function widget(w,h,offset,widthMode)
+        local frame={width=w,height=h,points={}}
+        function frame:ClearAllPoints() self.points={} end
+        function frame:Show() end
+        function frame:SetPoint(point,rel,relpoint,x,y)
+            eq(rel,content);self.points[point]={x=x or 0,y=y or 0}
+        end
+        local child={frame=frame,alignoffset=offset,width=widthMode}
+        function child:SetWidth(value) frame.width=value end
+        return child
+    end
+    local a=widget(200,44,26)
+    local b=widget(200,48,26)
+    local c=widget(200,60,5)
+    local d=widget(200,40,35)
+    local e=widget(10,20,nil,"fill")
+    function e:DoLayout() self.frame.height=75 end
+    local f=widget(10,24,12)
+    layout(content,{a,b,c,d,e,f})
+    local function top(x) return -x.frame.points.TOPLEFT.y end
+    local function bottom(x) return top(x)+x.frame.height end
+    eq(top(a),top(b));eq(b.frame.points.TOPLEFT.x,200)
+    eq(top(c)+5,top(d)+35)
+    assert(top(d)>=math.max(bottom(a),bottom(b))+3)
+    assert(top(e)>=math.max(bottom(c),bottom(d))+3)
+    eq(e.frame.width,420);eq(top(f),bottom(e)+3)
+    eq(reported,bottom(f))
+    content.width=210
+    layout(content,{a,b,c,d,e,f})
+    eq(b.frame.points.TOPLEFT.x,0)
+    assert(top(b)>=bottom(a)+3);eq(e.frame.width,210)
+end)
+
+test('BigDebuffs dropdown reserves space below its title and aligns with labeled sliders',function()
+    local self={label={SetText=function(o,v) o.text=v end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end},
+        dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={},SetHeight=function(o,h) o.height=h end}
+    local setLabel=aceSlice("BigDebuffs/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text)","-- exported\n\tlocal function SetValue(self, value)","","return SetLabel")
+    setLabel(self,"Font");eq(self.dropdown.top,-18);eq(self.height,44);eq(self.alignoffset,26);eq(self.label.shown,true)
+    setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
+end)
+
 print('Integration contracts: '..count..' passed')
