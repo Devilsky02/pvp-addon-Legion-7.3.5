@@ -333,7 +333,7 @@ function E:TargetAura(bar,s,id,dest,active,now)
             end
         else
             local g=s.guardian
-            if not g or g.dest~=dest then return end
+            if not g or g.dest~=dest or g.removed then return end
             if self:HasAura(s,200209,now) and now-g.at>=9.8 and now-g.at<=10.5 then
                 g.removed=now; bar.guardianPending=true
             else s.guardian=nil end
