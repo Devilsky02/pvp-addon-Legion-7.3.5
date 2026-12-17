@@ -17,7 +17,7 @@ local M = {
 }
 addon.Modules.Sorting.Comparer = M
 
-local cachedRoleLookup, cachedSpecLookup, cachedClassLookup
+local cachedRoleLookup, cachedSpecLookup, cachedClassLookup, cachedDpsClassLookup
 
 -- Per-unit metadata for one pass of the runner. A pass sorts the frames, then targeting and
 -- macros ask for the same units again, and nothing about a unit can change in between. Outside a
@@ -29,8 +29,8 @@ local inPass = false
 ---@return { [number]: number } specOrderLookup
 ---@return { [number]: number } classTypeOrderLookup
 local function Ordering()
-    if cachedRoleLookup and cachedSpecLookup and cachedClassLookup then
-        return cachedRoleLookup, cachedSpecLookup, cachedClassLookup
+    if cachedRoleLookup and cachedSpecLookup and cachedClassLookup and cachedDpsClassLookup then
+        return cachedRoleLookup, cachedSpecLookup, cachedClassLookup, cachedDpsClassLookup
     end
 
     local config = addon.DB.Options.Sorting.Ordering
@@ -114,11 +114,19 @@ local function Ordering()
         return math.min(newValue, existingValue or 99)
     end)
 
+    local dpsClassLookup = {}
+    for _, spec in ipairs(specs.Specs) do
+        if spec.Type ~= specs.Type.Tank and spec.Type ~= specs.Type.Healer then
+            local order = config[specs:SpecTypeKey(spec.Type)]
+            dpsClassLookup[spec.ClassId] = math.min(order or 99, dpsClassLookup[spec.ClassId] or 99)
+        end
+    end
+    cachedDpsClassLookup = dpsClassLookup
     cachedRoleLookup = roleLookup
     cachedSpecLookup = specLookup
     cachedClassLookup = classLookup
 
-    return roleLookup, specLookup, classLookup
+    return roleLookup, specLookup, classLookup, dpsClassLookup
 end
 
 function M:CombatOrdering()
@@ -127,11 +135,12 @@ end
 
 local function PrecomputeGlobalMetadata()
     local meta = {}
-    local roleOrderLookup, specOrderLookup, classTypeOrderLookup = Ordering()
+    local roleOrderLookup, specOrderLookup, classTypeOrderLookup, dpsClassLookup = Ordering()
 
     meta.RoleOrderLookup = roleOrderLookup
     meta.SpecOrderLookup = specOrderLookup
     meta.ClassTypeOrderLookup = classTypeOrderLookup
+    meta.DpsClassLookup = dpsClassLookup
 
     return meta
 end
@@ -245,14 +254,20 @@ local function SpecSortKey(data, meta)
     if cached then return unpack(cached, 1, 5) end
     local spec = data.SpecId and fsSpec:GetSpecInfo(data.SpecId)
     local role = data.Role
+    local R = wowEx.Role
+    if role ~= R.Tank and role ~= R.Healer and role ~= R.Dps then role = nil end
+    if spec and data.ClassId and spec.ClassId ~= data.ClassId then spec = nil end
+    local specRole = spec and (spec.Type == fsSpec.Type.Tank and R.Tank or spec.Type == fsSpec.Type.Healer and R.Healer or R.Dps)
+    -- Assigned role takes precedence over incompatible cached specialization.
+    if role and specRole and role ~= specRole then spec = nil; specRole = nil end
+    role = role or specRole
     local assigned = role and meta.RoleOrderLookup[role]
     local key = spec and fsSpec:SpecTypeKey(spec.Type)
     local config = addon.DB.Options.Sorting
-    local order = assigned or (key and config.Ordering[key]) or RoleOrClassTypeOrder(role, data.ClassId, meta) or 99
-    local priority = data.SpecId and meta.SpecOrderLookup[data.SpecId] or 999
-    -- Preserve the author's preference for units with an assigned role.
-    -- A class fallback must not put an unclassified unit before known roles.
-    local hasRole = role == wowEx.Role.Tank or role == wowEx.Role.Healer or role == wowEx.Role.Dps
+    local fallback = role == R.Dps and (meta.DpsClassLookup[data.ClassId] or 99) or RoleOrClassTypeOrder(role, data.ClassId, meta)
+    local order = assigned or (key and config.Ordering[key]) or fallback or 99
+    local priority = spec and meta.SpecOrderLookup[data.SpecId] or 999
+    local hasRole = role ~= nil
     local playerFirst = config.Miscellaneous.PlayerRoleSort == fsConfig.PlayerSortMode.Top and data.IsPlayer and hasRole
     if playerFirst and role == wowEx.Role.Dps then
         -- The option says top of the DPS role, not just top of melee/casters/hunters.
@@ -467,6 +482,7 @@ end
 
 function M:InvalidateCache()
     cachedClassLookup = nil
+    cachedDpsClassLookup = nil
     cachedRoleLookup = nil
     cachedSpecLookup = nil
     M:InvalidateUnitMetadata()
