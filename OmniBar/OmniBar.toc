@@ -1,0 +1,22 @@
+## Interface: 70300
+## Title: OmniBar
+## Notes: Tracks enemy cooldowns
+## Version: v8.1-Legion-1.1.2-UWoW-PvPHotfixAudit6
+## Author: Jordon
+## DefaultState: Enabled
+## SavedVariables: OmniBarDB
+## OptionalDeps: Uwow_AIO_Fix, Masque
+
+#@no-lib-strip@
+embeds.xml
+#@end-no-lib-strip@
+
+locale\locale.xml
+Data\Spells.lua
+Validation.lua
+Data\EnemyRules.lua
+EnemyState.lua
+OmniBar.lua
+OmniBar.xml
+Options.lua
+Diagnostics.lua
