@@ -55,7 +55,7 @@ end
 local function SetValue(auto, slider, box)
     local value = tonumber(auto)
 
-    if not value or value < minSpacing or value > maxSpacing then
+    if not value or value ~= value or value < minSpacing or value > maxSpacing then
         box:SetFontObject("GameFontRed")
         return nil
     end
@@ -102,7 +102,7 @@ local function BuildSpacingOptions(panel, parentAnchor, name, sliderPrefix, spac
             end
 
             local value = SetValue(sliderValue, slider, box)
-            if value then
+            if value and spacing.Horizontal ~= value then
                 spacing.Horizontal = value
                 fsConfig:NotifyChanged()
                 ApplySpacing()
@@ -110,12 +110,12 @@ local function BuildSpacingOptions(panel, parentAnchor, name, sliderPrefix, spac
         end)
 
         box:SetScript("OnTextChanged", function(_, userInput)
-            if not userInput then
+            if systemChange or not userInput then
                 return
             end
 
             local value = SetValue(box:GetText(), slider, box)
-            if value then
+            if value and spacing.Horizontal ~= value then
                 spacing.Horizontal = value
                 fsConfig:NotifyChanged()
                 ApplySpacing()
@@ -145,10 +145,8 @@ local function BuildSpacingOptions(panel, parentAnchor, name, sliderPrefix, spac
                 return
             end
 
-            box:SetText(tostring(sliderValue))
-
             local value = SetValue(sliderValue, slider, box)
-            if value then
+            if value and spacing.Vertical ~= value then
                 spacing.Vertical = value
                 fsConfig:NotifyChanged()
                 ApplySpacing()
@@ -156,13 +154,13 @@ local function BuildSpacingOptions(panel, parentAnchor, name, sliderPrefix, spac
         end)
 
         box:SetScript("OnTextChanged", function(_, userInput)
-            if not userInput then
+            if systemChange or not userInput then
                 return
             end
 
             local value = SetValue(box:GetText(), slider, box)
 
-            if value then
+            if value and spacing.Vertical ~= value then
                 spacing.Vertical = value
                 fsConfig:NotifyChanged()
                 ApplySpacing()
