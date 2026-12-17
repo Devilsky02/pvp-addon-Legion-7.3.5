@@ -464,7 +464,7 @@ function A.combat(...)
   end end
   return
  end
- if target and (id==228696 or id==197912) and event:find('^SPELL_AURA_') then
+ if target and (id==228696 or id==197912 or id==134735) and event:find('^SPELL_AURA_') then
   A.contextSoon=true
   if target.localPlayer then A.requestLocalRefresh() end
  end
@@ -508,7 +508,7 @@ function A.context(m)
  if not active then for i=1,40 do
   local name,_,_,_,_,_,_,_,_,a10,a11=A.call(UnitBuff,m.unit,i); if not name then break end
   local id=type(a11)=='number' and a11 or type(a10)=='number' and a10
-  if id==228696 or id==197912 then active=true;break end
+  if id==228696 or id==197912 or id==134735 then active=true;break end
  end end
  if not active and not m.localPlayer and m.remotePvp and m.remotePvpAt and now()-m.remotePvpAt<45 then active=true end
  local changed=m.pvp~=active or m.pvpInstance~=p;m.pvp,m.pvpInstance=active,p;if not active then m.medallionFallback=nil;m.medallionEvent=nil;m.states[208683]=nil;m.observed[208683]=nil end;if changed then for _,s in pairs(m.states) do s.authoritative=false;s.sampleAt=nil end end;return changed

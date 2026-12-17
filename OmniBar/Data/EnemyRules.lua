@@ -39,7 +39,10 @@ R.reductions = {
 }
 R.holyWords = Set({2050,34861,88625})
 R.deathReset = {[137619]=60,[131894]=15,[206505]=15}
-R.modeAuras = Set({228696,134735}) -- Principles of War / PvP Rules Enabled
+R.modeAuras = Set({228696,134735,197912}) -- Legion PvP context evidence
+-- Only the confirmed honor-talent modifiers used by these event consumers.
+-- Normal talents (e.g. 198054) remain valid outside PvP.
+R.modeScopedEvidence = Set({203283,206431,248443})
 R.auraEvidence = {[200183]=30,[234299]=true,[223819]=true,[205036]=true}
 R.chargeTalents = {[205036]={[122]=2}}
 R.equivalent = {[224668]=231895,[231895]=224668}
