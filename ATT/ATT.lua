@@ -1796,14 +1796,7 @@ function ATT:MergeTable(class ,specID)
 end
 
 function ATT:FindAbilityIcon(ability, id)
-    if not id then return end
-	local icon;
-	if id then
-		icon = GetSpellTexture(id)
-	else
-		 _, _, icon = GetSpellInfo(ability)
-	end
-	return icon
+    if id then return GetSpellTexture(id) end
 end
 
 
