@@ -89,4 +89,83 @@ test('FrameSort isolates failed callback from other addons',function()
     local good=0; sorting:RegisterPostSortCallback(function() good=good+1 end)
     sorting:NotifySorted(); eq(good,1); eq(errors,1)
 end)
+
+-- Test the real sArena provider independently of the post-sort API.
+local providerErrors, providerBugs, calls = 0,0,0
+local providerAddon = {
+    WoW={Frame={},Events={ARENA_OPPONENT_UPDATE='ARENA_OPPONENT_UPDATE',ARENA_PREP_OPPONENT_SPECIALIZATIONS='ARENA_PREP_OPPONENT_SPECIALIZATIONS'},Api={
+        hooksecurefunc=function(object,method,callback)
+            local original=object[method]
+            object[method]=function(self,...)
+                original(self,...); callback(self,...)
+            end
+        end,
+    }},
+    Providers={All={}},Language={LuaEx={}},Logging={Log={
+        Error=function() providerErrors=providerErrors+1 end,
+        Bug=function() providerBugs=providerBugs+1 end,
+    }},
+}
+local function newArenaOwner() return {UpdateFrameSettings=function(self) self.layoutCalls=(self.layoutCalls or 0)+1 end} end
+sArena = newArenaOwner()
+load('FrameSort/Providers/sArena.lua','FrameSort',providerAddon)
+local provider=providerAddon.Providers.sArena
+local goodCallback=function(p,reason) eq(p,provider); assert(type(reason)=='string'); calls=calls+1 end
+test('sArena provider rejects non-functions and deduplicates callbacks',function()
+    provider:RegisterRequestSortCallback(false)
+    provider:RegisterRequestSortCallback({})
+    eq(providerBugs,2)
+    provider:RegisterRequestSortCallback(goodCallback)
+    provider:RegisterRequestSortCallback(goodCallback)
+    provider:ProcessEvent('ARENA_OPPONENT_UPDATE')
+    eq(calls,1)
+end)
+test('sArena provider isolates sort callback errors',function()
+    local delivered=0
+    provider:RegisterRequestSortCallback(function() error('injected provider failure') end)
+    provider:RegisterRequestSortCallback(function() delivered=delivered+1 end)
+    sArena:UpdateFrameSettings()
+    eq(providerErrors,1); eq(delivered,1); eq(calls,2); eq(sArena.layoutCalls,1)
+end)
+test('sArena provider ignores hooks belonging to replaced owner',function()
+    local previous=sArena
+    sArena=newArenaOwner()
+    provider:Init()
+    local before=calls
+    previous:UpdateFrameSettings()
+    eq(calls,before)
+    sArena:UpdateFrameSettings()
+    eq(calls,before+1)
+end)
+
+-- The real enemy cooldown model, with deliberately synthetic durations.
+-- These are engine invariants, not claims about any spell on UWoW.
+OmniBar={enemyRules={durationEvidence={},chargeTalents={},talents={},pvpTalents={},replacements={},artifacts={},priorityArtifact={},priorityAuras={},aliasPairs={},equivalent={},deathReset={}},cooldowns={[900001]={},[900002]={}}}
+function OmniBar:GetDuration(id) return id==900001 and 10 or 60 end
+function OmniBar:GetMaxCharges(id) return id==900001 and 2 or 1 end
+load('OmniBar/EnemyState.lua')
+local engine=OmniBar.enemyEngine
+test('OmniBar charges recharge sequentially and are isolated by GUID',function()
+    local bar={zone='arena'}
+    local a,b=engine:Get(bar,'A',100),engine:Get(bar,'B',100)
+    local c=assert(engine:Cast(a,900001,100,1,'X'))
+    local other=assert(engine:Cast(b,900001,101,2,'X'))
+    engine:Cast(a,900001,102,3,'X')
+    eq(c.spent,2); eq(c.finish,110); eq(other.spent,1); eq(other.finish,111)
+    engine:Advance(c,110); eq(c.spent,1); eq(c.finish,120)
+    engine:Advance(c,120); eq(c.spent,0); eq(c.finish,nil)
+end)
+test('OmniBar duplicate combat-log packet does not consume a second charge',function()
+    local bar={zone='arena'}
+    local s=engine:Get(bar,'A',100)
+    local c=assert(engine:Cast(s,900001,100,1,'X'))
+    local same,duplicate=engine:Cast(s,900001,100,1,'X')
+    eq(same,c); eq(duplicate,true); eq(c.spent,1)
+end)
+test('OmniBar short shared lockout never overwrites a longer active cooldown',function()
+    local bar={zone='arena'}
+    local s=engine:Get(bar,'A',100)
+    local c=assert(engine:Cast(s,900002,100,1,'X'))
+    eq(engine:Lockout(s,900002,105),c); eq(c.finish,160)
+end)
 print('Integration contracts: '..count..' passed')
