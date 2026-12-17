@@ -29,7 +29,15 @@ local validPoints = { TOP=true, BOTTOM=true, LEFT=true, RIGHT=true, CENTER=true,
 -- deliberately NOT an atomic transaction: Legion does not expose pcall/xpcall
 -- inside restricted snippets. Never replay anchors over a third-party change.
 local JournalAdd = [=[
-    local f,np,nr,nrp,nx,ny = ...
+    -- Legion scrubs non-scalar RunAttribute arguments. Keep restricted
+    -- handles in the manager's shared restricted environment instead.
+    local input=FSJournalInput
+    FSJournalInput=nil
+    if not input or not FSJournal then return false end
+    local f,np,nr,nrp,nx,ny=input.F,input.NP,input.NR,input.NRP,input.NX,input.NY
+    if not f then return false end
+    local protected,explicit=f:IsProtected()
+    if not protected or not explicit then return false end
     local op,or_,orp,ox,oy=f:GetPoint(1)
     local parent=f:GetParent()
     if f:GetNumPoints()~=1 or not op or not orp or not parent or type(ox)~="number" or type(oy)~="number" then return false end
@@ -80,9 +88,10 @@ local JournalRecover = [=[
     self:SetAttribute("JournalPending",false)
     self:SetAttribute("JournalSide",nil)
     FSJournal=nil
+    FSJournalInput=nil
     return true
 ]=]
-local JournalBegin = [[ FSJournal=newtable(); self:SetAttribute("JournalSide",...) ]]
+local JournalBegin = [[ FSJournalInput=nil; FSJournal=newtable(); self:SetAttribute("JournalSide",...) ]]
 local JournalVerify = [=[
     for _,e in ipairs(FSJournal) do
         local f=e.F
@@ -119,7 +128,7 @@ local JournalArm = [[
         self:SetAttribute("state-framesort-run","dirty")
     end
 ]]
-local JournalCommit = [[ self:SetAttribute("JournalPending",false); self:SetAttribute("JournalSide",nil); FSJournal=nil ]]
+local JournalCommit = [[ self:SetAttribute("JournalPending",false); self:SetAttribute("JournalSide",nil); FSJournal=nil; FSJournalInput=nil ]]
 
 local SortSnapshot = [=[
     local prefix = ...
@@ -210,7 +219,10 @@ local SortSnapshot = [=[
     self:RunAttribute("JournalBegin",prefix)
     for i=1,count do
         local p=plan[i]
-        if not self:RunAttribute("JournalAdd",order[i],p.Point,p.Relative,p.RelativePoint,p.X,p.Y) then self:RunAttribute("JournalCommit"); return false end
+        FSJournalInput=newtable()
+        FSJournalInput.F=order[i]; FSJournalInput.NP=p.Point; FSJournalInput.NR=p.Relative
+        FSJournalInput.NRP=p.RelativePoint; FSJournalInput.NX=p.X; FSJournalInput.NY=p.Y
+        if not self:RunAttribute("JournalAdd") then self:RunAttribute("JournalCommit"); return false end
     end
     self:RunAttribute("JournalArm")
     for i = 1, count do order[i]:ClearAllPoints() end

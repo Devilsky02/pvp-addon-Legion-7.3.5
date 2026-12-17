@@ -274,7 +274,10 @@ local Run = [=[
                 if strfind(nativePoint,"BOTTOM",1,true) then p.NewY=p.NewY-s.Height
                 elseif not strfind(nativePoint,"TOP",1,true) then p.NewY=p.NewY-s.Height/2 end
             end
-            if not self:RunAttribute("JournalAdd",p.Entry.Frame,p.NewPoint,"$parent","BOTTOMLEFT",p.NewX,p.NewY) then
+            FSJournalInput=newtable()
+            FSJournalInput.F=p.Entry.Frame; FSJournalInput.NP=p.NewPoint; FSJournalInput.NR="$parent"
+            FSJournalInput.NRP="BOTTOMLEFT"; FSJournalInput.NX=p.NewX; FSJournalInput.NY=p.NewY
+            if not self:RunAttribute("JournalAdd") then
                 self:RunAttribute("JournalCommit"); self:SetAttribute("DynamicReject","journal"); return false
             end
         end

@@ -3252,4 +3252,50 @@ test('sArena dropdown reserves space below its title and aligns with labeled sli
     setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
 end)
 
+
+test('FrameSort journal handles survive scalar-only RunAttribute argument filtering',function()
+    local c,frame,button,env,routines=journalFixture()
+    routines.JournalAdd=secureSnippet("JournalAdd",env)
+    local function shortSnippet(name)
+        local body=assert(secureSource:match("local "..name.." = %[%[(.-)%]%]"),name)
+        return setfenv(assert(loadstring(body,"@"..name)),env)
+    end
+    for _,name in ipairs({"JournalBegin","JournalArm","JournalCommit"}) do routines[name]=shortSnippet(name) end
+    function c:RunAttribute(name,...)
+        local args={}
+        for i=1,select("#",...) do
+            local v=select(i,...)
+            local t=type(v)
+            if t=="string" or t=="number" or t=="boolean" then args[i]=v end
+        end
+        return assert(routines[name],name)(unpack(args,1,select("#",...)))
+    end
+    c:RunAttribute("JournalCommit")
+    c:RunAttribute("JournalBegin","Enemy")
+    -- Former call: handle becomes nil at the restricted call boundary.
+    eq(c:RunAttribute("JournalAdd",frame,"CENTER","$parent","CENTER",10,0),false)
+    eq(#env.FSJournal,0)
+    env.FSJournalInput={F=frame,NP="CENTER",NR="$parent",NRP="CENTER",NX=10,NY=0}
+    eq(c:RunAttribute("JournalAdd"),true)
+    eq(env.FSJournalInput,nil);eq(#env.FSJournal,1);eq(env.FSJournal[1].F,frame)
+    eq(c:RunAttribute("JournalAdd"),false)
+    local sibling={IsProtected=function() return true,true end}
+    env.FSJournalInput={F=frame,NP="CENTER",NR=sibling,NRP="CENTER",NX=10,NY=0}
+    eq(c:RunAttribute("JournalAdd"),true);eq(env.FSJournal[2].NR,sibling)
+    c:RunAttribute("JournalCommit")
+    eq(env.FSJournal,nil);eq(env.FSJournalInput,nil)
+    c:RunAttribute("JournalBegin","Friendly")
+    env.FSJournalInput={F=nil,NP="CENTER",NR="$parent",NRP="CENTER",NX=10,NY=0}
+    eq(c:RunAttribute("JournalAdd"),false);eq(#env.FSJournal,0);eq(env.FSJournalInput,nil)
+end)
+
+test('FrameSort all three restricted sort paths stage journal input instead of passing frame handles',function()
+    for _,name in ipairs({"SecureInCombat","SecureDynamic","SecureArena"}) do
+        local s=read("FrameSort/Modules/Sorting/"..name..".lua")
+        assert(s:find('FSJournalInput.F=',1,true),name)
+        assert(s:find('RunAttribute("JournalAdd")',1,true),name)
+        assert(not s:find('RunAttribute("JournalAdd",',1,true),name)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
