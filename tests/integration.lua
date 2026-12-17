@@ -2506,7 +2506,8 @@ test('CallbackHandler rolls back failed event registration and isolates queued f
 end)
 
 test('AceEvent failed client registration stays retryable',function()
-    local oldStub,oldCreate=UwowCompatLibStub,CreateFrame
+    local oldStub,oldCreate,oldError=UwowCompatLibStub,CreateFrame,geterrorhandler
+    geterrorhandler=function() return function(err) error(err) end end
     UwowCompatLibStub=nil
     load("BigDebuffs/libs/LibStub/LibStub.lua")
     load("BigDebuffs/libs/CallbackHandler-1.0/CallbackHandler-1.0.lua")
@@ -2527,7 +2528,7 @@ test('AceEvent failed client registration stays retryable',function()
     frame.handler(frame,"CI_EVENT");eq(delivered,1)
     owner:UnregisterAllEvents();eq(unregistered,1)
     frame.handler(frame,"CI_EVENT");eq(delivered,1)
-    UwowCompatLibStub,CreateFrame=oldStub,oldCreate
+    UwowCompatLibStub,CreateFrame,geterrorhandler=oldStub,oldCreate,oldError
 end)
 
 test('AceHook retries failed installs and clears secure and replaced script metadata',function()
