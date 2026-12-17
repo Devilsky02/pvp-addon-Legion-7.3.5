@@ -25,7 +25,7 @@
 -- @class file
 -- @name AceGUI-3.0
 -- @release $Id: AceGUI-3.0.lua 1288 2022-09-25 14:19:00Z funkehdude $
-local ACEGUI_MAJOR, ACEGUI_MINOR = "AceGUI-3.0", 42 -- Legion suite adaptation
+local ACEGUI_MAJOR, ACEGUI_MINOR = "AceGUI-3.0", 43 -- Legion suite adaptation
 local AceGUI, oldminor = sArenaLegionLibStub:NewLibrary(ACEGUI_MAJOR, ACEGUI_MINOR)
 
 if not AceGUI then return end -- No upgrade needed
@@ -679,133 +679,61 @@ local function safelayoutcall(object, func, ...)
 end
 
 AceGUI:RegisterLayout("Flow",
-	function(content, children)
-		if layoutrecursionblock then return end
-		--used height so far
-		local height = 0
-		--width used in the current row
-		local usedwidth = 0
-		--height of the current row
-		local rowheight = 0
-		local rowoffset = 0
+    function(content, children)
+        if layoutrecursionblock then return end
+        local width = content.width or content:GetWidth() or 0
+        local height, usedwidth, above, below = 0, 0, 0, 0
+        local row, fullheight = {}, false
 
-		local width = content.width or content:GetWidth() or 0
+        local function FinishRow()
+            if #row == 0 then return end
+            local top = height + 3
+            for i = 1, #row do
+                local item = row[i]
+                item.frame:ClearAllPoints()
+                item.frame:SetPoint("TOPLEFT", content, "TOPLEFT", item.x,
+                    -(top + above - item.offset))
+                if item.fill then item.frame:SetPoint("RIGHT", content) end
+                if item.fullheight then item.frame:SetPoint("BOTTOM", content) end
+            end
+            height = top + above + below
+            row, usedwidth, above, below = {}, 0, 0, 0
+        end
 
-		--control at the start of the row
-		local rowstart
-		local rowstartoffset
-		local isfullheight
-
-		local frameoffset
-		local lastframeoffset
-		local oversize
-		for i = 1, #children do
-			local child = children[i]
-			oversize = nil
-			local frame = child.frame
-			local frameheight = frame.height or frame:GetHeight() or 0
-			local framewidth = frame.width or frame:GetWidth() or 0
-			lastframeoffset = frameoffset
-			-- HACK: Why did we set a frameoffset of (frameheight / 2) ?
-			-- That was moving all widgets half the widgets size down, is that intended?
-			-- Actually, it seems to be neccessary for many cases, we'll leave it in for now.
-			-- If widgets seem to anchor weirdly with this, provide a valid alignoffset for them.
-			-- TODO: Investigate moar!
-			frameoffset = child.alignoffset or (frameheight / 2)
-
-			if child.width == "relative" then
-				framewidth = width * child.relWidth
-			end
-
-			frame:Show()
-			frame:ClearAllPoints()
-			if i == 1 then
-				-- anchor the first control to the top left
-				frame:SetPoint("TOPLEFT", content)
-				rowheight = frameheight
-				rowoffset = frameoffset
-				rowstart = frame
-				rowstartoffset = frameoffset
-				usedwidth = framewidth
-				if usedwidth > width then
-					oversize = true
-				end
-			else
-				-- if there isn't available width for the control start a new row
-				-- if a control is "fill" it will be on a row of its own full width
-				if usedwidth == 0 or ((framewidth) + usedwidth > width) or child.width == "fill" then
-					if isfullheight then
-						-- a previous row has already filled the entire height, there's nothing we can usefully do anymore
-						-- (maybe error/warn about this?)
-						break
-					end
-					--anchor the previous row, we will now know its height and offset
-					rowstart:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(height + (rowoffset - rowstartoffset) + 3))
-					height = height + rowheight + 3
-					--save this as the rowstart so we can anchor it after the row is complete and we have the max height and offset of controls in it
-					rowstart = frame
-					rowstartoffset = frameoffset
-					rowheight = frameheight
-					rowoffset = frameoffset
-					usedwidth = framewidth
-					if usedwidth > width then
-						oversize = true
-					end
-				-- put the control on the current row, adding it to the width and checking if the height needs to be increased
-				else
-					--handles cases where the new height is higher than either control because of the offsets
-					--math.max(rowheight-rowoffset+frameoffset, frameheight-frameoffset+rowoffset)
-
-					--offset is always the larger of the two offsets
-					rowoffset = math_max(rowoffset, frameoffset)
-					rowheight = math_max(rowheight, rowoffset + (frameheight / 2))
-
-					frame:SetPoint("TOPLEFT", children[i-1].frame, "TOPRIGHT", 0, frameoffset - lastframeoffset)
-					usedwidth = framewidth + usedwidth
-				end
-			end
-
-			if child.width == "fill" then
-				safelayoutcall(child, "SetWidth", width)
-				frame:SetPoint("RIGHT", content)
-
-				usedwidth = 0
-				rowstart = frame
-
-				if child.DoLayout then
-					child:DoLayout()
-				end
-				rowheight = frame.height or frame:GetHeight() or 0
-				rowoffset = child.alignoffset or (rowheight / 2)
-				rowstartoffset = rowoffset
-			elseif child.width == "relative" then
-				safelayoutcall(child, "SetWidth", width * child.relWidth)
-
-				if child.DoLayout then
-					child:DoLayout()
-				end
-			elseif oversize then
-				if width > 1 then
-					frame:SetPoint("RIGHT", content)
-				end
-			end
-
-			if child.height == "fill" then
-				frame:SetPoint("BOTTOM", content)
-				isfullheight = true
-			end
-		end
-
-		--anchor the last row, if its full height needs a special case since  its height has just been changed by the anchor
-		if isfullheight then
-			rowstart:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -height)
-		elseif rowstart then
-			rowstart:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -(height + (rowoffset - rowstartoffset) + 3))
-		end
-
-		height = height + rowheight + 3
-		safecall(content.obj.LayoutFinished, content.obj, nil, height)
-	end)
+        for i = 1, #children do
+            if fullheight then break end
+            local child = children[i]
+            local frame = child.frame
+            local fill = child.width == "fill"
+            local relative = child.width == "relative"
+            local framewidth = frame.width or frame:GetWidth() or 0
+            if fill then framewidth = width
+            elseif relative then framewidth = width * child.relWidth end
+            local oversize = width > 1 and framewidth > width
+            if oversize then framewidth = width end
+            if #row > 0 and (fill or usedwidth + framewidth > width) then
+                FinishRow()
+            end
+            frame:ClearAllPoints()
+            frame:Show()
+            -- Measure after width-dependent text wrapping and nested layout.
+            if fill or relative or oversize then
+                safelayoutcall(child, "SetWidth", framewidth)
+                if child.DoLayout then child:DoLayout() end
+            end
+            local frameheight = frame.height or frame:GetHeight() or 0
+            local offset = math_max(0, math_min(frameheight, child.alignoffset or frameheight / 2))
+            above = math_max(above, offset)
+            below = math_max(below, frameheight - offset)
+            row[#row+1] = {frame=frame, x=usedwidth, offset=offset,
+                fill=fill or oversize, fullheight=child.height == "fill"}
+            usedwidth = usedwidth + framewidth
+            fullheight = child.height == "fill"
+            if fill or oversize or fullheight then FinishRow() end
+        end
+        FinishRow()
+        safecall(content.obj.LayoutFinished, content.obj, nil, height)
+    end)
 
 -- Get alignment method and value. Possible alignment methods are a callback, a number, "start", "middle", "end", "fill" or "TOPLEFT", "BOTTOMRIGHT" etc.
 local GetCellAlign = function (dir, tableObj, colObj, cellObj, cell, child)
