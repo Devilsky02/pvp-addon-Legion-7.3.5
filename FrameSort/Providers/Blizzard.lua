@@ -149,18 +149,15 @@ function M:Enabled()
     -- and I guess some sort of Blizzardism happens and we get taint and a secret boolean
     -- so to workaround this wrap the whole thing in a pcall
     -- note that it is possible to run ElvUI and still have Blizzard frames enabled
-    local ok, result = pcall(function()
-        for _, frame in pairs(frames) do
-            -- frame addons will usually disable blizzard via unsubscribing group update events
-            if frame and (frame:IsVisible() or frame:IsEventRegistered("GROUP_ROSTER_UPDATE")) then
-                return true
-            end
-        end
-
-        return false
-    end)
-
-    return ok and result
+    for _, frame in pairs(frames) do
+        -- An incompatible or forbidden frame must not mask other valid frames.
+        local ok, result = pcall(function()
+            return (type(frame.IsVisible) == "function" and frame:IsVisible())
+                or (type(frame.IsEventRegistered) == "function" and frame:IsEventRegistered("GROUP_ROSTER_UPDATE"))
+        end)
+        if ok and result then return true end
+    end
+    return false
 end
 
 function M:RegisterRequestSortCallback(callback)
