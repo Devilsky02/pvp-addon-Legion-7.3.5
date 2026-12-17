@@ -1639,7 +1639,7 @@ test('FrameSort event dispatcher preserves registration and world-entry cache or
             ErrorOnce=function() missing=missing+1 end,Error=function() errors=errors+1 end}}}
     a.Modules.Inspector.CanRun=function() return true end
     a.Modules.ProcessEvent=step("runner").ProcessEvent
-    local bad={Name=function() return "bad" end,ProcessEvent=function() error("bad provider") end}
+    local bad={Name=function() error("bad name") end,ProcessEvent=function() error("bad provider") end}
     local good=step("provider")
     a.Providers.EnabledNotSelfManaged=function() return {bad,good} end
     load("FrameSort/WoW/Events.lua","FrameSort",a)
@@ -2894,6 +2894,49 @@ test('sArena portrait parses durations only for eligible textures and spell IDs'
     mixin.FindAura(f)
     eq(reads,7);eq(conversions,6);eq(#f.visibleAuras,2);eq(f.currentAuraSpellID,20)
     eq(f.currentAuraDuration,6);eq(f.currentAuraStartTime,100);eq(f.currentAuraSourceGUID,"caster")
+end)
+
+
+test('OmniBar protects occupied global bar and icon names including false values',function()
+    local keys={"OmniBar991","OmniBar991Icon1","OmniBar991Icon1_1"}
+    local saved={}
+    for _,key in ipairs(keys) do saved[key]=rawget(_G,key) end
+    local owner={framesByKey={}}
+    local canUse=aceSlice("OmniBar/Validation.lua","function OmniBar:CanUseBarKey(key)","function OmniBar:NormalizePosition(settings)",
+        "local OmniBar=...","return OmniBar.CanUseBarKey",owner)
+    _G.OmniBar991=nil;assert(canUse(owner,"OmniBar991"))
+    _G.OmniBar991=false;assert(not canUse(owner,"OmniBar991"))
+    local bar={numIcons=0,settings={maxIcons=5},icons={},GetName=function() return "OmniBar991" end}
+    _G.OmniBar991=bar;owner.framesByKey.OmniBar991=bar;assert(canUse(owner,"OmniBar991"))
+    _G.OmniBar991Icon1=false;_G.OmniBar991Icon1_1={}
+    local chosen
+    local create=aceSlice("OmniBar/OmniBar.lua","function OmniBar_CreateIcon(self)","local function SpellBelongsToSpec",
+        "local OmniBar_CreateIcon; local CreateFrame=...; local OmniBar_ConfigureIcon=function() end",
+        "return OmniBar_CreateIcon",function(_,name) chosen=name;return {} end)
+    local icon=create(bar)
+    eq(chosen,"OmniBar991Icon1_2");eq(bar.icons[1],icon);eq(icon.poolIndex,1);eq(_G.OmniBar991Icon1,false)
+    for _,key in ipairs(keys) do _G[key]=saved[key] end
+end)
+
+test('FrameSort provider failures cannot corrupt registration or interrupt other providers',function()
+    local errors,sorted=0,0
+    local a={Collections={},Providers={All={}},Logging={Log={Debug=function() end,Error=function() errors=errors+1 end,ErrorOnce=function() errors=errors+1 end}},
+        Scheduling={Scheduler={RunWhenEnteringWorldOnce=function(_,fn) fn() end}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/Providers/Provider.lua","FrameSort",a)
+    local m=a.Providers
+    local bad={Name=function() error("broken name") end,Enabled=function() error("broken enabled") end,IsVisible=function() return true end,
+        Init=function() error("broken init") end}
+    local good={Name=function() return "Good" end,Enabled=function() return true end,IsVisible=function() return true end,
+        Init=function() end,IsSelfManaged=true,Sort=function() sorted=sorted+1;return true end}
+    eq(m:RegisterFrameProvider(bad,true),true)
+    eq(m:RegisterFrameProvider(bad,false),true);eq(bad.IsExternal,true)
+    eq(#m.All,1);eq(m:SafeName(bad),"<unnamed provider>")
+    eq(m:RegisterFrameProvider(good,false),true)
+    m:Init()
+    local enabled=m:Enabled()
+    eq(#enabled,1);eq(enabled[1],good)
+    eq(m:RequestSelfManagedProvidersSort(),true);eq(sorted,1);assert(errors>0)
 end)
 
 print('Integration contracts: '..count..' passed')
