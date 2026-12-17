@@ -4590,6 +4590,7 @@ function A.selected(m,id)
  local key=A.scopeTalent(m,id);local v=m.talents and m.talents[key]; if not v then return nil end
  -- Equipment bonuses are disabled in instanced Legion PvP, including stale remote metadata.
  if m.pvpInstance and (A.LegionItemModifiers[key] or A.LegionSetModifiers[key]) then return nil end
+ local set=A.LegionSetModifiers[key]; if set and set.spec~=m.spec then return nil end
  if A.talentMeta[key] and not A.talentRow(m,id) then return nil end
  if A.LegionArtifactTraitIDs[key] and not (A.LegionArtifactTraitSpecs[m.spec] and A.LegionArtifactTraitSpecs[m.spec][key]) then return nil end
  if (A.isPvp(key) or v=='PVP') and not m.pvp then return nil end
