@@ -258,4 +258,46 @@ test('ATT duplicate protection preserves independent spends and bounds history',
     attModel.cast(m,999999,'CLEU','monk',102,200,'enemy')
     eq(#m.castPackets,1)
 end)
+
+-- Separate icons for both buttons must expose the same Brewmaster charge
+-- pool, including when only one authoritative API/peer sample arrives.
+attModel.index[115308]={class='MONK',spellID=115308}
+attModel.index[119582]={class='MONK',spellID=119582}
+attModel.spellcast_shared_cdstart[115308]={119582,21}
+attModel.spellcast_shared_cdstart[119582]={115308,21}
+local function eqBrew(m)
+    local a,b=m.states[115308],m.states[119582]
+    assert(a and b and a~=b,'separate brew icon states expected')
+    for _,k in ipairs({'max','charges','endAt','duration','authoritative','sampleAt'}) do eq(a[k],b[k]) end
+    return a,b
+end
+test('ATT shared brews mirror authoritative charge samples both ways',function()
+    local m=monk()
+    eq(attModel.applySample(m,115308,8,18,2,4,100),true)
+    local a,b=eqBrew(m)
+    eq(a.charges,2); eq(b.max,4); eq(b.endAt,108)
+    b.lockEnd=125
+    eq(attModel.applySample(m,119582,5,18,3,4,103),true)
+    a,b=eqBrew(m)
+    eq(a.charges,3); eq(a.endAt,108); eq(b.lockEnd,125); eq(a.lockEnd,nil)
+    eq(attModel.applySample(m,119582,0,18,4,4,108),true)
+    a,b=eqBrew(m); eq(a.charges,4); eq(b.endAt,nil)
+end)
+test('ATT shared brews preserve capacity and recharge after alternating casts',function()
+    local m=monk()
+    attModel.applySample(m,115308,8,18,2,4,100)
+    attModel.cast(m,119582,'CLEU','monk',101,1,'enemy')
+    local a,b=eqBrew(m)
+    eq(a.charges,1); eq(a.max,4); eq(a.endAt,108); eq(a.castAt,101)
+    attModel.cast(m,115308,'CLEU','monk',102,2,'enemy')
+    a,b=eqBrew(m); eq(b.charges,0); eq(b.endAt,108); eq(b.castAt,102)
+end)
+test('ATT shared brew samples are scoped to Brewmaster and reject invalid data',function()
+    local m=monk()
+    eq(attModel.applySample(m,115308,8,18,5,4,100),false)
+    eq(m.states[115308],nil); eq(m.states[119582],nil)
+    m.spec=269
+    eq(attModel.applySample(m,115308,8,18,2,4,100),true)
+    eq(m.states[119582],nil)
+end)
 print('Integration contracts: '..count..' passed')
