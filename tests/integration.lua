@@ -750,4 +750,59 @@ test('sArena world transition cancels stale preview dismissal and never hides li
     eq(o.events.COMBAT_LOG_EVENT_UNFILTERED,true)
     instance="none"
 end)
+
+-- Actual FrameSort scheduler, with guarded protected operations.
+local function newScheduler()
+    local s={locked=true,errors=0,trace={}}
+    local addon={WoW={Api={InCombatLockdown=function() return s.locked end},Events={PLAYER_REGEN_ENABLED="regen",PLAYER_ENTERING_WORLD="world"},Capabilities={}},
+        Logging={Log={Error=function() s.errors=s.errors+1 end}},Scheduling={}}
+    load("FrameSort/Scheduling/Scheduler.lua","FrameSort",addon)
+    s.queue=addon.Scheduling.Scheduler
+    function s:record(name)
+        assert(not self.locked,"protected operation during lockdown")
+        self.trace[#self.trace+1]=name
+    end
+    return s
+end
+test('FrameSort scheduler retains protected work during lockdown and coalesces keyed requests',function()
+    local s=newScheduler();local q=s.queue
+    q:RunWhenCombatEnds(function() s:record("first") end)
+    q:RunWhenCombatEnds(function() s:record("obsolete") end,"Runner")
+    q:RunWhenCombatEnds(function() s:record("latest") end,"Runner")
+    q:ProcessEvent("regen")
+    eq(#s.trace,0);eq(s.errors,0)
+    s.locked=false
+    q:ProcessEvent("regen")
+    eq(table.concat(s.trace,","),"first,latest")
+    q:ProcessEvent("regen");eq(#s.trace,2)
+end)
+test('FrameSort scheduler supersedes stale deferred work even during queue drain',function()
+    local s=newScheduler();local q=s.queue
+    q:RunWhenCombatEnds(function() s:record("obsolete macro") end,"EditMacro1")
+    q:RunWhenCombatEnds(function() s:record("obsolete sort") end,"Runner")
+    q:RunWhenCombatEnds(function()
+        s:record("unkeyed")
+        q:RunWhenCombatEnds(function() s:record("new sort") end,"Runner")
+    end)
+    s.locked=false
+    q:RunWhenCombatEnds(function() s:record("new macro") end,"EditMacro1")
+    q:ProcessEvent("regen")
+    eq(table.concat(s.trace,","),"new macro,unkeyed,new sort")
+    eq(s.errors,0)
+end)
+test('FrameSort scheduler preserves FIFO work if combat resumes and isolates callback errors',function()
+    local s=newScheduler();local q=s.queue
+    q:RunWhenCombatEnds(function()
+        s:record("first")
+        s.locked=true
+        q:RunWhenCombatEnds(function() s:record("new") end)
+    end)
+    q:RunWhenCombatEnds(function() s:record("second") end)
+    q:RunWhenCombatEnds(function() error("synthetic callback failure") end)
+    q:RunWhenCombatEnds(function() s:record("last") end,"Runner")
+    s.locked=false;q:ProcessEvent("regen")
+    eq(table.concat(s.trace,","),"first");eq(s.errors,0)
+    s.locked=false;q:ProcessEvent("regen")
+    eq(table.concat(s.trace,","),"first,second,new,last");eq(s.errors,1)
+end)
 print('Integration contracts: '..count..' passed')
