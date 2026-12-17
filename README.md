@@ -1,10 +1,10 @@
 # PvP Addons Collection — WoW Legion 7.3.5 Uwow (x100 / fun)
 
-Сборник адаптированных PvP-аддонов для **World of Warcraft: Legion (7.3.5)**.
+A collection of adapted PvP addons for **World of Warcraft: Legion (7.3.5)**.
 
-> **Важно (Disclaimer):**
-> * Я не являюсь разработчиком. Весь код был портирован, адаптирован и доработан с помощью искусственного интеллекта (ИИ) исключительно для личного использования. По этому могут быть ошибки, баги, неточности заклинаний и механик. Выкладываю сборник в открытый доступ на случай, если кто-то из энтузиастов захочет забрать аддоны, исправить возможные баги и развить их дальше.
-> * **Условия тестирования:** Изменения и проверка аддонов проводились исключительно на сервере **Uwow (x100 / fun)**, поэтому на других проектах работа может отличаться. Времени на полноценные игровые тесты не было — проверка делалась только в открытом мире, без тестов на аренах и в дуэлях.
+> **(Disclaimer):**
+> * I am not a developer. All the code was ported, adapted, and refined with the help of artificial intelligence (AI) exclusively for personal use. As a result, there may be errors, bugs, or inaccuracies regarding spells and mechanics. I am making this collection publicly available in case any enthusiasts would like to take these add-ons, fix any potential bugs, and develop them further.
+> * *Testing conditions:** Modifications and verification of the add-ons were carried out exclusively on the **Uwow (x100 / fun)** server; therefore, their performance may differ on other projects. There was no time for comprehensive in-game testing — checks were performed only in the open world, with no testing in arenas or duels.
 
 ---
 
@@ -52,6 +52,6 @@
 
 ---
 
-### English Disclaimer
-* **AI-Assisted Port:** I am not a developer. All modifications were made with the help of Artificial Intelligence (AI) purely for personal use. I am sharing this collection in case anyone wants to pick it up, fix potential bugs, and continue development.
-* **Testing Environment:** All changes were made and tested exclusively on the **Uwow (x100 / fun)** private server, so behavior on other servers may vary. Due to limited time, no full PvP testing (arenas or duels) was conducted—only basic in-game checks.
+> **(Disclaimer):**
+> * Я не являюсь разработчиком. Весь код был перенесен, адаптирован и доработан с помощью искусственного интеллекта (ИИ) исключительно для личного использования. В связи с этим в работе заклинаний и механик могут встречаться ошибки, баги или неточности. Я публикую эту подборку в открытом доступе на случай, если найдутся энтузиасты, желающие взять эти аддоны, исправить возможные ошибки и продолжить их развитие.
+> * *Условия тестирования:* Модификация и проверка аддонов проводились исключительно на сервере **Uwow (x100 / fun)**, поэтому их работоспособность на других проектах может отличаться. Полноценное внутриигровое тестирование не проводилось — проверка осуществлялась только в открытом мире; на аренах и в дуэлях аддоны не тестировались.
