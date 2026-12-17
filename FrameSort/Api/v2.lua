@@ -23,6 +23,7 @@ local playerSortModes = {
     "Middle",
     "Bottom",
     "Hidden",
+    "None",
 }
 ---@type GroupSortMode[]
 local groupSortModes = {
@@ -48,7 +49,7 @@ local function ValidatePlayerSortMode(mode)
     if not fsEnumerable:From(playerSortModes):Any(function(x)
         return x == mode
     end) then
-        error("Invalid player sort mode: " .. (mode or "nil"))
+        error("Invalid player sort mode: " .. tostring(mode))
     end
 end
 
@@ -57,7 +58,7 @@ local function ValidateGroupSortMode(mode)
     if not fsEnumerable:From(groupSortModes):Any(function(x)
         return x == mode
     end) then
-        error("Invalid group sort mode: " .. (mode or "nil"))
+        error("Invalid group sort mode: " .. tostring(mode))
     end
 end
 
@@ -83,7 +84,7 @@ local function AreaOptions(area)
         return sorting.World
     end
 
-    error("Invalid sorting area: " .. (area or "nil"))
+    error("Invalid sorting area: " .. tostring(area))
 end
 
 local function SpacingAreaOptions(area)
@@ -97,7 +98,7 @@ local function SpacingAreaOptions(area)
         return spacing.Raid
     end
 
-    error("Invalid spacing area: " .. (area or "nil"))
+    error("Invalid spacing area: " .. tostring(area))
 end
 
 ---@param type number
@@ -114,8 +115,8 @@ end
 ---Register a callback to invoke after sorting has been performed.
 ---@param callback function
 function M.Sorting:RegisterPostSortCallback(callback)
-    if not callback then
-        error("Callback function must not be nil.")
+    if type(callback) ~= "function" then
+        error("Callback must be a function.")
         return
     end
 
@@ -174,6 +175,7 @@ function M.Options:SetPlayerSortMode(area, mode)
     ValidatePlayerSortMode(mode)
 
     local options = AreaOptions(area)
+    if area == "EnemyArena" then error("EnemyArena has no player sort mode.") end
     options.PlayerSortMode = mode
 
     fsConfig:NotifyChanged()
@@ -211,14 +213,13 @@ end
 ---@param area Area
 ---@param enabled boolean
 function M.Options:SetEnabled(area, enabled)
+    if type(enabled) ~= "boolean" then error("enabled must be boolean.") end
     local options = AreaOptions(area)
     options.Enabled = enabled
 
     fsConfig:NotifyChanged()
 
-    if enabled then
-        fsRun:Run()
-    end
+    fsRun:Run()
 end
 
 ---Enables/disables reverse sorting.
@@ -232,6 +233,7 @@ end
 ---@param area Area
 ---@param reverse boolean
 function M.Options:SetReverse(area, reverse)
+    if type(reverse) ~= "boolean" then error("reverse must be boolean.") end
     local options = AreaOptions(area)
     options.Reverse = reverse
 
@@ -250,6 +252,10 @@ end
 ---@param horizontal number
 ---@param vertical number
 function M.Options:SetSpacing(area, horizontal, vertical)
+    if type(horizontal) ~= "number" or horizontal ~= horizontal or math.abs(horizontal) == math.huge
+        or type(vertical) ~= "number" or vertical ~= vertical or math.abs(vertical) == math.huge then
+        error("Spacing must be finite numbers.")
+    end
     local options = SpacingAreaOptions(area)
     options.Horizontal = horizontal
     options.Vertical = vertical
