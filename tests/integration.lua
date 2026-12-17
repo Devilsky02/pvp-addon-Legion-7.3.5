@@ -3062,4 +3062,46 @@ test('FrameSort disarm preserves inaccessible recovery buttons for a later safe 
     eq(writes.FriendlyCount,0);eq(writes.EnemyCount,0)
 end)
 
+
+test('ATT dropdown labels remain independent when the shared list belongs to another control',function()
+    local source=read("ATT/libs/MSA-ATTDropDownMenu.lua")
+    local first=assert(source:find("local function RefreshOwnValueText(",1,true))
+    local last=assert(source:find("function MSA_DropDownMenuButton_OnClick(",first,true))
+    local env=setmetatable({MSA_DROPDOWNMENU_MENU_LEVEL=1,MSA_DROPDOWNMENU_MAXBUTTONS=2,
+        VIDEO_QUALITY_LABEL6="Manual",
+        MSA_DropDownMenu_SetText=function(frame,label) frame.label=label end,
+        MSA_DropDownMenu_GetButtonWidth=function() return 100 end},{__index=_G})
+    env._G=env
+    setfenv(assert(loadstring(source:sub(first,last-1),"@ATT dropdown selection")),env)()
+    local class={values={"MAGE","Mage","ROGUE","Rogue"},noResize=true}
+    local spec={values={"62","Arcane","63","Fire"},noResize=true,GetName=function() return "Spec" end}
+    local marks=0
+    local function texture() return {Show=function() marks=marks+1 end,Hide=function() marks=marks+1 end} end
+    local function button(id,value,label)
+        return {value=value,GetID=function() return id end,GetText=function() return label end,
+            IsShown=function() return true end,LockHighlight=function() end,UnlockHighlight=function() end}
+    end
+    env.MSA_DropDownList1={dropdown=spec,numButtons=2}
+    env.MSA_DropDownList1Button1=button(1,"62","Arcane")
+    env.MSA_DropDownList1Button2=button(2,"63","Fire")
+    for i=1,2 do
+        env["MSA_DropDownList1Button"..i.."Check"]=texture()
+        env["MSA_DropDownList1Button"..i.."UnCheck"]=texture()
+    end
+    env.SpecIcon=texture()
+    env.MSA_DropDownMenu_SetSelectedValue(class,"MAGE")
+    eq(class.label,"Mage");eq(marks,0);eq(env.MSA_DropDownMenu_GetSelectedID(class),nil)
+    env.MSA_DropDownMenu_SetSelectedValue(spec,"62");eq(spec.label,"Arcane")
+    env.MSA_DropDownMenu_SetSelectedValue(spec,"63");eq(spec.label,"Fire")
+    local before=marks
+    env.MSA_DropDownMenu_SetSelectedValue(class,"MAGE")
+    eq(class.label,"Mage");eq(spec.label,"Fire");eq(marks,before)
+    spec.values={"259","Assassination","260","Outlaw"}
+    env.MSA_DropDownMenu_SetSelectedValue(spec,"259")
+    eq(spec.label,"Assassination")
+    env.MSA_DropDownMenu_SetSelectedValue(spec,"unknown");eq(spec.label,"")
+    env.MSA_DropDownMenu_SetSelectedValue(class,"ROGUE",true);eq(class.label,"ROGUE")
+    env.MSA_DropDownMenu_SetSelectedValue(class,"ROGUE");eq(class.label,"Rogue")
+end)
+
 print('Integration contracts: '..count..' passed')
