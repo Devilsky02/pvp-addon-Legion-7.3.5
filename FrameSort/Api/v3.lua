@@ -639,7 +639,7 @@ function M.Frame:CycleFriendlyRoles(roles, cycles)
     end
 
     return SafeCall(function()
-        fsSortedUnits:CycleFriendlyRoles(roles, cycles)
+        if not fsSortedUnits:CycleFriendlyRoles(roles, cycles) then return false end
         fsRun:Run()
         return true
     end, "Frame:CycleFriendlyRoles") or false
@@ -665,7 +665,7 @@ function M.Frame:CycleEnemyRoles(roles, cycles)
     end
 
     return SafeCall(function()
-        fsSortedUnits:CycleEnemyRoles(roles, cycles)
+        if not fsSortedUnits:CycleEnemyRoles(roles, cycles) then return false end
         fsRun:Run()
         return true
     end, "Frame:CycleEnemyRoles") or false
