@@ -1208,8 +1208,10 @@ end
 local function getMasque()
     for _, stub in ipairs({"UwowCompatLibStub", "LibStub"}) do
         local registry = _G[stub]
-        local api = registry and registry.GetLibrary and registry:GetLibrary("Masque", true)
-        if api and type(api.Group) == "function" then return api end
+        if type(registry) == "table" and type(registry.GetLibrary) == "function" then
+            local ok, api = pcall(registry.GetLibrary, registry, "Masque", true)
+            if ok and type(api) == "table" and type(api.Group) == "function" then return api end
+        end
     end
 end
 local function masqueEnabled(icon)
