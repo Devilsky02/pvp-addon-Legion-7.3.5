@@ -6,7 +6,13 @@ local lib, oldversion = ATTPrivateLibStub:NewLibrary(MAJOR_VERSION, MINOR_VERSIO
 if not lib then return end
 
 local function GetMasque()
-    return (UwowCompatLibStub and UwowCompatLibStub:GetLibrary("Masque", true)) or (LibStub and LibStub:GetLibrary("Masque", true))
+    for _, key in ipairs({"UwowCompatLibStub", "LibStub"}) do
+        local registry = _G[key]
+        if type(registry) == "table" and type(registry.GetLibrary) == "function" then
+            local ok, api = pcall(registry.GetLibrary, registry, "Masque", true)
+            if ok and type(api) == "table" and type(api.Group) == "function" then return api end
+        end
+    end
 end
 
 lib.unusedOverlays2 = lib.unusedOverlays2 or {}

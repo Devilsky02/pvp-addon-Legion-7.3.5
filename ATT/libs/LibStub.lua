@@ -2,50 +2,45 @@
 -- ATTPrivateLibStub is a simple versioning stub meant for use in Libraries.  http://www.wowace.com/addons/libstub/ for more info
 -- ATTPrivateLibStub is hereby placed in the Public Domain
 -- Credits: Kaelten, Cladhaire, ckknight, Mikk, Ammo, Nevcairiel, joshborke
-local LIBSTUB_MAJOR, LIBSTUB_MINOR = "ATTPrivateLibStub", 2  -- NEVER MAKE THIS AN SVN REVISION! IT NEEDS TO BE USABLE IN ALL REPOS!
-local ATTPrivateLibStub = _G[LIBSTUB_MAJOR]
+local LIBSTUB_MAJOR, LIBSTUB_MINOR = "ATTPrivateLibStub", 4
+local stub = _G[LIBSTUB_MAJOR]
+local function Finite(value)
+    return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
 
--- Check to see is this version of the stub is obsolete
-if not ATTPrivateLibStub or ATTPrivateLibStub.minor < LIBSTUB_MINOR then
-	ATTPrivateLibStub = ATTPrivateLibStub or {libs = {}, minors = {} }
-	_G[LIBSTUB_MAJOR] = ATTPrivateLibStub
-	ATTPrivateLibStub.minor = LIBSTUB_MINOR
-	
-	-- ATTPrivateLibStub:NewLibrary(major, minor)
-	-- major (string) - the major version of the library
-	-- minor (string or number ) - the minor version of the library
-	-- 
-	-- returns nil if a newer or same version of the lib is already present
-	-- returns empty library object or old library object if upgrade is needed
-	function ATTPrivateLibStub:NewLibrary(major, minor)
-		assert(type(major) == "string", "Bad argument #2 to `NewLibrary' (string expected)")
-		minor = assert(tonumber(strmatch(minor, "%d+")), "Minor version must either be a number or contain a number.")
-		
-		local oldminor = self.minors[major]
-		if oldminor and oldminor >= minor then return nil end
-		self.minors[major], self.libs[major] = minor, self.libs[major] or {}
-		return self.libs[major], oldminor
-	end
-	
-	-- ATTPrivateLibStub:GetLibrary(major, [silent])
-	-- major (string) - the major version of the library
-	-- silent (boolean) - if true, library is optional, silently return nil if its not found
-	--
-	-- throws an error if the library can not be found (except silent is set)
-	-- returns the library object if found
-	function ATTPrivateLibStub:GetLibrary(major, silent)
-		if not self.libs[major] and not silent then
-			error(("Cannot find a library instance of %q."):format(tostring(major)), 2)
-		end
-		return self.libs[major], self.minors[major]
-	end
-	
-	-- ATTPrivateLibStub:IterateLibraries()
-	-- 
-	-- Returns an iterator for the currently registered libraries
-	function ATTPrivateLibStub:IterateLibraries() 
-		return pairs(self.libs) 
-	end
-	
-	setmetatable(ATTPrivateLibStub, { __call = ATTPrivateLibStub.GetLibrary })
+if type(stub) ~= "table" or not Finite(stub.minor) or stub.minor < LIBSTUB_MINOR
+    or type(stub.libs) ~= "table" or type(stub.minors) ~= "table"
+    or type(stub.NewLibrary) ~= "function" or type(stub.GetLibrary) ~= "function"
+    or type(stub.IterateLibraries) ~= "function" then
+    stub = type(stub) == "table" and stub or {}
+    stub.libs = type(stub.libs) == "table" and stub.libs or {}
+    stub.minors = type(stub.minors) == "table" and stub.minors or {}
+    _G[LIBSTUB_MAJOR] = stub
+    stub.minor = LIBSTUB_MINOR
+
+    function stub:NewLibrary(major, minor)
+        assert(type(major) == "string", "Bad argument #2 to NewLibrary (string expected)")
+        if type(minor) == "string" then minor = tonumber(string.match(minor, "%d+")) end
+        assert(Finite(minor), "Minor version must be a finite number or contain a number.")
+        local oldminor = self.minors[major]
+        local lib = self.libs[major]
+        if not Finite(oldminor) then oldminor = nil end
+        if type(lib) ~= "table" then lib, oldminor = {}, nil end
+        if oldminor and oldminor >= minor then return nil end
+        self.minors[major], self.libs[major] = minor, lib
+        return lib, oldminor
+    end
+
+    function stub:GetLibrary(major, silent)
+        local lib = self.libs[major]
+        if type(lib) ~= "table" then
+            if not silent then error(("Cannot find a library instance of %q."):format(tostring(major)), 2) end
+            return nil
+        end
+        local minor = self.minors[major]
+        return lib, Finite(minor) and minor or nil
+    end
+
+    function stub:IterateLibraries() return pairs(self.libs) end
+    setmetatable(stub, { __call = stub.GetLibrary })
 end

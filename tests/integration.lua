@@ -2268,4 +2268,56 @@ test('sArena provider handles replaced methods and reuses existing owner hooks',
     sArena=original
 end)
 
+
+test('private libraries recover damaged registry metadata without touching global LibStub',function()
+    local original=_G.LibStub
+    local sentinel={};_G.LibStub=sentinel
+    for _,entry in ipairs(stubs) do
+        local name=entry[2]
+        local previous=_G[name]
+        _G[name]=false
+        load(entry[1])
+        local registry=_G[name]
+        local lib=assert(registry:NewLibrary("CI-Test",1))
+        lib.marker=true
+        registry.minor=0/0
+        registry.minors["CI-Test"]=math.huge
+        registry.libs["CI-Broken"]=true
+        registry.minors["CI-Broken"]=100
+        load(entry[1])
+        eq(_G[name],registry)
+        eq(registry:GetLibrary("CI-Broken",true),nil)
+        eq(registry:NewLibrary("CI-Test",2),lib)
+        eq(lib.marker,true)
+        assert(type(registry:NewLibrary("CI-Broken",1))=="table")
+        eq(pcall(registry.NewLibrary,registry,"CI-NaN",0/0),false)
+        eq(pcall(registry.NewLibrary,registry,"CI-Inf",math.huge),false)
+        eq(registry:NewLibrary("CI-Test",1),nil)
+        eq(_G.LibStub,sentinel)
+        _G[name]=previous
+    end
+    _G.LibStub=original
+end)
+
+test('ATT and OmniBar optional Masque lookups tolerate invalid and failing registries',function()
+    local oldCompat,oldStub,oldOmni=UwowCompatLibStub,LibStub,OmniBarCompatLibStub
+    local function getter(path,first,last,name)
+        local source=read(path)
+        local start=assert(source:find(first,1,true))
+        local finish=assert(source:find(last,start+#first,true))
+        return assert(loadstring(source:sub(start,finish-1).."\nreturn "..name))()
+    end
+    local att=getter("ATT/ATT.lua","local function getMasque()","local function masqueEnabled(icon)","getMasque")
+    local glow=getter("ATT/libs/LibATTButtonGlow.lua","local function GetMasque()","lib.unusedOverlays2","GetMasque")
+    local omni=getter("OmniBar/OmniBar.lua","local function GetMasque()","local function HasMasqueSkin(icon)","GetMasque")
+    local api={Group=function() end}
+    UwowCompatLibStub={GetLibrary=function() error("unavailable registry") end}
+    LibStub={GetLibrary=function(_,name) eq(name,"Masque");return api end}
+    OmniBarCompatLibStub=nil
+    for _,get in ipairs({att,glow,omni}) do eq(get(),api) end
+    UwowCompatLibStub=5;LibStub={GetLibrary=function() return true end}
+    for _,get in ipairs({att,glow,omni}) do eq(get(),nil) end
+    UwowCompatLibStub,LibStub,OmniBarCompatLibStub=oldCompat,oldStub,oldOmni
+end)
+
 print('Integration contracts: '..count..' passed')
