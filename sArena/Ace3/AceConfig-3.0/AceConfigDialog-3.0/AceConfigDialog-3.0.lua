@@ -7,7 +7,7 @@ local sArenaLegionLibStub = sArenaLegionLibStub
 local gui = sArenaLegionLibStub("AceGUI-3.0")
 local reg = sArenaLegionLibStub("AceConfigRegistry-3.0")
 
-local MAJOR, MINOR = "AceConfigDialog-3.0", 92
+local MAJOR, MINOR = "AceConfigDialog-3.0", 93
 local AceConfigDialog, oldminor = sArenaLegionLibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceConfigDialog then return end
@@ -1759,7 +1759,10 @@ local old_CloseSpecialWindows
 
 
 local function RefreshOnUpdate(this)
-	for appName in pairs(this.closing) do
+    this:SetScript("OnUpdate", nil)
+    local closing, apps, closeAll, overrides = this.closing, this.apps, this.closeAll, this.closeAllOverride
+    this.closing, this.apps, this.closeAll, this.closeAllOverride = {}, {}, nil, {}
+	for appName in pairs(closing) do
 		if AceConfigDialog.OpenFrames[appName] then
 			AceConfigDialog.OpenFrames[appName]:Hide()
 		end
@@ -1770,20 +1773,17 @@ local function RefreshOnUpdate(this)
 				end
 			end
 		end
-		this.closing[appName] = nil
 	end
 
-	if this.closeAll then
+	if closeAll then
 		for k, v in pairs(AceConfigDialog.OpenFrames) do
-			if not this.closeAllOverride[k] then
+			if not overrides[k] then
 				v:Hide()
 			end
 		end
-		this.closeAll = nil
-		wipe(this.closeAllOverride)
 	end
 
-	for appName in pairs(this.apps) do
+	for appName in pairs(apps) do
 		if AceConfigDialog.OpenFrames[appName] then
 			local user = AceConfigDialog.OpenFrames[appName]:GetUserDataTable()
 			AceConfigDialog:Open(appName, unpack(user.basepath or emptyTbl))
@@ -1796,9 +1796,10 @@ local function RefreshOnUpdate(this)
 				end
 			end
 		end
-		this.apps[appName] = nil
 	end
-	this:SetScript("OnUpdate", nil)
+    if next(this.apps) or next(this.closing) or this.closeAll then
+        this:SetScript("OnUpdate", RefreshOnUpdate)
+    end
 end
 
 -- Upgrade the OnUpdate script as well, if needed.
