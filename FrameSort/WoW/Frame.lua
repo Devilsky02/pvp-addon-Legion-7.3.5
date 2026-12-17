@@ -32,6 +32,15 @@ local passUnits = {}
 local passForbidden = {}
 local inPass = false
 
+local function FiniteCoordinate(value)
+    return type(value) == "number" and value == value and value > -math.huge and value < math.huge
+end
+
+local function HasPosition(frame)
+    return type(frame.GetTop) == "function" and type(frame.GetLeft) == "function"
+        and FiniteCoordinate(frame:GetTop()) and FiniteCoordinate(frame:GetLeft())
+end
+
 ---Starts a pass, during which per-frame answers are held.
 function M:BeginPass()
     inPass = true
@@ -279,24 +288,22 @@ function M:GetFrameUnit(frame)
     -- frame.unit = "raid13"
     -- frame:GetAttribute("unit") = "raid13pet"
     -- where possible we want the underlying unit
-    local result = nil
-
-    if frame.unit then
-        result = fsUnit:NormaliseUnit(frame.unit) or frame.unit
-    elseif frame.GetAttribute then
-        local unit = frame:GetAttribute("unit")
-
-        if unit then
-            result = fsUnit:NormaliseUnit(unit) or unit
-        end
+    local result = fsUnit:NormaliseUnit(frame.unit)
+    if not result and type(frame.GetAttribute) == "function" then
+        result = fsUnit:NormaliseUnit(frame:GetAttribute("unit"))
     end
 
     if not result then
-        local name = frame.GetName and frame:GetName() or ""
-        local arenaIndex = name:match("^ArenaEnemyFrame(%d+)$") or name:match("^CompactArenaFrameMember(%d+)$")
-        local partyIndex = name:match("^PartyMemberFrame(%d+)$")
-        local arena = arenaIndex and ("arena" .. arenaIndex) or name:match("^arena%d+$")
-        result = arena or (partyIndex and ("party" .. partyIndex)) or nil
+        local name = type(frame.GetName) == "function" and frame:GetName() or ""
+        if type(name) == "string" then
+            local arenaIndex = name:match("^ArenaEnemyFrame(%d+)$") or name:match("^CompactArenaFrameMember(%d+)$")
+            local petIndex = name:match("^CompactArenaFramePet(%d+)$")
+            local partyIndex = name:match("^PartyMemberFrame(%d+)$")
+            result = (arenaIndex and "arena" .. arenaIndex)
+                or (petIndex and "arenapet" .. petIndex)
+                or name:match("^arena%d+$")
+                or (partyIndex and "party" .. partyIndex)
+        end
     end
 
     if inPass then
@@ -318,6 +325,8 @@ function M:ExtractUnitFrames(container, containerVisible, visibleOnly, requireUn
         fsLog:Error("Frame:ExtractUnitFrames() - container must not be nil.")
         return {}
     end
+
+    if M:IsForbidden(container) then return {} end
 
     if requireUnit == nil then
         requireUnit = true
@@ -361,7 +370,7 @@ function M:ExtractUnitFrames(container, containerVisible, visibleOnly, requireUn
             else
                 local name = frame.GetName and frame:GetName()
 
-                if not name then
+                if type(name) ~= "string" then
                     return false
                 end
 
@@ -372,13 +381,8 @@ function M:ExtractUnitFrames(container, containerVisible, visibleOnly, requireUn
                 end
             end
 
-            if not frame.GetTop or not frame.GetLeft then
-                return false
-            end
-
-            if frame:GetTop() == nil or frame:GetLeft() == nil then
-                -- this can happen for example with ElvUI for frames without a unit
-                -- so don't log this as a warning to prevent spam
+            if not HasPosition(frame) then
+                -- Unpositioned or malformed frames cannot participate in geometry sorting.
                 return false
             end
 
@@ -413,7 +417,7 @@ function M:ExtractGroups(container, visibleOnly)
         return {}
     end
 
-    if not container:IsVisible() then
+    if visibleOnly ~= false and not container:IsVisible() then
         return {}
     end
 
@@ -426,7 +430,7 @@ function M:ExtractGroups(container, visibleOnly)
 
             local name = frame.GetName and frame:GetName()
 
-            if not name then
+            if type(name) ~= "string" then
                 return false
             end
 
@@ -436,11 +440,7 @@ function M:ExtractGroups(container, visibleOnly)
                 return false
             end
 
-            if not frame.GetTop or not frame.GetLeft then
-                return false
-            end
-
-            if frame:GetTop() == nil or frame:GetLeft() == nil then
+            if not HasPosition(frame) then
                 fsLog:Warning("Group frame '%s' has no position.", name or "nil")
                 return false
             end
@@ -520,16 +520,14 @@ function M:IsForbidden(frame)
     end
 
     -- wotlk 3.3.5 doesn't have this function
-    if not frame.IsForbidden then
-        return false
+    local forbidden = false
+    if type(frame.IsForbidden) == "function" then
+        local ok, value = pcall(frame.IsForbidden, frame)
+        forbidden = not ok or not not value
     end
 
-    local forbidden = frame:IsForbidden()
-
     if forbidden then
-        -- (Get/Set)Attribute is allowed on forbidden frames
-        local unit = frame.GetAttribute and frame:GetAttribute("unit")
-        fsLog:Warning("Detected forbidden frame, unit: %s.", unit or "unknown")
+        fsLog:Warning("Detected forbidden or inaccessible frame.")
     end
 
     if inPass then
