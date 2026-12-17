@@ -232,7 +232,7 @@ function OmniBar_CreateIcon(self)
     local index = self.numIcons + 1
     local key = self:GetName() .. "Icon" .. index
     local suffix=0
-    while _G[key] do suffix=suffix+1; key=self:GetName() .. "Icon" .. index .. "_" .. suffix end
+    while rawget(_G, key) ~= nil do suffix=suffix+1; key=self:GetName() .. "Icon" .. index .. "_" .. suffix end
     local f = CreateFrame("CheckButton", key, self.container, "OmniBarButtonTemplate")
     self.numIcons = index
     self.icons[index] = f
