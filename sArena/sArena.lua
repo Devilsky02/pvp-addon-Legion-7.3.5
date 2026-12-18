@@ -188,7 +188,7 @@ function sArenaMixin:OnEvent(event, ...)
     if ( event == "PLAYER_REGEN_ENABLED" ) then
         if InCombatLockdown() then return end
         self:UnregisterEvent("PLAYER_REGEN_ENABLED")
-        self:PrepareSecureVisibility()
+        if self:PrepareSecureVisibility() == false then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
         UpdateBlizzVisibility(select(2, IsInInstance()))
         if self.dragging then
             local moving = self.dragging
@@ -224,8 +224,8 @@ function sArenaMixin:OnEvent(event, ...)
         local _, instanceType = IsInInstance()
         self.testing = false
         self.pendingHideTest = nil
-        self:PrepareSecureVisibility()
-        if InCombatLockdown() then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
+        local prepared = self:PrepareSecureVisibility()
+        if prepared == false or InCombatLockdown() then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
         UpdateBlizzVisibility(instanceType)
         self:SetMouseState(instanceType ~= "arena")
 
