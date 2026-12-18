@@ -48,7 +48,7 @@ function sArenaFrameMixin:FinishDR(frame)
     local now = GetTime()
     if now + 0.05 < frame.drEnd then return end
     frame.drEnd, frame.severity, frame.lastApplied, frame.confirmedAuras, frame.lastControlEnd = nil, 1, nil, nil, nil
-    frame.lastDRSpell, frame.drPackets = nil, nil
+    frame.lastDRSpell, frame.drPackets, frame.applicationStamps = nil, nil, nil
     if frame.activeAuras then wipe(frame.activeAuras) end
     frame:Hide()
     self:UpdateDRPositions()
@@ -107,6 +107,9 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID, timestamp)
             key = match
         end
         if not key or not active[key] then return end
+        local appliedStamp = frame.applicationStamps and frame.applicationStamps[key]
+        if type(timestamp) == "number" and appliedStamp and timestamp < appliedStamp then return end
+        if frame.applicationStamps then frame.applicationStamps[key] = nil end
         local removedEnd = active[key]
         active[key] = nil
         if frame.confirmedAuras then frame.confirmedAuras[key] = nil end
@@ -126,7 +129,9 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID, timestamp)
     end
     if combatEvent ~= "SPELL_AURA_APPLIED" and combatEvent ~= "SPELL_AURA_REFRESH" then return end
     if not self.unit then return end
-    if not frame.drEnd then wipe(active); frame.severity = 1; frame.lastApplied = nil; frame.lastControlEnd = nil end
+    if not frame.drEnd then wipe(active); frame.severity = 1; frame.lastApplied = nil; frame.lastControlEnd = nil; frame.applicationStamps = nil end
+    local appliedStamp = frame.applicationStamps and frame.applicationStamps[key]
+    if active[key] and type(timestamp) == "number" and appliedStamp and timestamp <= appliedStamp then return end
     local auraRemaining = 0
     for i = 1, (UnitExists(self.unit) and 40 or 0) do
         local _, _, _, _, _, duration, expires, caster, _, _, auraSpellID = UnitAura(self.unit, i, "HARMFUL")
@@ -151,6 +156,8 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID, timestamp)
     if newApplication then
         frame.lastApplied = frame.lastApplied or {}
         frame.lastApplied[key] = currTime
+        frame.applicationStamps = frame.applicationStamps or {}
+        frame.applicationStamps[key] = type(timestamp) == "number" and timestamp == timestamp and timestamp or nil
         -- A new application may reach CLEU before the replacement aura is visible.
         if frame.confirmedAuras then frame.confirmedAuras[key] = nil end
         frame.Border:SetVertexColor(unpack(severityColor[severity] or severityColor[1]))
@@ -210,6 +217,7 @@ function sArenaFrameMixin:RefreshDRDurations()
                     if unique then
                         active[key] = active[unknown]; active[unknown] = nil
                         if frame.lastApplied then frame.lastApplied[key] = frame.lastApplied[unknown]; frame.lastApplied[unknown] = nil end
+                        if frame.applicationStamps then frame.applicationStamps[key] = frame.applicationStamps[unknown]; frame.applicationStamps[unknown] = nil end
                     end
                 end
             end
@@ -256,6 +264,7 @@ function sArenaFrameMixin:RefreshDRDurations()
                     local ending = now
                     if expires < now and frame.lastApplied and expires > (frame.lastApplied[key] or expires) then ending = expires end
                     if frame.lastApplied then frame.lastApplied[key] = nil end
+                    if frame.applicationStamps then frame.applicationStamps[key] = nil end
                     frame.lastControlEnd = math.max(frame.lastControlEnd or 0, ending)
                     changed[frame] = true
                 end
@@ -315,7 +324,7 @@ function sArenaFrameMixin:ResetDRCategory(category, deferLayout)
         frame.drEnd, frame.lastApplied, frame.confirmedAuras, frame.lastControlEnd = nil, nil, nil, nil
         frame.Cooldown:Clear()
         frame.severity = 1
-        frame.lastDRSpell, frame.drPackets = nil, nil
+        frame.lastDRSpell, frame.drPackets, frame.applicationStamps = nil, nil, nil
         if frame.activeAuras then wipe(frame.activeAuras) end
         frame:Hide()
         if not deferLayout then self:UpdateDRPositions() end
