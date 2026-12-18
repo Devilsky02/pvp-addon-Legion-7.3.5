@@ -5171,21 +5171,22 @@ test('BigDebuffs tooltip polling stops immediately and rejects stale hovered GUI
         Hide=function(self) self.shown=false end,IsShown=function(self) return self.shown end,
         SetScript=function(self,_,fn) self.tick=fn end}
     local bd={active=true,db={profile={unitFrames={tooltips=true},nameplates={tooltips=true}}}}
-    local guid="A"
+    local guid, aura="A", 123
     local tips={shows=0,hides=0}
     function tips:IsOwned(f) return self.owner==f end
     function tips:SetOwner(f) self.owner=f end
     function tips:Hide() self.hides=self.hides+1;self.owner=nil end
     function tips:Show() self.shows=self.shows+1 end
     function tips:SetUnitDebuff() end
+    function tips:SetSpellByID(id) self.spell=id end
     local mouseChecks=0
-    local prefix="local BigDebuffs,CreateFrame,GameTooltip,UnitGUID,MouseIsOver=...;local SafeFrame=function(f) return type(f)=='table' and not f.forbidden end;local TooltipSafe=function() return true end;local RawUnitDebuff=function() return 'Aura',nil,nil,nil,nil,nil,nil,nil,nil,nil,123 end;local SweepyBoopSuppresses=function() return false end;local tooltipFrames=setmetatable({},{__mode='k'})"
+    local prefix="local BigDebuffs,CreateFrame,GameTooltip,UnitGUID,MouseIsOver,ReadAura=...;local SafeFrame=function(f) return type(f)=='table' and not f.forbidden end;local TooltipSafe=function() return true end;local RawUnitDebuff=ReadAura;local RawUnitBuff=ReadAura;local SweepyBoopSuppresses=function() return false end;local tooltipFrames=setmetatable({},{__mode='k'})"
     local src=read("BigDebuffs/BigDebuffs.lua")
     local a=assert(src:find("local function RemoveTooltipPolling(frame)",1,true))
     local b=assert(src:find("local function HideUnitFrame(frame)",a,true))
     local c=assert(src:find("local function SetTooltipPolling(frame, enabled)",b,true))
     local d=assert(src:find("local TEST_PERIOD",c,true))
-    local poll=assert(loadstring(prefix.."\n"..src:sub(a,b-1)..src:sub(c,d-1).."\nreturn SetTooltipPolling"))(bd,function() return driver end,tips,function() return guid end,function() mouseChecks=mouseChecks+1;return true end)
+    local poll=assert(loadstring(prefix.."\n"..src:sub(a,b-1)..src:sub(c,d-1).."\nreturn SetTooltipPolling"))(bd,function() return driver end,tips,function() return guid end,function() mouseChecks=mouseChecks+1;return true end,function() return "Aura",nil,nil,nil,nil,nil,nil,nil,nil,nil,aura end)
     local f={unit="target",currentGUID="A",auraID=123,visible=true,shown=true}
     function f:IsShown() return self.shown end
     function f:IsVisible() return self.visible end
@@ -5196,6 +5197,15 @@ test('BigDebuffs tooltip polling stops immediately and rejects stale hovered GUI
     guid="B";driver.tick(driver,0.1);eq(tips.hides,1);eq(f.tooltipHover,nil)
     f.visible=false;local checks=mouseChecks;driver.tick(driver,0.1);eq(mouseChecks,checks)
     f.visible=true;f.currentGUID="B";driver.tick(driver,0.1);eq(tips.shows,2)
+    aura=456;driver.tick(driver,0.1);eq(tips.hides,2);eq(f.tooltipHover,nil)
+    aura=nil;driver.tick(driver,0.1);eq(tips.shows,2)
+    aura=123;driver.tick(driver,0.1);eq(tips.shows,3)
+    f.buff=true;bd:UpdateUnitTooltip(f,true);eq(tips.shows,4)
+    aura=456;driver.tick(driver,0.1);eq(tips.hides,3);eq(f.tooltipHover,nil)
+    f.buff=nil;f.interrupt=1766;bd:UpdateUnitTooltip(f,true);eq(tips.spell,1766);eq(tips.shows,5)
+    guid="C";driver.tick(driver,0.1);eq(tips.hides,4);eq(f.tooltipHover,nil)
+    guid=nil;f.interrupt=nil;f.bdTestAura=true;bd:UpdateUnitTooltip(f,true);eq(tips.spell,123);eq(tips.shows,6)
+    f.auraID=nil;driver.tick(driver,0.1);eq(tips.hides,5);eq(f.tooltipHover,nil)
     poll(f,false);eq(driver.shown,false);eq(driver.elapsed,0)
     poll(f,true);f.forbidden=true;driver.tick(driver,0.1);eq(driver.shown,false)
 end)
