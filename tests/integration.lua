@@ -2529,7 +2529,7 @@ end)
 
 
 test('ATT and BigDebuffs fall back to a callable FrameSort API and register only once',function()
-    local previousApi, previousRegistered, previousBigDebuffs = FrameSortApi,A.frameSortRegistered,BigDebuffs
+    local previousApi, previousRegistered, previousBigDebuffs, previousCallback = FrameSortApi,A.frameSortRegistered,BigDebuffs,A.frameSortCallback
     BigDebuffs={}
     slice('BigDebuffs/BigDebuffs.lua','function BigDebuffs:ConnectFrameSort()','function BigDebuffs:OnEnable()')
     local callbacks={}
@@ -2542,7 +2542,7 @@ test('ATT and BigDebuffs fall back to a callable FrameSort API and register only
     FrameSortApi={v3=true,v2={Sorting=false},v1={Sorting=fallback}}
     A.frameSortRegistered=nil;BigDebuffs.frameSortConnected=nil
     A.registerFrameSort();BigDebuffs:ConnectFrameSort();eq(#callbacks,4)
-    FrameSortApi=previousApi;A.frameSortRegistered=previousRegistered
+    FrameSortApi=previousApi;A.frameSortRegistered=previousRegistered;A.frameSortCallback=previousCallback
     BigDebuffs=previousBigDebuffs
 end)
 
@@ -6246,6 +6246,36 @@ test('sArena allocation-free GUID routing matches reference for every three-slot
         eq(a,expected[1]);eq(b,expected[2]);eq(c,expected[3])
         for i=1,3 do eq(parent['arena'..i].resets,resets[i] and 1 or nil) end
     end
+end)
+
+test('ATT and BigDebuffs rebind FrameSort and ignore obsolete callbacks even when an API returns',function()
+    local savedAPI,savedBD,savedRegistered,savedCallback,savedChanged,savedLock=FrameSortApi,BigDebuffs,A.frameSortRegistered,A.frameSortCallback,A.frameSortChanged,InCombatLockdown
+    local refreshes,locked=0,false
+    InCombatLockdown=function() return locked end
+    BigDebuffs={active=true,UNIT_AURA_ALL_UNITS=function() refreshes=refreshes+1 end}
+    slice('BigDebuffs/BigDebuffs.lua','function BigDebuffs:ConnectFrameSort()','function BigDebuffs:OnEnable()')
+    local function provider()
+        return {callbacks={},RegisterPostSortCallback=function(self,fn) self.callbacks[#self.callbacks+1]=fn end}
+    end
+    local first,second=provider(),provider()
+    local function connect(s)
+        FrameSortApi=s and {v3={Sorting=s}} or nil
+        A.registerFrameSort();BigDebuffs:ConnectFrameSort()
+    end
+    local function fire(s)
+        for _,fn in ipairs(s.callbacks) do fn() end
+    end
+    A.frameSortRegistered,A.frameSortCallback=nil,nil
+    connect(first);connect(first);eq(#first.callbacks,2)
+    A.frameSortChanged=false;fire(first);eq(A.frameSortChanged,true);eq(refreshes,1)
+    connect(second);eq(#second.callbacks,2)
+    A.frameSortChanged=false;fire(first);eq(A.frameSortChanged,false);eq(refreshes,1)
+    locked=true;fire(second);eq(A.frameSortChanged,true);eq(refreshes,1);eq(BigDebuffs.pendingUnitFrameRefresh,true)
+    locked=false;connect(first);eq(#first.callbacks,4)
+    A.frameSortChanged=false;fire(second);eq(A.frameSortChanged,false);eq(refreshes,1)
+    fire(first);eq(A.frameSortChanged,true);eq(refreshes,2)
+    connect(nil);A.frameSortChanged=false;fire(first);eq(A.frameSortChanged,false);eq(refreshes,2)
+    FrameSortApi,BigDebuffs,A.frameSortRegistered,A.frameSortCallback,A.frameSortChanged,InCombatLockdown=savedAPI,savedBD,savedRegistered,savedCallback,savedChanged,savedLock
 end)
 
 print('Integration contracts: '..count..' passed')
