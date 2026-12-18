@@ -153,6 +153,37 @@ function sArenaMixin:OnLoad()
     self:RegisterEvent("ADDON_LOADED")
 end
 
+-- Snapshot live GUIDs before considering cached identities. A visible slot
+-- takes precedence over a hidden slot's stale identity; ambiguous cached
+-- identities are never used to dispatch a combat packet twice.
+function sArenaMixin:ResolveCombatOpponentGUIDs()
+    local live,claimed,cached={}, {}, {}
+    for i=1,3 do
+        local guid=UnitGUID("arena"..i)
+        if guid then live[i]=guid; claimed[guid]=claimed[guid] or i end
+    end
+    for i=1,3 do
+        local frame=self["arena"..i]
+        local guid=frame and frame.opponentGUID
+        if not live[i] and guid then
+            if claimed[guid] then
+                frame:ResetOpponent()
+            else
+                cached[guid]=(cached[guid] or 0)+1
+            end
+        end
+    end
+    for i=1,3 do
+        local frame=self["arena"..i]
+        local guid=live[i]
+        if guid and claimed[guid]~=i then live[i]=nil
+        elseif not guid and frame and frame.opponentGUID and cached[frame.opponentGUID]==1 then
+            live[i]=frame.opponentGUID
+        end
+    end
+    return live
+end
+
 function sArenaMixin:OnEvent(event, ...)
     if ( event == "PLAYER_REGEN_ENABLED" ) then
         if InCombatLockdown() then return end
@@ -210,10 +241,10 @@ function sArenaMixin:OnEvent(event, ...)
         if type(combatEvent) ~= "string" or type(spellID) ~= "number" then return end
         if combatEvent ~= "SPELL_CAST_SUCCESS" and combatEvent ~= "SPELL_INTERRUPT" and not combatEvent:find("^SPELL_AURA_") then return end
 
+        local opponents=self:ResolveCombatOpponentGUIDs()
         for i = 1, 3 do
             local arenaFrame = self["arena"..i]
-            -- The arena token may temporarily disappear (stealth/out of range).
-            local guid = UnitGUID("arena"..i) or (arenaFrame and arenaFrame.opponentGUID)
+            local guid = opponents[i]
             if arenaFrame and guid and (sourceGUID == guid or destGUID == guid) then
                 arenaFrame:CheckOpponentGUID(guid)
                 if (sourceGUID == guid and combatEvent == "SPELL_CAST_SUCCESS") or
@@ -691,25 +722,31 @@ end
 
 -- Reconcile before consuming either a unit event or a combat-log event.
 -- A new opponent can cast before ARENA_OPPONENT_UPDATE is delivered.
+function sArenaFrameMixin:ResetOpponent(guid)
+    self.opponentGUID=guid
+    self:ClearInterrupt()
+    self:ResetCastBar()
+    self.visibleAura,self.visibleAuras=nil,nil
+    self:ResetDR()
+    self:ResetTrinket()
+    self:ResetRacial()
+    self.specID,self.specTexture,self.class=nil,nil,nil
+    self.wasDead,self.currHp=nil,nil
+    self.testControlIndex=nil
+    self.testControlGeneration=(self.testControlGeneration or 0)+1
+    self.currentClassIconTexture=nil
+    self.currentAuraSpellID,self.currentAuraTexture,self.currentAuraSourceGUID=nil,nil,nil
+    self.currentAuraDuration,self.currentAuraStartTime=0,0
+    self:UpdateClassIcon()
+    self:SetMysteryPlayer()
+    self.SpecIcon:Hide()
+    self.Name:SetText("")
+end
+
 function sArenaFrameMixin:CheckOpponentGUID(guid)
     if guid and self.opponentGUID ~= guid then
-        if self.opponentGUID then
-            self:ClearInterrupt()
-            self:ResetCastBar()
-            self.visibleAura, self.visibleAuras = nil, nil
-            self:ResetDR()
-            self:ResetTrinket()
-            self:ResetRacial()
-            self.specID, self.specTexture, self.class = nil, nil, nil
-            self.wasDead, self.currHp = nil, nil
-            self.currentClassIconTexture = nil
-            self.currentAuraSpellID, self.currentAuraTexture, self.currentAuraDuration, self.currentAuraSourceGUID = nil, nil, 0, nil
-            self:UpdateClassIcon()
-            self:SetMysteryPlayer()
-            self.SpecIcon:Hide()
-            self.Name:SetText("")
-        end
-        self.opponentGUID = guid
+        if self.opponentGUID then self:ResetOpponent(guid)
+        else self.opponentGUID=guid end
     end
 end
 
@@ -724,18 +761,7 @@ function sArenaFrameMixin:UpdatePlayer(unitEvent)
         return
     end
     if ( unitEvent == "cleared" ) then
-        self:ClearInterrupt()
-        self.visibleAura, self.visibleAuras = nil, nil
-        self:ResetDR()
-        self:ResetTrinket()
-        self:ResetRacial()
-        self.opponentGUID, self.class, self.specID, self.specTexture, self.currHp, self.wasDead = nil, nil, nil, nil, nil, nil
-        self.Name:SetText("")
-        self.SpecIcon:Hide()
-        self.currentAuraSpellID, self.currentAuraTexture, self.currentAuraDuration, self.currentAuraSourceGUID = nil, nil, 0, nil
-        self:UpdateClassIcon()
-        self:SetMysteryPlayer()
-        self:ResetCastBar()
+        self:ResetOpponent()
         return
     end
     self:CheckOpponentGUID(UnitGUID(unit))
