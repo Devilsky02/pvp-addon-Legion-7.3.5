@@ -23,14 +23,19 @@ function E:Prune(bar,now,force)
     if not force and bar.enemyPruneAt and now<bar.enemyPruneAt then return end
     bar.enemyPruneAt=now+30
     for guid,ending in pairs(bar.enemyDeathTargets) do if ending<now then bar.enemyDeathTargets[guid]=nil end end
-    local oldest, oldestAt
+    local oldest, oldestAt, oldestIdle, oldestIdleAt
     for guid,s in pairs(bar.enemyState) do
         local live=false
         for _,c in pairs(s.spells) do self:Advance(c,now); if c.finish then live=true end end
-        if now-s.seen>TTL and not live then self:Forget(bar,guid)
-        elseif not oldestAt or s.seen<oldestAt then oldest,oldestAt=guid,s.seen end
+        if now-s.seen>TTL and not live then
+            self:Forget(bar,guid)
+        else
+            if not oldestAt or s.seen<oldestAt then oldest,oldestAt=guid,s.seen end
+            if not live and (not oldestIdleAt or s.seen<oldestIdleAt) then oldestIdle,oldestIdleAt=guid,s.seen end
+        end
     end
-    if force and bar.enemyCount>=LIMIT and oldest then self:Forget(bar,oldest) end
+    -- Preserve confirmed running timers whenever an idle entry is available.
+    if force and bar.enemyCount>=LIMIT and oldest then self:Forget(bar,oldestIdle or oldest) end
 end
 function E:Get(bar,guid,now,name)
     if type(guid)~='string' or guid=='' then return end
@@ -54,7 +59,7 @@ function E:Advance(c,now)
     return c
 end
 local function SetVariant(c,id,spec,state,now)
-    if c.sharedOnly then return true end
+    if c.sharedOnly then c.spec=spec; return true end
     local d=addon:GetDuration(id,spec); if not Positive(d) then return end
     if state then
         for aura,changes in pairs(R.durationEvidence) do
