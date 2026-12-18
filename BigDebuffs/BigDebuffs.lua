@@ -2699,6 +2699,7 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
     local candidates = frame.bdBuffCandidates or {}; frame.bdBuffCandidates = candidates; wipe(candidates)
     local pool = frame.bdBuffCandidatePool or {}; frame.bdBuffCandidatePool = pool
     local nativeCount = 0
+    local visibilityContext, visibilityCache
     -- Reconstruct the native three slots using the same Blizzard predicates.
     -- Index is unique within the helpful list, unlike a spell ID with multiple casters.
     for i = 1, 40 do
@@ -2714,12 +2715,23 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
                 local allowed = not IsNonAura(id) and not (custom and custom.raidFrames == 0) and not (record and record.noraidFrames and not (custom and custom.raidFrames == 1))
                 local priority
                 if raid.showAllClassBuffs and record and allowed and not record.arenaOnly then
-                    priority = BigDebuffs:GetDebuffPriority(id)
+                    priority = (custom and custom.priority) or BigDebuffs.db.profile.priority[record.type] or 0
                 elseif normal and raid.increaseBuffs and allowed then
                     priority = 0
                 elseif raid.showAllClassBuffs and allowed and id and canApply and SpellGetVisibilityInfo and SpellIsSelfBuff and UnitAffectingCombat then
-                    local customVis, mine, spec = SpellGetVisibilityInfo(id, UnitAffectingCombat("player") and "RAID_INCOMBAT" or "RAID_OUTOFCOMBAT")
-                    if (customVis and (spec or mine)) or (not customVis and not SpellIsSelfBuff(id)) then priority = -1 end
+                    if not visibilityCache then
+                        visibilityCache = frame.bdBuffVisibilityCache or {}
+                        frame.bdBuffVisibilityCache = visibilityCache
+                        wipe(visibilityCache)
+                        visibilityContext = UnitAffectingCombat("player") and "RAID_INCOMBAT" or "RAID_OUTOFCOMBAT"
+                    end
+                    local visible = visibilityCache[id]
+                    if visible == nil then
+                        local customVis, mine, spec = SpellGetVisibilityInfo(id, visibilityContext)
+                        visible = not not ((customVis and (spec or mine)) or (not customVis and not SpellIsSelfBuff(id)))
+                        visibilityCache[id] = visible
+                    end
+                    if visible then priority = -1 end
                 end
                 if priority ~= nil then
                     local slot = #candidates + 1
