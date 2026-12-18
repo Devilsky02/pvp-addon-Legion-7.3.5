@@ -1974,7 +1974,7 @@ function ATT:CreateOptions()
         'getFunc', function() return tonumber(db.attach) or 0 end,
         'getCurrent', function() return db.attach or 0 end,
         'setFunc', function(value) db.attach = tonumber(value); self:ApplyAnchorSettings(); end)
-    self.attachDropdown=attach;MSA_DropDownMenu_SetWidth(attach,220)
+    self.attachDropdown=attach;ATT_MSA_DropDownMenu_SetWidth(attach,220)
     attach:ClearAllPoints(); attach:SetPoint("TOPLEFT",canvas,"TOPLEFT",0,-74)
 
     local reverseIcons = panel:MakeToggle(
@@ -2267,8 +2267,8 @@ function ATT:UpdateScrollBar()
         end
         self.specDropdown.values=values;self.specDropdown.value=db.specSelected
         if self.listSpec~=db.specSelected then self.listSpec=db.specSelected;self.scrollframe:GetParent():SetVerticalScroll(0);self.scrollframe2:GetParent():SetVerticalScroll(0) end
-        MSA_DropDownMenu_SetSelectedValue(self.specDropdown,db.specSelected)
-        self.classDropdown.value=db.classSelected;MSA_DropDownMenu_SetSelectedValue(self.classDropdown,db.classSelected)
+        ATT_MSA_DropDownMenu_SetSelectedValue(self.specDropdown,db.specSelected)
+        self.classDropdown.value=db.classSelected;ATT_MSA_DropDownMenu_SetSelectedValue(self.classDropdown,db.classSelected)
     end
     local btns , btns2 = self.btns, self.btns2
     local scrollframe = self.scrollframe
@@ -2578,7 +2578,7 @@ function ATT:CreateAbilityEditor()
             ATT:UpdateScrollBar()
         end)
     dropdown:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-433-editorOffset)
-    MSA_DropDownMenu_SetWidth(dropdown,220)
+    ATT_MSA_DropDownMenu_SetWidth(dropdown,220)
     child.dropdown = dropdown
 
     local dropdown2 = panel:MakeDropDown(
@@ -2598,7 +2598,7 @@ function ATT:CreateAbilityEditor()
             ATT:UpdateScrollBar()
         end)
     dropdown2:SetPoint("TOPLEFT",canvas,"TOPLEFT",305,-433-editorOffset)
-    MSA_DropDownMenu_SetWidth(dropdown2,220)
+    ATT_MSA_DropDownMenu_SetWidth(dropdown2,220)
     child.dropdown2 = dropdown2;self.classDropdown=dropdown;self.specDropdown=dropdown2
 
     local showTrinkets = panel:MakeButton(
@@ -2814,7 +2814,7 @@ function ATT:CreateAbilityEditor()
                 'getFunc', function() return selectedDB.ProfileSelected end,
                 'getCurrent', function() return selectedDB.ProfileSelected end,
                 'setFunc', function(value) selectedDB.ProfileSelected = value; self:CheckProfile(); self:UpdateScrollBar(); self:ApplyAnchorSettings(); panel:UpdateToggle() end) --here
-            MSA_DropDownMenu_SetWidth(selectProfile,200)
+            ATT_MSA_DropDownMenu_SetWidth(selectProfile,200)
             selectProfile:SetPoint("TOP",dialog,"TOP",0,-dialog.attBodyTop-20)
 
             local autoselectprofile = panel:MakeToggle(

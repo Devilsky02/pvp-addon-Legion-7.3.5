@@ -339,7 +339,7 @@ end
 do
     local function dropDown_SyncValue(self, value)
         self.value = value
-        MSA_DropDownMenu_SetSelectedValue(self, value)
+        ATT_MSA_DropDownMenu_SetSelectedValue(self, value)
     end
     local function dropDown_SetValue(self, value)
         dropDown_SyncValue(self, value)
@@ -376,7 +376,7 @@ do
 	
 	local function dropDown_menu(self)
 		for value, text in get_iter(self.values) do
-			local info = MSA_DropDownMenu_CreateInfo()
+			local info = ATT_MSA_DropDownMenu_CreateInfo()
 			info.text = text
 			info.value = value
 			info.checked = self.value == value
@@ -384,7 +384,7 @@ do
 			info.arg1 = self
 			info.arg2 = value
 			info.minWidth = 125
-			MSA_DropDownMenu_AddButton(info)
+			ATT_MSA_DropDownMenu_AddButton(info)
 		end
 	end
 	
@@ -441,7 +441,7 @@ do
 			i = i + 1
 			name = "ATT_DropDown" .. i
 		until not _G[name]
-		local dropDown = MSA_DropDownMenu_Create(name, args.extra or self.contentParent or self)
+		local dropDown = ATT_MSA_DropDownMenu_Create(name, args.extra or self.contentParent or self)
 		self.controls[dropDown] = true
 		if args.name ~= "" then
 			local label = dropDown:CreateFontString(nil, "BACKGROUND", "GameFontNormal")
@@ -450,17 +450,17 @@ do
 		end
 		dropDown.tooltipText = args.description
 		dropDown.values = args.values
-		dropDown.initialize = function() MSA_DropDownMenu_Initialize(dropDown, function(self, level, menuList)
+		dropDown.initialize = function() ATT_MSA_DropDownMenu_Initialize(dropDown, function(self, level, menuList)
 			dropDown_menu(dropDown)
 		end) end
 		dropDown.initialize()
 
 		if WotLK then
-		    MSA_DropDownMenu_JustifyText(dropDown, "CENTER")
-		    MSA_DropDownMenu_SetWidth(dropDown, 120)			
+		    ATT_MSA_DropDownMenu_JustifyText(dropDown, "CENTER")
+		    ATT_MSA_DropDownMenu_SetWidth(dropDown, 120)			
 		else
-			MSA_DropDownMenu_JustifyText(dropDown, "CENTER")
-			MSA_DropDownMenu_SetWidth(120, dropDown)			
+			ATT_MSA_DropDownMenu_JustifyText(dropDown, "CENTER")
+			ATT_MSA_DropDownMenu_SetWidth(120, dropDown)			
 		end
 	
 		local current
@@ -471,13 +471,13 @@ do
 			current = args.current
 		end
 
-        dropDown.doRefresh = function() MSA_DropDownMenu_Initialize(dropDown, function(self, level, menuList)
+        dropDown.doRefresh = function() ATT_MSA_DropDownMenu_Initialize(dropDown, function(self, level, menuList)
 			dropDown_menu(dropDown)
-            MSA_DropDownMenu_Refresh(dropDown)
+            ATT_MSA_DropDownMenu_Refresh(dropDown)
 		end) end
 
         dropDown.getCurrent = args.getCurrent
-		MSA_DropDownMenu_SetSelectedValue(dropDown, current)
+		ATT_MSA_DropDownMenu_SetSelectedValue(dropDown, current)
 		dropDown.default = args.default
 		dropDown.value = current
 		dropDown.oldValue = current
