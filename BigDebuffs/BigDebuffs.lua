@@ -2908,6 +2908,7 @@ function BigDebuffs:DetachNameplate(unit)
 	ReleaseSecondPlate(frame)
 	HideUnitFrame(frame)
 	frame.unit, frame.anchor, frame.plate, frame.parent = nil, nil, nil, nil
+    frame.bdPlateGUID, frame.bdPlateHostile, frame.bdPlateDual = nil, nil, nil
 	frame:ClearAllPoints()
 	frame:SetParent(UIParent)
 	self.nameplatePool[#self.nameplatePool + 1] = frame
@@ -2999,7 +3000,11 @@ function BigDebuffs:NAME_PLATE_UNIT_ADDED(_, unit, retryRemaining)
 		end
 		self.Nameplates[unit] = frame
 	end
-	if frame.currentGUID and frame.currentGUID ~= guid then HideUnitFrame(frame) end
+	if (frame.bdPlateGUID and frame.bdPlateGUID ~= guid) or (frame.currentGUID and frame.currentGUID ~= guid) then
+        HideUnitFrame(frame)
+        if frame.bdSecond then HideUnitFrame(frame.bdSecond) end
+    end
+    frame.bdPlateGUID, frame.bdPlateHostile, frame.bdPlateDual = guid, not not hostile, not not config.dualLayout
 	frame.unit, frame.anchor, frame.plate, frame.parent = unit, anchor, plate, (parent or plate)
 	local layout = not hostile and config.friendlyAnchor.friendlyAnchorEnabled and config.friendlyAnchor or config.enemyAnchor
 	local size = math.max(8, tonumber(layout.size) or 40)
@@ -3064,6 +3069,12 @@ function BigDebuffs:UNIT_AURA_NAMEPLATE(unit, attached)
 		self:DetachNameplate(unit)
 		return
 	end
+    -- Binding identity is independent of the displayed aura. A recycled
+    -- token may retain the very same physical plate and anchor.
+    if not attached and (frame.bdPlateGUID ~= guid or frame.bdPlateHostile ~= not not hostile or frame.bdPlateDual ~= not not config.dualLayout) then
+        self:NAME_PLATE_UNIT_ADDED(nil, unit)
+        return
+    end
     if SweepyBoopSuppresses(unit, frame.plate) then
         HideUnitFrame(frame)
         if frame.bdSecond then HideUnitFrame(frame.bdSecond) end
