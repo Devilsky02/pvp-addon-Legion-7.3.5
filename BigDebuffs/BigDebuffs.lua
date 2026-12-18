@@ -2964,7 +2964,8 @@ function BigDebuffs:NAME_PLATE_UNIT_ADDED(_, unit, retryRemaining)
 	local hostile = UnitCanAttack("player", unit)
 	local _, instance = IsInInstance()
 	local plate = C_NamePlate.GetNamePlateForUnit(unit)
-	if config.enabled and not UnitGUID(unit) then
+    local guid = UnitGUID(unit)
+	if config.enabled and not guid then
         self:DetachNameplate(unit)
         self:QueuePlateRetry(unit, retryRemaining)
         return
@@ -2998,7 +2999,7 @@ function BigDebuffs:NAME_PLATE_UNIT_ADDED(_, unit, retryRemaining)
 		end
 		self.Nameplates[unit] = frame
 	end
-	if frame.currentGUID and frame.currentGUID ~= UnitGUID(unit) then HideUnitFrame(frame) end
+	if frame.currentGUID and frame.currentGUID ~= guid then HideUnitFrame(frame) end
 	frame.unit, frame.anchor, frame.plate, frame.parent = unit, anchor, plate, (parent or plate)
 	local layout = not hostile and config.friendlyAnchor.friendlyAnchorEnabled and config.friendlyAnchor or config.enemyAnchor
 	local size = math.max(8, tonumber(layout.size) or 40)
@@ -3012,7 +3013,7 @@ function BigDebuffs:NAME_PLATE_UNIT_ADDED(_, unit, retryRemaining)
 			second:EnableMouse(false)
 			frame.bdSecond = second
 		end
-		if second.currentGUID and second.currentGUID ~= UnitGUID(unit) then HideUnitFrame(second) end
+		if second.currentGUID and second.currentGUID ~= guid then HideUnitFrame(second) end
 		second.unit, second.anchor, second.parent, second.plate = unit, anchor, frame.parent, plate
 		ConfigurePlateIcon(second, anchor, frame.parent, "LEFT", -x, y, size, config)
 	else
@@ -3035,8 +3036,9 @@ end
 function BigDebuffs:UNIT_AURA_NAMEPLATE(unit, attached)
 	local frame = self.Nameplates[unit]
 	if not frame then return end
-	if not self.active or not self.db.profile.nameplates.enabled or not UnitGUID(unit) then
-		if not UnitGUID(unit) and self.active and self.db.profile.nameplates.enabled and self.nameplateTokens[unit] then
+	local guid = UnitGUID(unit)
+	if not self.active or not self.db.profile.nameplates.enabled or not guid then
+		if not guid and self.active and self.db.profile.nameplates.enabled and self.nameplateTokens[unit] then
             self:DetachNameplate(unit)
             self:QueuePlateRetry(unit)
         else self:CancelPlateRetry(unit) self:DetachNameplate(unit) end
@@ -3079,23 +3081,36 @@ function BigDebuffs:UNIT_AURA_NAMEPLATE(unit, attached)
 	end
 end
 function BigDebuffs:RefreshNameplates()
-	if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then return end
-	for i = 1, 40 do
-		local unit = "nameplate" .. i
-		if UnitGUID(unit) then self.nameplateTokens[unit] = true end
-	end
-	if C_NamePlate.GetNamePlates then
-		for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
-			if SafeFrame(plate) then
-				local unit = plate.namePlateUnitToken or (SafeFrame(plate.UnitFrame) and plate.UnitFrame.unit)
-				if type(unit) == "string" and unit:match("^nameplate%d+$") then self.nameplateTokens[unit] = true end
-			end
-		end
-	end
-	for unit in pairs(self.nameplateTokens) do
-		if not UnitGUID(unit) then self:NAME_PLATE_UNIT_REMOVED(nil, unit)
-		elseif self.active then self:NAME_PLATE_UNIT_ADDED(nil, unit) end
-	end
+    if not C_NamePlate or not C_NamePlate.GetNamePlateForUnit then return end
+    local enabled = self.active and self.db.profile.nameplates.enabled
+    local discovered = {}
+    for i = 1, 40 do
+        local unit = "nameplate" .. i
+        if UnitGUID(unit) then self.nameplateTokens[unit] = true end
+    end
+    if C_NamePlate.GetNamePlates then
+        for _, plate in ipairs(C_NamePlate.GetNamePlates() or {}) do
+            if SafeFrame(plate) then
+                local unit = plate.namePlateUnitToken or (SafeFrame(plate.UnitFrame) and plate.UnitFrame.unit)
+                if type(unit) == "string" and unit:match("^nameplate%d+$") then
+                    self.nameplateTokens[unit] = true
+                    discovered[unit] = true
+                end
+            end
+        end
+    end
+    for unit in pairs(self.nameplateTokens) do
+        if UnitGUID(unit) then
+            if self.active then self:NAME_PLATE_UNIT_ADDED(nil, unit) end
+        elseif enabled and self.plateRetries and self.plateRetries[unit] then
+            -- GUIDs may not be available yet. Leave the original bounded retry
+            -- running rather than cancelling it or restarting its budget.
+        elseif enabled and discovered[unit] then
+            self:NAME_PLATE_UNIT_ADDED(nil, unit)
+        else
+            self:NAME_PLATE_UNIT_REMOVED(nil, unit)
+        end
+    end
 end
 
 SLASH_BigDebuffs1 = "/bd"
