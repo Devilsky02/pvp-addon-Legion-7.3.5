@@ -11,7 +11,7 @@
 -- @release $Id: AceConfigRegistry-3.0.lua 1385 2025-12-06 11:26:20Z nevcairiel $
 local CallbackHandler = sArenaLegionLibStub("CallbackHandler-1.0")
 
-local MAJOR, MINOR = "AceConfigRegistry-3.0", 22
+local MAJOR, MINOR = "AceConfigRegistry-3.0", 23
 local AceConfigRegistry = sArenaLegionLibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceConfigRegistry then return end
@@ -278,6 +278,9 @@ end
 function AceConfigRegistry:ValidateOptionsTable(options,name,errlvl)
 	errlvl=(errlvl or 0)+1
 	name = name or "Optionstable"
+	if type(options) ~= "table" then
+		error(MAJOR..": ValidateOptionsTable: expected options table", errlvl+1)
+	end
 	if not options.name then
 		options.name=name	-- bit of a hack, the root level doesn't really need a .name :-/
 	end
@@ -304,7 +307,7 @@ local function validateGetterArgs(uiType, uiName, errlvl)
 	if uiType~="cmd" and uiType~="dropdown" and uiType~="dialog" then
 		error(MAJOR..": Requesting options table: 'uiType' - invalid configuration UI type, expected 'cmd', 'dropdown' or 'dialog'", errlvl)
 	end
-	if not strmatch(uiName, "[A-Za-z]%-[0-9]") then	-- Expecting e.g. "MyLib-1.2"
+	if type(uiName) ~= "string" or not strmatch(uiName, "[A-Za-z]%-[0-9]") then	-- Expecting e.g. "MyLib-1.2"
 		error(MAJOR..": Requesting options table: 'uiName' - badly formatted or missing version number. Expected e.g. 'MyLib-1.2'", errlvl)
 	end
 end
@@ -315,6 +318,9 @@ end
 -- See the top of the page for info on arguments passed to such functions.
 -- @param skipValidation Skip options table validation (primarily useful for extremely huge options, with a noticeable slowdown)
 function AceConfigRegistry:RegisterOptionsTable(appName, options, skipValidation)
+    if type(appName) ~= "string" or appName == "" then
+        error(MAJOR..": RegisterOptionsTable: expected nonempty application name", 2)
+    end
 	if type(options)=="table" then
 		if options.type~="group" then	-- quick sanity checker
 			error(MAJOR..": RegisterOptionsTable(appName, options): 'options' - missing type='group' member in root group", 2)
@@ -322,9 +328,9 @@ function AceConfigRegistry:RegisterOptionsTable(appName, options, skipValidation
 		AceConfigRegistry.tables[appName] = function(uiType, uiName, errlvl)
 			errlvl=(errlvl or 0)+1
 			validateGetterArgs(uiType, uiName, errlvl)
-			if not AceConfigRegistry.validated[uiType][appName] and not skipValidation then
+			if AceConfigRegistry.validated[uiType][appName] ~= options and not skipValidation then
 				AceConfigRegistry:ValidateOptionsTable(options, appName, errlvl)	-- upgradable
-				AceConfigRegistry.validated[uiType][appName] = true
+				AceConfigRegistry.validated[uiType][appName] = options
 			end
 			return options
 		end
@@ -332,16 +338,21 @@ function AceConfigRegistry:RegisterOptionsTable(appName, options, skipValidation
 		AceConfigRegistry.tables[appName] = function(uiType, uiName, errlvl)
 			errlvl=(errlvl or 0)+1
 			validateGetterArgs(uiType, uiName, errlvl)
-			local tab = assert(options(uiType, uiName, appName))
-			if not AceConfigRegistry.validated[uiType][appName] and not skipValidation then
+			local tab = options(uiType, uiName, appName)
+            if type(tab) ~= "table" or tab.type ~= "group" then
+                error(MAJOR..": options provider must return a root group table", errlvl+1)
+            end
+			if AceConfigRegistry.validated[uiType][appName] ~= tab and not skipValidation then
 				AceConfigRegistry:ValidateOptionsTable(tab, appName, errlvl)	-- upgradable
-				AceConfigRegistry.validated[uiType][appName] = true
+				AceConfigRegistry.validated[uiType][appName] = tab
 			end
 			return tab
 		end
 	else
 		error(MAJOR..": RegisterOptionsTable(appName, options): 'options' - expected table or function reference", 2)
 	end
+    -- A replacement registration is a new validation scope, even if it reuses a table.
+    for _, cache in pairs(AceConfigRegistry.validated) do cache[appName] = nil end
 end
 
 --- Returns an iterator of ["appName"]=funcref pairs
