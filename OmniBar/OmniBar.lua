@@ -611,7 +611,7 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
                 if state then
                     local notify=function(record) SyncEnemyCooldown(self,state,record) end
                     if event=="SPELL_DAMAGE" then Engine:Proc(state,spellID,now,notify,critical,timestamp,destGUID)
-                    elseif sourceGUID==destGUID then Engine:Heal(state,spellID,now,notify) end
+                    elseif sourceGUID==destGUID then Engine:Heal(state,spellID,now,notify,timestamp,destGUID) end
                 end
             end
             return

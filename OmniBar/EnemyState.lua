@@ -304,18 +304,32 @@ function E:Effects(s,id,now,notify,stamp,dest)
         if row2 and row7 then reduce(self,s,853,R.holyPower[id]*2.5,now,notify) end
     end
 end
+-- Keep independent bounded histories for damage and heal packets. A single
+-- last-packet slot cannot reject duplicates interleaved with other hits.
+local function SeenProcPacket(s,field,id,now,stamp,dest)
+    if type(stamp)~='number' or stamp~=stamp or math.abs(stamp)==math.huge then return false end
+    local recent=s[field] or {}
+    s[field]=recent
+    for i=#recent,1,-1 do
+        local p=recent[i]
+        if now-p.at>1 or now<p.at then table.remove(recent,i)
+        elseif p.stamp==stamp and p.id==id and p.dest==dest then return true end
+    end
+    if #recent>=32 then table.remove(recent,1) end
+    recent[#recent+1]={stamp=stamp,id=id,dest=dest,at=now}
+    return false
+end
 function E:Proc(s,id,now,notify,critical,stamp,dest)
     if critical==true and s.spec==63 and R.fireCrit[id] and self:HasAura(s,155148,now) then
-        if stamp~=s.fireStamp or id~=s.fireID or dest~=s.fireDest then
-            s.fireStamp,s.fireID,s.fireDest=stamp,id,dest; reduce(self,s,190319,1,now,notify)
+        if not SeenProcPacket(s,'damagePackets',id,now,stamp,dest) then
+            reduce(self,s,190319,1,now,notify)
         end
     end
     if critical==true and s.spec==251 and R.iceCrit[id] and self:HasAura(s,207126,now) and (not s.iceAt or now-s.iceAt>=.5) then
         s.iceAt=now; reduce(self,s,51271,1,now,notify)
     end
     if id==R.hunterHit and s.spec==254 and s.mode=='pvp' and self:HasAura(s,248443,now) and s.vulnerable and dest and (s.vulnerable[dest] or 0)>now then
-        if stamp~=s.hunterStamp or dest~=s.hunterDest then
-            s.hunterStamp,s.hunterDest=stamp,dest
+        if not SeenProcPacket(s,'damagePackets',id,now,stamp,dest) then
             for _,target in ipairs({186257,186265,109304}) do reduce(self,s,target,5,now,notify) end
         end
     end
@@ -326,11 +340,13 @@ function E:Proc(s,id,now,notify,critical,stamp,dest)
     s.phoenixAt=now
     local c=self:Reduce(s,194466,10,now); if c then notify(c) end
 end
-function E:Heal(s,id,now,notify)
+function E:Heal(s,id,now,notify,stamp,dest)
     if not R.soulHeal[id] then return end
     if s.spec==577 and self:HasAura(s,201468,now) then
+        if SeenProcPacket(s,'healPackets',id,now,stamp,dest) then return end
         reduce(self,s,198013,5,now,notify); reduce(self,s,179057,5,now,notify)
     elseif s.spec==581 and (id==203794 or id==210042) and self:HasAura(s,218612,now) then
+        if SeenProcPacket(s,'healPackets',id,now,stamp,dest) then return end
         reduce(self,s,203720,1,now,notify)
     end
 end
