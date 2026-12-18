@@ -2171,9 +2171,9 @@ function BigDebuffs:GetAuraPriority(id, arena)
 end
 
 -- Copy this function to check for testing mode
-local function CompactUnitFrame_UtilSetDebuff(debuffFrame, unit, index, filter, isBossAura, isBossBuff, test, selectedInterrupt)
+local function CompactUnitFrame_UtilSetDebuff(debuffFrame, unit, index, filter, isBossAura, isBossBuff, test, selectedInterrupt, guid, now)
 	local UnitDebuff = test and UnitDebuffTest or UnitDebuff
-    local guid, now = UnitGUID(unit), GetTime()
+    guid, now = guid or UnitGUID(unit), now or GetTime()
 	-- make sure you are using the correct index here!
 	--isBossAura says make this look large.
 	--isBossBuff looks in HELPFULL auras otherwise it looks in HARMFULL ones
@@ -2269,6 +2269,11 @@ local function AddCandidate(list, pool, index, size, duration, priority)
 	list[n] = entry
 end
 function BigDebuffs:ShowBigDebuffs(frame)
+    if not self.active or not SafeFrame(frame) then return end
+    WithAuraBatch(self.RenderRaidDebuffs, self, frame)
+end
+
+function BigDebuffs:RenderRaidDebuffs(frame)
 	if not self.active or not SafeFrame(frame) then return end
 	local raid = self.db.profile.raidFrames
 	if not raid.enabled or not self:ShowInRaids() or not frame.debuffFrames or not frame.BigDebuffs or not frame.displayedUnit or
@@ -2309,7 +2314,7 @@ function BigDebuffs:ShowBigDebuffs(frame)
                 if not raid.hideBliz and not redirect then
                     for _, button in ipairs(frame.debuffFrames) do
                         local index = button.GetID and button:GetID()
-                        if button:IsShown() and index and index > 0 and select(11, UnitDebuff(unit, index, button.filter)) == id then
+                        if button:IsShown() and index and index > 0 and select(11, UnitDebuff(unit, index, button.filter, guid)) == id then
                             nativeShown = true; break
                         end
                     end
@@ -2360,7 +2365,7 @@ function BigDebuffs:ShowBigDebuffs(frame)
                 if self.test then native:Hide()
                 elseif native:IsShown() and index and index > 0 and not native.isBossBuff and
                     (not CompactUnitFrame_UtilIsBossAura or not CompactUnitFrame_UtilIsBossAura(unit, index, native.filter, false)) then
-                    local id = select(11, UnitDebuff(unit, index, native.filter))
+                    local id = select(11, UnitDebuff(unit, index, native.filter, guid))
                     if raid.hideBliz or (id and shown[id] and shown[id] > 0) then
                         native:Hide()
                         if id and shown[id] then shown[id] = shown[id] - 1 end
@@ -2372,13 +2377,13 @@ function BigDebuffs:ShowBigDebuffs(frame)
 		for i = 1, math.min(#list, max) do
 			local entry, button = list[i], frame.BigDebuffs[index]
 			button.baseSize = height * entry[2]
-			CompactUnitFrame_UtilSetDebuff(button, unit, entry[1], nil, false, false, self.test, interrupt)
+			CompactUnitFrame_UtilSetDebuff(button, unit, entry[1], nil, false, false, self.test, interrupt, guid, now)
 			index = index + 1
 		end
 		if warningSize and frame.BigDebuffs[index] then
 			local button = frame.BigDebuffs[index]
 			button.baseSize = height * warningSize
-			CompactUnitFrame_UtilSetDebuff(button, unit, warning, nil, false, false, self.test)
+			CompactUnitFrame_UtilSetDebuff(button, unit, warning, nil, false, false, self.test, nil, guid, now)
 			index = index + 1
 		end
 	end

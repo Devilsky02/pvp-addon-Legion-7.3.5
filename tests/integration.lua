@@ -4812,4 +4812,56 @@ test('BigDebuffs totem aura refresh coalesces affected GUIDs and preserves full 
     refresh(bd,"A");bd.bdTotemRefresh=nil;flush();eq(next(calls),nil)
 end)
 
+test('BigDebuffs raid post-hook shares one aura snapshot with selection and icon rendering',function()
+    local reads,guids,clocks=0,0,0
+    local version=1
+    local function reader(unit,index,filter)
+        reads=reads+1
+        if filter=="RAID" then index=3 end
+        if index>3 then return end
+        return "Aura"..index,nil,1000+version,nil,nil,10,30,nil,nil,nil,100+index
+    end
+    local function unitGUID() guids=guids+1;return "GUID" end
+    local batch,debuff=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local RawUnitDebuff, RawUnitBuff = UnitDebuff, UnitBuff","local unitKeys, unitSlots",
+        "local UnitDebuff,UnitBuff,UnitGUID=...;local wipe=function(t) for k in pairs(t) do t[k]=nil end end",
+        "return WithAuraBatch,UnitDebuff",reader,reader,unitGUID)
+    local bd={active=true,WarningDebuffs={102},frames={},db={profile={raidFrames={
+        enabled=true,redirectBliz=true,maxDebuffs=1,default=10,warning=20,warningList={[102]=true}},
+        priority={cc=2}}}}
+    function bd:ShowInRaids() return true end
+    function bd:IsDispellable() return false end
+    function bd:ResolveSpell(id) return id,{type="cc"} end
+    function bd:GetDebuffSize() return 50 end
+    function bd:GetVisibleInterrupt() end
+    local assigned={}
+    local function setDebuff(button,unit,index,filter,boss,buff,test,interrupt,guid,now)
+        eq(guid,"GUID");eq(now,10)
+        local _,_,texture,_,_,_,_,_,_,_,id=debuff(unit,index,filter,guid)
+        assigned[#assigned+1]=id;button.texture=texture
+    end
+    local hook=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local warningRanks = {}","function BigDebuffs:IsPriorityBigDebuff",
+        "local BigDebuffs,WithAuraBatch,UnitDebuff,UnitGUID,GetTime,CompactUnitFrame_UtilSetDebuff=...;local hook;local HookIfAvailable=function(_,fn) hook=fn end;local SafeFrame=function() return true end;local UnitIsPlayer=function() return true end;local UnitIsDeadOrGhost=function() return false end;local UnitIsConnected=function() return true end;local HideBigDebuffs=function() error('unexpected hide') end;local HideIconHighlight=function() end;local IsInInstance=function() return true,'raid' end;local AuraTime=function(v) return type(v)=='number' and v>=0 end;local IsNonAura=function() return false end;local IsPriorityDebuff=function() return false end;local CompactUnitFrame_UtilIsBossAura=function() return false end;local wipe=function(t) for k in pairs(t) do t[k]=nil end end",
+        "return hook",bd,batch,debuff,unitGUID,function() clocks=clocks+1;return 10 end,setDebuff)
+    local function button(index,filter)
+        return {index=index,filter=filter,shown=true,GetID=function(self) return self.index end,
+            IsShown=function(self) return self.shown end,Hide=function(self) self.shown=false end}
+    end
+    local frame={displayedUnit="raid1",optionTable={displayDebuffs=true},
+        BigDebuffs={button(),button(),button()},debuffFrames={button(1),button(2),button(1,"RAID")},
+        GetHeight=function() return 100 end}
+    bd.frames[frame]=true
+    hook(frame)
+    eq(reads,5);eq(guids,1);eq(clocks,1)
+    eq(assigned[1],101);eq(assigned[2],102);eq(#assigned,2)
+    eq(frame.debuffFrames[1].shown,false);eq(frame.debuffFrames[2].shown,false);eq(frame.debuffFrames[3].shown,true)
+    eq(frame.BigDebuffs[1].texture,1001)
+    version=2;assigned={}
+    for _,native in ipairs(frame.debuffFrames) do native.shown=true end
+    hook(frame)
+    eq(reads,10);eq(guids,2);eq(clocks,2)
+    eq(frame.BigDebuffs[1].texture,1002);eq(frame.debuffFrames[3].shown,true)
+end)
+
 print('Integration contracts: '..count..' passed')
