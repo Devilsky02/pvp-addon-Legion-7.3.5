@@ -117,7 +117,7 @@ GetTotemInfo=function(slot)
     return false
 end
 local first=assert(source:find("local function AuraTime(value)",1,true))
-local refresh=assert(source:find("local function RefreshTotemTimers(self)",first,true))
+local refresh=assert(source:find("local function RefreshTotemTimers(self,",first,true))
 local observe=assert(source:find("local function ObserveTotem(self,",refresh,true))
 local last=assert(source:find("function BigDebuffs:TotemUpdate()",observe,true))
 local timer,record=assert(loadstring("local data=...\n"..source:sub(first,refresh-1).."\nlocal function RefreshTotemTimers() end\n"..source:sub(observe,last-1).."\nreturn TotemTime,ObserveTotem","@BigDebuffs/totems"))(data)
