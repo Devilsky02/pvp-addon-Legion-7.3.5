@@ -559,6 +559,28 @@ test('sArena DR reconciliation reads harmful auras once and preserves ambiguous 
     UnitAura=original
 end)
 
+test('sArena DR reconciliation never overwrites exact duration with another anonymous visible copy',function()
+    drClock=700
+    local f=drFrame()
+    drAuras={{id=853,caster="paladin",duration=3,expires=703}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",10000)
+    f:RefreshDRDurations()
+    near(f.Stun.activeAuras["853:paladin"],703)
+    drAuras={{id=853,caster="paladin",duration=4,expires=704},{id=853,duration=8,expires=708}}
+    f:RefreshDRDurations()
+    near(f.Stun.activeAuras["853:paladin"],704);near(f.Stun.drEnd,722)
+    drAuras={{id=853,duration=9,expires=709},{id=853,caster="paladin",duration=5,expires=705}}
+    f:RefreshDRDurations()
+    near(f.Stun.activeAuras["853:paladin"],705);near(f.Stun.drEnd,723)
+    drAuras={{id=853,duration=10,expires=710},{id=853,caster="other",duration=6,expires=706}}
+    f:RefreshDRDurations()
+    near(f.Stun.activeAuras["853:paladin"],705);near(f.Stun.drEnd,723)
+    assert(f.Stun.confirmedAuras["853:paladin"])
+    drAuras={{id=853,duration=6,expires=706}}
+    f:RefreshDRDurations()
+    near(f.Stun.activeAuras["853:paladin"],706);near(f.Stun.drEnd,724)
+end)
+
 test('sArena resets all DR categories with one layout pass',function()
     local f=drFrame()
     local layouts=0
