@@ -1,7 +1,7 @@
 ## Interface: 70300
 ## Title: OmniBar
 ## Notes: Tracks enemy cooldowns
-## Version: v8.1-Legion-1.1.2-UWoW-PvPHotfixAudit21-EnemyStateRetention
+## Version: v8.1-Legion-1.1.2-UWoW-PvPHotfixAudit22-ChargeCompletion
 ## Author: Jordon
 ## DefaultState: Enabled
 ## SavedVariables: OmniBarDB

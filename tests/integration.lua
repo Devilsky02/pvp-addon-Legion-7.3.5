@@ -5340,4 +5340,45 @@ test('OmniBar spec reconciliation preserves active recharge progress and shared 
     e:SetSpec(s,261,161);eq(c.finish,nil);eq(c.spent,0)
 end)
 
+test('OmniBar charge completion clears stale correction and reset markers only after the final charge',function()
+    local addon={enemyRules={durationEvidence={},chargeTalents={},resets={},reductions={},holyPower={}},cooldowns={[1953]={}}}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Proc(s,id,now,notify,critical,stamp,dest)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local state=e:Get({zone="arena"},"mage",100)
+    state.spec=62
+    local c={key=1953,id=1953,duration=15,max=2,spent=2,finish=110,uncertain=true,resetTarget="X",resetUntil=110}
+    state.spells[1953]=c
+    local notifications=0
+    local notify=function(record) eq(record,c);notifications=notifications+1 end
+    e:Effects(state,195676,105,notify,1,"X")
+    eq(c.spent,1);eq(c.finish,120);eq(c.uncertain,true);eq(notifications,1)
+    e:Effects(state,212801,106,notify,2,"X")
+    eq(c.spent,0);eq(c.finish,nil);eq(c.uncertain,nil);eq(c.resetTarget,nil);eq(c.resetUntil,nil);eq(notifications,2)
+    c.spent,c.finish,c.uncertain,c.resetTarget,c.resetUntil=2,115,true,"Y",120
+    e:Advance(c,114.99);eq(c.spent,2);eq(c.finish,115)
+    e:Advance(c,115);eq(c.spent,1);eq(c.finish,130);eq(c.uncertain,true)
+    e:Advance(c,145);eq(c.spent,0);eq(c.finish,nil);eq(c.uncertain,nil);eq(c.resetTarget,nil);eq(c.resetUntil,nil)
+end)
+
+test('OmniBar legacy cooldown callback cannot recover a charge before its deadline',function()
+    local now,clears,hides,starts=109.98,0,0,0
+    local bar={settings={showUnused=false},active={}}
+    local container={GetParent=function() return bar end}
+    local icon={active=true,charges=2,duration=10,Count={SetText=function(self,n) self.text=n end},
+        GetParent=function() return container end}
+    local cd={finish=110,GetParent=function() return icon end}
+    icon.cooldown=cd;bar.active[1]=icon
+    local finish=aceSlice("OmniBar/OmniBar.lua","function OmniBar_CooldownFinish(self, force)","function OmniBar_RefreshIcons(self)",
+        "local GetTime,ClearCooldown,HideIcon,OmniBar_StartCooldown=...;local OmniBar_Position=function() end;local OmniBar_UpdateBorders=function() end",
+        "return OmniBar_CooldownFinish",function() return now end,
+        function(i) clears=clears+1;i.cooldown.finish=nil;i.charges=nil end,
+        function(b,i) hides=hides+1;i.active=nil end,
+        function(b,i,start) starts=starts+1;i.cooldown.finish=start+i.duration end)
+    finish(cd);eq(icon.charges,2);eq(cd.finish,110);eq(starts,0)
+    now=110;finish(cd);eq(icon.charges,1);eq(cd.finish,120);eq(starts,1)
+    now=119.99;finish(cd);eq(clears,0);eq(hides,0)
+    now=125;finish(cd);eq(clears,1);eq(hides,1);eq(bar.restorePending,true)
+end)
+
 print('Integration contracts: '..count..' passed')

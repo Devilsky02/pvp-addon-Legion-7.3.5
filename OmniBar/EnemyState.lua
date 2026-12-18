@@ -54,7 +54,9 @@ function E:Advance(c,now)
     if c.finish and c.finish<=now then
         local n=math.min(c.spent,1+math.floor((now-c.finish)/c.duration))
         c.spent=c.spent-n
-        if c.spent==0 then c.finish=nil; c.uncertain=nil else c.finish=c.finish+n*c.duration end
+        if c.spent==0 then
+            c.finish,c.uncertain,c.resetTarget,c.resetUntil=nil,nil,nil,nil
+        else c.finish=c.finish+n*c.duration end
     end
     return c
 end
@@ -217,7 +219,9 @@ local function reset(E,s,id,now,notify,one)
     local key=Canon(id) or id; local c=s.spells[key]
     if one and c then E:Advance(c,now); if c.finish then
         c.spent=c.spent-1
-        if c.spent<=0 then c.spent,c.finish=0,nil else c.finish=now+c.duration end
+        if c.spent<=0 then
+            c.spent,c.finish,c.uncertain,c.resetTarget,c.resetUntil=0,nil,nil,nil,nil
+        else c.finish=now+c.duration end
         notify(c)
     end else local v=E:Reset(s,key,now); if v then notify(v) end end
 end
