@@ -551,6 +551,10 @@ end
 local function SyncArenaPortraitCooldown(frame)
     local owner = frame.bdFittedPortrait and frame.bdArenaPortrait and frame.parent
     local cooldown = SafeFrame(owner) and frame.anchor == owner.ClassIcon and owner.ClassIconCooldown
+    if cooldown and frame.currentGUID and owner.opponentGUID and frame.currentGUID ~= owner.opponentGUID then
+        RestoreArenaPortraitCooldown(frame)
+        return
+    end
     if not frame.current or not frame:IsVisible() or not SafeFrame(cooldown) or
         type(cooldown.GetAlpha) ~= "function" or type(cooldown.SetAlpha) ~= "function" then
         RestoreArenaPortraitCooldown(frame)
@@ -1739,6 +1743,16 @@ local function InterruptDuration(unit, base)
     if class == "WARLOCK" or spec == 258 or spec == 264 then return base * 0.7 end
     return base
 end
+-- Optional sArena bridge: use the same existing duration policy on a
+-- positively identified arena unit, without exposing or mutating lockout state.
+function BigDebuffs:GetSArenaInterruptDuration(unit, spellID, base)
+    if not self:IsSArenaAuraIntegrationActive() or not UnitGUID(unit) then return end
+    local id = InterruptEventSpell("SPELL_INTERRUPT", spellID)
+    local spell = self.Spells and self.Spells[id]
+    if not spell or spell.type ~= "interrupts" or spell.duration ~= base then return end
+    return InterruptDuration(unit, base)
+end
+
 function BigDebuffs:FindInterruptUnit(guid)
     if not guid then return end
     for i = 1, #unitsWithRaid do
@@ -2442,12 +2456,17 @@ end
 
 -- sArena owns CC on arena portraits. Fall back to the original BigDebuffs
 -- behavior when sArena is not installed/initialized or is not displaying this unit.
+local function ArenaPortraitIdentityMatches(unit, owner)
+    if owner.unit and owner.unit ~= unit then return false end
+    local guid = UnitGUID(unit)
+    return not guid or not owner.opponentGUID or guid == owner.opponentGUID
+end
 local function ArenaControlOwner(unit)
     if unitKeys[unit] ~= "arena" then return end
     local owner = _G[anchors.sArena.units[unit]]
     if SafeFrame(owner) and SafeFrame(owner.ClassIcon) and owner:IsVisible() and
         owner.ClassIcon:IsVisible() and owner.parent and owner.parent.db and
-        type(owner.IsPortraitControlSpell) == "function" then return owner end
+        type(owner.IsPortraitControlSpell) == "function" and ArenaPortraitIdentityMatches(unit, owner) then return owner end
 end
 local function ArenaControlActive(owner)
     local id = owner and owner.currentAuraSpellID
@@ -2457,7 +2476,8 @@ local function ArenaControlActive(owner)
 end
 function BigDebuffs:OnSArenaPortraitChanged(unit, owner)
     if not self.active or not unit or unitKeys[unit] ~= "arena" or
-        owner ~= _G[anchors.sArena.units[unit]] then return end
+        not owner or owner ~= _G[anchors.sArena.units[unit]] or
+        not ArenaPortraitIdentityMatches(unit, owner) then return end
     self:UNIT_AURA(unit)
 end
 
