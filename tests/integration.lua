@@ -431,6 +431,51 @@ test('sArena DR distinguishes stamped refreshes from interleaved duplicate packe
     f:ResetDR()
     eq(f.Stun.drPackets,nil);eq(f.Stun.drEnd,nil);eq(f.Stun.severity,1)
 end)
+test('sArena DR rejects delayed removal and refresh of a replaced aura beyond packet cache',function()
+    drClock=300
+    local f=drFrame()
+    drAuras={{id=853,caster="paladin",duration=6,expires=306}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",6000)
+    drClock=301
+    f:FindDR("SPELL_AURA_REMOVED",853,"paladin",6001)
+    drClock=302
+    drAuras[1].expires=305
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",6002)
+    near(f.Stun.drEnd,323);eq(f.Stun.severity,3)
+    drClock=303.5
+    f:FindDR("SPELL_AURA_REMOVED",853,"paladin",6001)
+    f:FindDR("SPELL_AURA_REFRESH",853,"paladin",6000)
+    eq(f.Stun.activeAuras["853:paladin"],305)
+    near(f.Stun.drEnd,323);eq(f.Stun.Border.color[2],1)
+    drClock=304
+    f:FindDR("SPELL_AURA_REMOVED",853,"paladin",6003)
+    eq(f.Stun.activeAuras["853:paladin"],nil)
+    near(f.Stun.drEnd,322)
+    eq(f.Stun.applicationStamps["853:paladin"],nil)
+    drClock=322
+    f:FinishDR(f.Stun);eq(f.Stun.severity,1);eq(f.Stun.applicationStamps,nil)
+end)
+
+test('sArena DR retains application timestamp when unknown caster becomes known',function()
+    drClock=400
+    local f=drFrame()
+    drAuras={{id=118,duration=8,expires=408}}
+    f:FindDR("SPELL_AURA_APPLIED",118,nil,7000)
+    eq(f.Incapacitate.applicationStamps["118:?"],7000)
+    drClock=401
+    drAuras[1].caster="mage"
+    f:RefreshDRDurations()
+    eq(f.Incapacitate.applicationStamps["118:?"],nil)
+    eq(f.Incapacitate.applicationStamps["118:mage"],7000)
+    drClock=402
+    f:FindDR("SPELL_AURA_BROKEN",118,"breaker",6999)
+    eq(f.Incapacitate.activeAuras["118:mage"],408);near(f.Incapacitate.drEnd,426)
+    drClock=403
+    f:FindDR("SPELL_AURA_BROKEN",118,"breaker",7001)
+    eq(f.Incapacitate.activeAuras["118:mage"],nil);near(f.Incapacitate.drEnd,421)
+    f:ResetDR();eq(f.Incapacitate.applicationStamps,nil)
+end)
+
 test('sArena DR does not discard confirmed overlapping auras with unknown caster',function()
     drClock=200
     local f=drFrame()
