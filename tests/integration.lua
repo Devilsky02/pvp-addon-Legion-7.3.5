@@ -6004,7 +6004,7 @@ end)
 test('sArena combat GUID routing prefers live slots and rejects ambiguous hidden identities',function()
     local live={}
     local mixin={}
-    aceSlice("sArena/sArena.lua","function sArenaMixin:ResolveCombatOpponentGUIDs()","function sArenaMixin:OnEvent(event, ...)",
+    aceSlice("sArena/sArena.lua","function sArenaMixin:ResolveCombatOpponentGUIDs(asValues)","function sArenaMixin:OnEvent(event, ...)",
         "local sArenaMixin,UnitGUID=...","",mixin,function(u) return live[u] end)
     local function frame(guid)
         return {opponentGUID=guid,ResetOpponent=function(self) self.opponentGUID=nil;self.resets=(self.resets or 0)+1 end}
@@ -6189,6 +6189,41 @@ test('sArena restarting preview cancels queued dismissal outside combat only',fu
     o:Test();eq(o.pendingHideTest,true)
     locked=false;zone="arena";o:Test();eq(o.pendingHideTest,true)
     zone="none";o:Test();eq(o.pendingHideTest,nil);eq(o.testing,true)
+end)
+
+test('sArena allocation-free GUID routing matches reference for every three-slot identity combination',function()
+    local mixin,live={},{}
+    aceSlice("sArena/sArena.lua","function sArenaMixin:ResolveCombatOpponentGUIDs(asValues)","function sArenaMixin:OnEvent(event, ...)",
+        "local sArenaMixin,UnitGUID=...","",mixin,function(u) return live[u] end)
+    local function frame(guid)
+        return {opponentGUID=guid,ResetOpponent=function(self) self.opponentGUID=nil;self.resets=(self.resets or 0)+1 end}
+    end
+    local ids={false,'A','B','C'}
+    local function reference(liveIDs,cachedIDs)
+        local claimed,counts,result,resets={},{},{},{}
+        for i=1,3 do local g=liveIDs[i];if g then claimed[g]=claimed[g] or i end end
+        for i=1,3 do local g=cachedIDs[i];if not liveIDs[i] and g then
+            if claimed[g] then resets[i]=true else counts[g]=(counts[g] or 0)+1 end
+        end end
+        for i=1,3 do
+            local g=liveIDs[i];local cg=cachedIDs[i]
+            if g and claimed[g]==i then result[i]=g
+            elseif not g and cg and not resets[i] and counts[cg]==1 then result[i]=cg end
+        end
+        return result,resets
+    end
+    for code=0,4095 do
+        local n=code
+        local l,c={},{}
+        for i=1,3 do l[i]=ids[n%4+1];n=math.floor(n/4) end
+        for i=1,3 do c[i]=ids[n%4+1];n=math.floor(n/4) end
+        local parent=setmetatable({}, {__index=mixin})
+        for i=1,3 do live['arena'..i]=l[i] or nil;parent['arena'..i]=frame(c[i] or nil) end
+        local expected,resets=reference(l,c)
+        local a,b,c=parent:ResolveCombatOpponentGUIDs(true)
+        eq(a,expected[1]);eq(b,expected[2]);eq(c,expected[3])
+        for i=1,3 do eq(parent['arena'..i].resets,resets[i] and 1 or nil) end
+    end
 end)
 
 print('Integration contracts: '..count..' passed')

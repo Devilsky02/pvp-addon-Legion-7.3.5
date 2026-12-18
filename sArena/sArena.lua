@@ -156,32 +156,24 @@ end
 -- Snapshot live GUIDs before considering cached identities. A visible slot
 -- takes precedence over a hidden slot's stale identity; ambiguous cached
 -- identities are never used to dispatch a combat packet twice.
-function sArenaMixin:ResolveCombatOpponentGUIDs()
-    local live,claimed,cached={}, {}, {}
-    for i=1,3 do
-        local guid=UnitGUID("arena"..i)
-        if guid then live[i]=guid; claimed[guid]=claimed[guid] or i end
-    end
-    for i=1,3 do
-        local frame=self["arena"..i]
-        local guid=frame and frame.opponentGUID
-        if not live[i] and guid then
-            if claimed[guid] then
-                frame:ResetOpponent()
-            else
-                cached[guid]=(cached[guid] or 0)+1
-            end
-        end
-    end
-    for i=1,3 do
-        local frame=self["arena"..i]
-        local guid=live[i]
-        if guid and claimed[guid]~=i then live[i]=nil
-        elseif not guid and frame and frame.opponentGUID and cached[frame.opponentGUID]==1 then
-            live[i]=frame.opponentGUID
-        end
-    end
-    return live
+function sArenaMixin:ResolveCombatOpponentGUIDs(asValues)
+    -- Legion has three opponent frames. Snapshot their GUIDs using locals;
+    -- no scratch tables shared between callbacks or allocated per CLEU.
+    local a,b,c=UnitGUID("arena1"),UnitGUID("arena2"),UnitGUID("arena3")
+    local fa,fb,fc=self.arena1,self.arena2,self.arena3
+    local ca=not a and fa and fa.opponentGUID or nil
+    local cb=not b and fb and fb.opponentGUID or nil
+    local cc=not c and fc and fc.opponentGUID or nil
+    if ca and (ca==a or ca==b or ca==c) then fa:ResetOpponent();ca=nil end
+    if cb and (cb==a or cb==b or cb==c) then fb:ResetOpponent();cb=nil end
+    if cc and (cc==a or cc==b or cc==c) then fc:ResetOpponent();cc=nil end
+
+    local first=a or (ca and ca~=cb and ca~=cc and ca) or nil
+    local second=(b and b~=a and b) or (not b and cb and cb~=ca and cb~=cc and cb) or nil
+    local third=(c and c~=a and c~=b and c) or (not c and cc and cc~=ca and cc~=cb and cc) or nil
+    if asValues then return first,second,third end
+    -- Preserve the table result for other callers and diagnostics.
+    return {first,second,third}
 end
 
 function sArenaMixin:OnEvent(event, ...)
@@ -241,10 +233,10 @@ function sArenaMixin:OnEvent(event, ...)
         if type(combatEvent) ~= "string" or type(spellID) ~= "number" then return end
         if combatEvent ~= "SPELL_CAST_SUCCESS" and combatEvent ~= "SPELL_INTERRUPT" and not combatEvent:find("^SPELL_AURA_") then return end
 
-        local opponents=self:ResolveCombatOpponentGUIDs()
+        local first,second,third=self:ResolveCombatOpponentGUIDs(true)
         for i = 1, 3 do
             local arenaFrame = self["arena"..i]
-            local guid = opponents[i]
+            local guid = (i==1 and first) or (i==2 and second) or (i==3 and third)
             if arenaFrame and guid and (sourceGUID == guid or destGUID == guid) then
                 arenaFrame:CheckOpponentGUID(guid)
                 if (sourceGUID == guid and combatEvent == "SPELL_CAST_SUCCESS") or
