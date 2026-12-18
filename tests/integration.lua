@@ -5211,4 +5211,35 @@ test('BigDebuffs tooltip polling stops immediately and rejects stale hovered GUI
     poll(f,true);f.forbidden=true;driver.tick(driver,0.1);eq(driver.shown,false)
 end)
 
+test('BigDebuffs clears transient combat state even without a registered combat log',function()
+    local summons,sources={T={expires=120}},{A={[101]={T=true}}}
+    local driver={nextExpiry=120,elapsed=0.08,shown=true,Hide=function(self) self.shown=false end}
+    local registrations,unregistrations=0,0
+    local frame={SetScript=function() end,RegisterEvent=function() registrations=registrations+1 end,
+        UnregisterEvent=function() unregistrations=unregistrations+1 end}
+    local bd={active=false,units={A={}},channelEvidence={A={}},recentInterrupt={A={}},
+        bdTotemRefresh={},pendingAuraGUIDs={},interruptDriver=driver,
+        db={profile={unitFrames={enabled=true},nameplates={enabled=true},raidFrames={enabled=true}}}}
+    local clear=aceSlice("BigDebuffs/BigDebuffs.lua","local function ClearCombatState(self)","function BigDebuffs:ConnectFrameSort()",
+        "local BigDebuffs,totemSummons,totemAuraSources,CreateFrame=...;local wipe=function(t) for k in pairs(t) do t[k]=nil end end;local CombatLogOnEvent=function() end",
+        "return ClearCombatState",bd,summons,sources,function() return frame end)
+    local function clean()
+        eq(next(summons),nil);eq(next(sources),nil);eq(next(bd.units),nil)
+        eq(next(bd.channelEvidence),nil);eq(next(bd.recentInterrupt),nil)
+        eq(bd.bdTotemRefresh,nil);eq(bd.pendingAuraGUIDs,nil)
+        eq(driver.nextExpiry,nil);eq(driver.elapsed,0);eq(driver.shown,false)
+    end
+    bd:UpdateCombatLogRegistration();clean();eq(unregistrations,0)
+    bd.active=true;bd:UpdateCombatLogRegistration();eq(registrations,1);eq(bd.cleuRegistered,true)
+    summons.T={};sources.A={};bd.units.A={};bd.bdTotemRefresh={};driver.shown=true;driver.nextExpiry=130
+    clear(bd);clean();eq(bd.cleuRegistered,true)
+    bd.active=false;bd:UpdateCombatLogRegistration();clean();eq(unregistrations,1);eq(bd.cleuRegistered,nil)
+    local refreshes=0
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:TotemUpdate()","local function HookIfAvailable",
+        "local BigDebuffs,RefreshTotemTimers=...","",bd,function() refreshes=refreshes+1 end)
+    bd:TotemUpdate();eq(refreshes,0)
+    bd.active=true;bd:TotemUpdate();eq(refreshes,0)
+    bd:UpdateCombatLogRegistration();bd:TotemUpdate();eq(refreshes,1)
+end)
+
 print('Integration contracts: '..count..' passed')
