@@ -48,6 +48,18 @@ local function OnlyMattersInArena(event, ...)
 end
 
 local function OnEvent(_, event, ...)
+    -- Only sArena needs this late-load notification. Do not run the normal
+    -- roster/inspection/sorting pipeline for every unrelated addon load.
+    if event == events.ADDON_LOADED then
+        if (...) == "sArena" then
+            local provider = fsProviders.sArena
+            if provider and type(provider.ProcessEvent) == "function" then
+                local ok, err = pcall(provider.ProcessEvent, provider, event, ...)
+                if not ok then fsLog:Error("sArena late-load event failed: %s", tostring(err)) end
+            end
+        end
+        return
+    end
     if fsLog:IsEnabled() then
         local args = { ... }
 
@@ -112,8 +124,9 @@ function M:Init()
     local frame = wow.CreateFrame("Frame")
     frame:SetScript("OnEvent", OnEvent)
 
-    -- loading screen
+    -- loading screen and late sArena dependency
     frame:RegisterEvent(events.PLAYER_ENTERING_WORLD)
+    frame:RegisterEvent(events.ADDON_LOADED)
 
     -- friendly unit change events
     frame:RegisterEvent(events.GROUP_ROSTER_UPDATE)
