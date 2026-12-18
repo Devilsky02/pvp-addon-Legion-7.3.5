@@ -10,7 +10,7 @@
 -- @class file
 -- @name AceHook-3.0
 -- @release $Id: AceHook-3.0.lua 1284 2022-09-25 09:15:30Z nevcairiel $
-local ACEHOOK_MAJOR, ACEHOOK_MINOR = "AceHook-3.0", 10
+local ACEHOOK_MAJOR, ACEHOOK_MINOR = "AceHook-3.0", 11
 local AceHook, oldminor = UwowCompatLibStub:NewLibrary(ACEHOOK_MAJOR, ACEHOOK_MINOR)
 
 if not AceHook then return end -- No upgrade needed
@@ -22,6 +22,7 @@ AceHook.actives = AceHook.actives or {}
 AceHook.scripts = AceHook.scripts or {}
 AceHook.onceSecure = AceHook.onceSecure or {}
 AceHook.hooks = AceHook.hooks or {}
+AceHook.secureDispatch = AceHook.secureDispatch or {}
 
 -- local upvalues
 local registry = AceHook.registry
@@ -29,6 +30,7 @@ local handlers = AceHook.handlers
 local actives = AceHook.actives
 local scripts = AceHook.scripts
 local onceSecure = AceHook.onceSecure
+local secureDispatch = AceHook.secureDispatch
 
 -- Lua APIs
 local pairs, next, type = pairs, next, type
@@ -79,7 +81,24 @@ function AceHook:OnEmbedDisable( target )
 	target:UnhookAll()
 end
 
+-- Client secure hooks cannot be removed. Their permanent wrappers must
+-- not capture the addon, original function or handler after deactivation.
+local function createSecureHook()
+    local uid
+    uid = function(...)
+        local binding = secureDispatch[uid]
+        if not actives[uid] or not binding then return end
+        local owner, handler = binding.owner, binding.handler
+        if type(handler) == "string" then
+            return owner[handler](owner, ...)
+        end
+        return handler(...)
+    end
+    return uid
+end
+
 function createHook(self, handler, orig, secure, failsafe)
+    if secure then return createSecureHook() end
 	local uid
 	local method = type(handler) == "string"
 	if failsafe and not secure then
@@ -194,7 +213,7 @@ function hook(self, obj, method, handler, script, secure, raw, forceSecure, usag
 			end
 			registry[self][method] = nil
 		end
-		handlers[uid], actives[uid], scripts[uid] = nil, nil, nil
+		handlers[uid], actives[uid], scripts[uid], secureDispatch[uid] = nil, nil, nil, nil
 	end
 
 	local orig
@@ -236,6 +255,7 @@ function hook(self, obj, method, handler, script, secure, raw, forceSecure, usag
         if not secure then self.hooks[method] = orig end
     end
 
+    if secure then secureDispatch[uid] = {owner=self, handler=handler} end
 	actives[uid], handlers[uid], scripts[uid] = true, handler, script and true or nil
 end
 
@@ -430,36 +450,37 @@ function AceHook:Unhook(obj, method)
 		return false
 	end
 
-	local wasScript = scripts[uid]
-	actives[uid], handlers[uid], scripts[uid] = nil, nil, nil
+    local wasScript = scripts[uid]
+    local original = obj and self.hooks[obj] and self.hooks[obj][method] or (not obj and self.hooks[method])
 
-	if obj then
-		registry[self][obj][method] = nil
-		registry[self][obj] = next(registry[self][obj]) and registry[self][obj] or nil
+    -- Restore only if our wrapper is still installed. If the client rejects
+    -- restoration, retain bookkeeping so Unhook can be retried.
+    if original then
+        if obj then
+            if wasScript then
+                if obj:GetScript(method) == uid then
+                    obj:SetScript(method, original ~= donothing and original or nil)
+                end
+            elseif obj[method] == uid then
+                obj[method] = original
+            end
+        elseif _G[method] == uid then
+            _G[method] = original
+        end
+    end
 
-		-- if the hook reference doesnt exist, then its a secure hook, just bail out and dont do any unhooking
-		if not self.hooks[obj] or not self.hooks[obj][method] then return true end
-
-		if wasScript and obj:GetScript(method) == uid then  -- unhooks scripts
-			obj:SetScript(method, self.hooks[obj][method] ~= donothing and self.hooks[obj][method] or nil)
-		elseif obj and self.hooks[obj] and self.hooks[obj][method] and obj[method] == uid then -- unhooks methods
-			obj[method] = self.hooks[obj][method]
-		end
-
-		self.hooks[obj][method] = nil
-		self.hooks[obj] = next(self.hooks[obj]) and self.hooks[obj] or nil
-	else
-		registry[self][method] = nil
-
-		-- if self.hooks[method] doesn't exist, then this is a SecureHook, just bail out
-		if not self.hooks[method] then return true end
-
-		if self.hooks[method] and _G[method] == uid then -- unhooks functions
-			_G[method] = self.hooks[method]
-		end
-
-		self.hooks[method] = nil
-	end
+    actives[uid], handlers[uid], scripts[uid], secureDispatch[uid] = nil, nil, nil, nil
+    if obj then
+        registry[self][obj][method] = nil
+        registry[self][obj] = next(registry[self][obj]) and registry[self][obj] or nil
+        if self.hooks[obj] then
+            self.hooks[obj][method] = nil
+            self.hooks[obj] = next(self.hooks[obj]) and self.hooks[obj] or nil
+        end
+    else
+        registry[self][method] = nil
+        self.hooks[method] = nil
+    end
 	return true
 end
 
