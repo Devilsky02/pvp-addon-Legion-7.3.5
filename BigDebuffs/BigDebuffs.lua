@@ -1845,16 +1845,18 @@ function BigDebuffs:UNIT_AURA_ALL_UNITS()
 	if not self.active then return end
 	local show = self:ShowInRaids()
 	if self.lastShowInRaids ~= show then self.lastShowInRaids = show self:Refresh() return end
-	for i = 1, #units do
-		local unit = units[i]
-		if unitKeys[unit] == "party" then if not InCombatLockdown() then HideUnitFrame(self.UnitFrames[unit]) end self:AttachUnitFrame(unit) end
-		self:UNIT_AURA(unit)
-	end
-	for frame in pairs(self.frames) do
-		if type(CompactUnitFrame_UpdateDebuffs) == "function" and SafeFrame(frame) and frame:IsVisible() and frame.optionTable and frame.debuffFrames then
-			CompactUnitFrame_UpdateDebuffs(frame)
-		end
-	end
+    WithAuraBatch(function()
+    	for i = 1, #units do
+    		local unit = units[i]
+    		if unitKeys[unit] == "party" then if not InCombatLockdown() then HideUnitFrame(self.UnitFrames[unit]) end self:AttachUnitFrame(unit) end
+    		self:UNIT_AURA(unit)
+    	end
+    	for frame in pairs(self.frames) do
+    		if type(CompactUnitFrame_UpdateDebuffs) == "function" and SafeFrame(frame) and frame:IsVisible() and frame.optionTable and frame.debuffFrames then
+    			CompactUnitFrame_UpdateDebuffs(frame)
+    		end
+    	end
+    end)
 end
 
 function BigDebuffs:OnDisable()
