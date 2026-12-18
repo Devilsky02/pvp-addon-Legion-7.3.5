@@ -50,7 +50,8 @@ end
 
 function M:RegisterContainersChangedCallback() end
 
-function M:ProcessEvent(event)
+function M:ProcessEvent(event, name)
+    if event == events.ADDON_LOADED and name ~= "sArena" then return end
     if not M:Enabled() then
         return
     end
@@ -60,6 +61,8 @@ function M:ProcessEvent(event)
         RequestSort(event)
     elseif event == events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then
         RequestSort(event)
+    elseif event == events.ADDON_LOADED then
+        RequestSort("sArena loaded")
     end
 end
 

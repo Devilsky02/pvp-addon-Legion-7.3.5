@@ -1519,7 +1519,20 @@ end
 
 function BigDebuffs:ArenaUILoaded(_, addon)
 	InstallRaidHooks()
-	if addon == "FrameSort" then self:ConnectFrameSort() end
+    if addon == "FrameSort" then
+        if not self.active then return end
+        self:ConnectFrameSort()
+        -- FrameSort publishes its API in its own ADDON_LOADED handler.
+        -- The order of handlers is not guaranteed; retry after this dispatch.
+        if C_Timer and type(C_Timer.After) == "function" and not self.frameSortLoadPending then
+            self.frameSortLoadPending = true
+            C_Timer.After(0, function()
+                self.frameSortLoadPending = nil
+                if self.active then self:ConnectFrameSort() end
+            end)
+        end
+        return
+    end
 	if not self.active then return end
     if addon == "OmniCC" then self:ConnectOmniCC(); return end
     if addon == "Blizzard_CompactRaidFrames" or addon == "ElvUI" or addon == "ShadowedUnitFrames" or addon == "NDui" or addon == "ZPerl" or addon == "GladiusEx" or addon == "bUnitFrames" then
