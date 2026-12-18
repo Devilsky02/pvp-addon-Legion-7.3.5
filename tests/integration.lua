@@ -3182,14 +3182,19 @@ test('BigDebuffs dropdown reserves space below its title and aligns with labeled
     local self={label={SetText=function(o,v) o.text=v end,GetText=function(o) return o.text end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end,
         SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
         GetStringHeight=function(o) return math.ceil(#(o.text or "")*7/math.max(1,o.width))*14 end},
+        text={text="",SetText=function(o,v) o.text=v end,SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
+            GetStringHeight=function(o) return math.ceil(#o.text*7/math.max(1,o.width))*14 end},
         dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={width=170},SetHeight=function(o,h) o.height=h end}
-    local setLabel,resize=aceSlice("BigDebuffs/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet")
+    local setLabel,resize,setText=aceSlice("BigDebuffs/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function LayoutDropdown(self, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet,SetText")
     setLabel(self,"Font");eq(self.dropdown.top,-18);eq(self.height,44);eq(self.alignoffset,26);eq(self.label.shown,true)
     setLabel(self,string.rep("Long translated title ",5))
     assert(self.height>44);eq(self.dropdown.top,-self.label.height-2);eq(self.alignoffset,self.label.height+10)
     local tall=self.height
     resize(self,500);assert(self.height<tall)
     setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
+    setText(self,string.rep("Long selected value ",7));assert(self.height>26)
+    local valueTall=self.height;resize(self,500);assert(self.height<valueTall)
+    setText(self,"");eq(self.height,26)
 end)
 
 test('OmniBar Flow layout measures both sides of the alignment line and nested height',function()
@@ -3237,14 +3242,19 @@ test('OmniBar dropdown reserves space below its title and aligns with labeled sl
     local self={label={SetText=function(o,v) o.text=v end,GetText=function(o) return o.text end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end,
         SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
         GetStringHeight=function(o) return math.ceil(#(o.text or "")*7/math.max(1,o.width))*14 end},
+        text={text="",SetText=function(o,v) o.text=v end,SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
+            GetStringHeight=function(o) return math.ceil(#o.text*7/math.max(1,o.width))*14 end},
         dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={width=170},SetHeight=function(o,h) o.height=h end}
-    local setLabel,resize=aceSlice("OmniBar/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet")
+    local setLabel,resize,setText=aceSlice("OmniBar/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function LayoutDropdown(self, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet,SetText")
     setLabel(self,"Font");eq(self.dropdown.top,-18);eq(self.height,44);eq(self.alignoffset,26);eq(self.label.shown,true)
     setLabel(self,string.rep("Long translated title ",5))
     assert(self.height>44);eq(self.dropdown.top,-self.label.height-2);eq(self.alignoffset,self.label.height+10)
     local tall=self.height
     resize(self,500);assert(self.height<tall)
     setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
+    setText(self,string.rep("Long selected value ",7));assert(self.height>26)
+    local valueTall=self.height;resize(self,500);assert(self.height<valueTall)
+    setText(self,"");eq(self.height,26)
 end)
 
 test('sArena Flow layout measures both sides of the alignment line and nested height',function()
@@ -3292,14 +3302,19 @@ test('sArena dropdown reserves space below its title and aligns with labeled sli
     local self={label={SetText=function(o,v) o.text=v end,GetText=function(o) return o.text end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end,
         SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
         GetStringHeight=function(o) return math.ceil(#(o.text or "")*7/math.max(1,o.width))*14 end},
+        text={text="",SetText=function(o,v) o.text=v end,SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
+            GetStringHeight=function(o) return math.ceil(#o.text*7/math.max(1,o.width))*14 end},
         dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={width=170},SetHeight=function(o,h) o.height=h end}
-    local setLabel,resize=aceSlice("sArena/Ace3/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet")
+    local setLabel,resize,setText=aceSlice("sArena/Ace3/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function LayoutDropdown(self, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet,SetText")
     setLabel(self,"Font");eq(self.dropdown.top,-18);eq(self.height,44);eq(self.alignoffset,26);eq(self.label.shown,true)
     setLabel(self,string.rep("Long translated title ",5))
     assert(self.height>44);eq(self.dropdown.top,-self.label.height-2);eq(self.alignoffset,self.label.height+10)
     local tall=self.height
     resize(self,500);assert(self.height<tall)
     setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
+    setText(self,string.rep("Long selected value ",7));assert(self.height>26)
+    local valueTall=self.height;resize(self,500);assert(self.height<valueTall)
+    setText(self,"");eq(self.height,26)
 end)
 
 
@@ -3837,6 +3852,40 @@ test('Suite AceGUI button captions wrap at allocated width and retain auto-width
         local tall=o.height;methods.OnWidthSet(o,500);assert(o.height<tall)
         methods.SetAutoWidth(o,true);eq(o.frame.width,text:GetStringWidth()+30);eq(o.height,24)
         methods.SetAutoWidth(o,false);o:SetWidth(170);methods.SetText(o,"Short");eq(o.height,24)
+    end
+end)
+
+test('Suite AceGUI section headings and inline group titles reserve wrapped height',function()
+    local function region()
+        local o={width=0,height=0,text=""}
+        function o:SetWidth(w) self.width=w end
+        function o:SetHeight(h) self.height=h end
+        function o:SetText(t) self.text=t end
+        function o:GetText() return self.text end
+        function o:GetStringWidth() return #self.text*7 end
+        function o:GetStringHeight() return math.ceil(self:GetStringWidth()/math.max(1,self.width))*14 end
+        return o
+    end
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceGUI-3.0/widgets/"
+        local heading=aceSlice(path.."AceGUIWidget-Heading.lua","local function LayoutHeading(self, width)","--[[-----------------------------------------------------------------------------\nConstructor",
+            "","return methods")
+        local o={frame={width=170},label=region(),left={SetPoint=function() end},right={Show=function() end,Hide=function() end},
+            SetHeight=function(self,h) self.height=h end}
+        heading.SetText(o,string.rep("Translated heading ",6))
+        assert(o.height>18);eq(o.label.width,138)
+        local tall=o.height;heading.OnWidthSet(o,500);assert(o.height<tall)
+        heading.SetText(o,"");eq(o.height,18)
+        local group=aceSlice(path.."AceGUIContainer-InlineGroup.lua","local function LayoutTitle(self, width)","--[[-----------------------------------------------------------------------------\nConstructor",
+            "","return methods")
+        local g={frame={width=170,height=100},titletext=region(),content=region(),border={SetPoint=function(self,_,_,_,_,y) self.y=y end}}
+        function g:SetHeight(h) self.frame.height=h;group.OnHeightSet(self,h) end
+        group.SetTitle(g,string.rep("Long group title ",6))
+        assert(g.titleHeight>18);eq(g.border.y,1-g.titleHeight);eq(g.content.height,60)
+        group.LayoutFinished(g,nil,80);eq(g.frame.height,80+g.titleHeight+22);eq(g.content.height,80)
+        g.frame.width=500;group.OnWidthSet(g,500);eq(g.content.width,480);eq(g.content.height,80)
+        group.SetTitle(g,"");eq(g.titleHeight,18);eq(g.frame.height,120)
+        g.noAutoHeight=true;group.SetTitle(g,string.rep("Long group title ",15));eq(g.frame.height,120)
     end
 end)
 
