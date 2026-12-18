@@ -179,6 +179,7 @@ function E:Cast(s,id,now,stamp,dest,spec)
     c.spent=c.spent+1; c.lastRaw=id; c.lastAt=now; c.lastStamp=stamp; c.dest=dest; c.paired=nil
     c.resetTarget,c.resetUntil=nil,nil
     c.solarReduced=nil
+    if key==R.guardian then s.guardian=nil end
     if R.deathReset[id] and type(dest)=='string' and dest~='' then
         c.resetTarget=dest; c.resetUntil=now+math.min(R.deathReset[id],c.duration)
         s.deathIndex[dest]=math.max(s.deathIndex[dest] or 0,c.resetUntil)
@@ -353,7 +354,13 @@ function E:Heal(s,id,now,notify,stamp,dest)
         reduce(self,s,203720,1,now,notify)
     end
 end
-function E:TargetAura(bar,s,id,dest,active,now)
+local function OlderGuardianEvent(stamp,castStamp)
+    return type(stamp)=='number' and type(castStamp)=='number' and stamp<castStamp
+end
+local function GuardianCastMatches(g,c)
+    return c and c==g.record and c.lastAt==g.castAt and c.lastStamp==g.castStamp and c.dest==g.dest
+end
+function E:TargetAura(bar,s,id,dest,active,now,stamp)
     if not dest then return end
     if id==R.vulnerable and s.spec==254 then
         s.vulnerable=s.vulnerable or {}
@@ -363,21 +370,26 @@ function E:TargetAura(bar,s,id,dest,active,now)
         if active then
             local c=s.spells[47788]
             -- Secondary auras must not overwrite the primary cast target.
-            if c and c.dest==dest and math.abs(now-c.lastAt)<=.6 and not (s.guardian and s.guardian.at>=c.lastAt) then
-                s.guardian={dest=dest,at=now}
+            if c and c.finish and c.dest==dest and type(c.lastAt)=='number' and math.abs(now-c.lastAt)<=.6 and
+                not OlderGuardianEvent(stamp,c.lastStamp) and not (s.guardian and GuardianCastMatches(s.guardian,c)) then
+                s.guardian={dest=dest,at=now,record=c,castAt=c.lastAt,castStamp=c.lastStamp}
             end
         else
             local g=s.guardian
-            if not g or g.dest~=dest or g.removed then return end
+            if not g or g.dest~=dest or g.removed or OlderGuardianEvent(stamp,g.castStamp) then return end
+            if not GuardianCastMatches(g,s.spells[47788]) then s.guardian=nil; return end
             if self:HasAura(s,200209,now) and now-g.at>=9.8 and now-g.at<=10.5 then
                 g.removed=now; bar.guardianPending=true
             else s.guardian=nil end
         end
     end
 end
-function E:CancelGuardian(bar,dest)
+function E:CancelGuardian(bar,dest,stamp)
     if not dest then return end
-    for _,s in pairs(bar.enemyState or {}) do if s.guardian and s.guardian.dest==dest then s.guardian=nil end end
+    for _,s in pairs(bar.enemyState or {}) do
+        local g=s.guardian
+        if g and g.dest==dest and not OlderGuardianEvent(stamp,g.castStamp) then s.guardian=nil end
+    end
 end
 function E:FinalizeGuardian(bar,now,notify)
     if not bar.guardianPending then return end
@@ -388,7 +400,7 @@ function E:FinalizeGuardian(bar,now,notify)
             if now-g.removed<.3 then bar.guardianPending=true
             else
                 local c=s.spells[47788]
-                if c and c.finish and c.lastAt<=g.at+.5 and c.finish>g.removed+90 and self:HasAura(s,200209,now) then
+                if GuardianCastMatches(g,c) and c.finish and c.finish>g.removed+90 and self:HasAura(s,200209,now) then
                     reduce(self,s,47788,c.finish-(g.removed+90),now,function(v) notify(s,v) end)
                 end
                 s.guardian=nil
@@ -404,7 +416,7 @@ function E:Interrupt(s,id,dest,now,notify)
     else s.solarPending={dest=dest,at=now} end
 end
 function E:Death(bar,guid,now,notify,stamp)
-    self:CancelGuardian(bar,guid)
+    self:CancelGuardian(bar,guid,stamp)
     local owner=bar.enemyState and bar.enemyState[guid]
     if owner then
         owner.auras={}; owner.visibleEvidence={}; owner.visibleMode={}
