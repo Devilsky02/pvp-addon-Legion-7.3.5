@@ -6278,4 +6278,52 @@ test('ATT and BigDebuffs rebind FrameSort and ignore obsolete callbacks even whe
     FrameSortApi,BigDebuffs,A.frameSortRegistered,A.frameSortCallback,A.frameSortChanged,InCombatLockdown=savedAPI,savedBD,savedRegistered,savedCallback,savedChanged,savedLock
 end)
 
+test('BigDebuffs retries FrameSort connection after the dependency publishes its API',function()
+    local oldAPI=FrameSortApi
+    local callbacks,queued={},{}
+    local bd={active=true}
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:ConnectFrameSort()","function BigDebuffs:ConnectOmniCC()",
+        "local BigDebuffs=...","",bd)
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:ArenaUILoaded(","function BigDebuffs:ArenaUpdate(",
+        "local BigDebuffs,C_Timer=...;local InstallRaidHooks=function() end","",bd,{After=function(delay,fn) eq(delay,0);queued[#queued+1]=fn end})
+    FrameSortApi=nil
+    bd:ArenaUILoaded(nil,"FrameSort");bd:ArenaUILoaded(nil,"FrameSort")
+    eq(#queued,1);eq(bd.frameSortConnected,nil)
+    local provider={RegisterPostSortCallback=function(_,fn) callbacks[#callbacks+1]=fn end}
+    FrameSortApi={v3={Sorting=provider}}
+    queued[1]();eq(bd.frameSortConnected,true);eq(#callbacks,1);eq(bd.frameSortLoadPending,nil)
+    bd:ArenaUILoaded(nil,"FrameSort");eq(#queued,2)
+    queued[2]();eq(#callbacks,1)
+    bd:ArenaUILoaded(nil,"FrameSort");bd.active=false;FrameSortApi=nil
+    queued[3]();eq(bd.frameSortLoadPending,nil);eq(#callbacks,1)
+    FrameSortApi=oldAPI
+end)
+
+test('FrameSort dispatches late sArena loads without waking unrelated modules',function()
+    local previous=sArena
+    local registered,sorts,hooks,errors={},0,0,0
+    local frame={RegisterEvent=function(_,event) registered[event]=true end,SetScript=function(self,event,fn) self.handler=fn end}
+    local function unused() error("unrelated event pipeline invoked") end
+    local a={WoW={Api={CreateFrame=function() return frame end,hooksecurefunc=function(owner,key,fn)
+            hooks=hooks+1;local original=owner[key];owner[key]=function(self,...) original(self,...);fn(self,...) end
+        end},Frame={},WowEx={},Capabilities={HasSpecializations=function() return false end,HasEnemySpecSupport=function() return false end,HasPvPMatchState=function() return false end}},
+        Modules={Sorting={SortedUnits={ProcessEvent=unused}},Inspector={CanRun=function() return false end},AutoLeader={},HidePlayer={}},
+        Providers={All={}},Scheduling={Scheduler={ProcessEvent=unused}},Language={LuaEx={}},
+        Logging={Log={Error=function() errors=errors+1 end,Bug=unused}}}
+    load("FrameSort/WoW/Events.lua","FrameSort",a)
+    load("FrameSort/Providers/sArena.lua","FrameSort",a)
+    load("FrameSort/Modules/EventDispatcher.lua","FrameSort",a)
+    local provider=a.Providers.sArena
+    provider:RegisterRequestSortCallback(function(_,reason) sorts=sorts+1 end)
+    sArena=nil;provider:Init()
+    a.Modules.EventDispatcher:Init();eq(registered.ADDON_LOADED,true)
+    frame.handler(frame,"ADDON_LOADED","Unrelated");eq(sorts,0)
+    frame.handler(frame,"ADDON_LOADED","sArena");eq(sorts,0)
+    sArena={UpdateFrameSettings=function() end}
+    frame.handler(frame,"ADDON_LOADED","sArena");eq(sorts,1);eq(hooks,1)
+    sArena:UpdateFrameSettings();eq(sorts,2)
+    frame.handler(frame,"ADDON_LOADED","sArena");eq(hooks,1);eq(sorts,3)
+    eq(errors,0);sArena=previous
+end)
+
 print('Integration contracts: '..count..' passed')
