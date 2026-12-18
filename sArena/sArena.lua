@@ -1217,6 +1217,16 @@ function sArenaFrameMixin:FindInterrupt(event, spellID, timestamp, sourceGUID, s
         if #packets >= 32 then table.remove(packets, 1) end
         packets[#packets+1] = {stamp=timestamp,id=packetID,source=sourceGUID,school=school,at=now}
     end
+    -- Match the existing BigDebuffs duration policy when integration and
+    -- a live opponent identity are available. Standalone tracking is unchanged.
+    local bd, guid = BigDebuffs, UnitGUID(self.unit)
+    if guid and (not self.opponentGUID or self.opponentGUID == guid) and
+        bd and type(bd.GetSArenaInterruptDuration) == "function" then
+        local adjusted = bd:GetSArenaInterruptDuration(self.unit, spellID, interruptDuration)
+        if type(adjusted) == "number" and adjusted > 0 and adjusted <= interruptDuration then
+            interruptDuration = adjusted
+        end
+    end
     -- With one portrait, show the longest remaining lockout rather than truncating it.
     if (self.currentInterruptExpirationTime or 0) > now + interruptDuration then return end
     self:ClearInterrupt(true)
@@ -1225,7 +1235,7 @@ function sArenaFrameMixin:FindInterrupt(event, spellID, timestamp, sourceGUID, s
     self.currentInterruptExpirationTime = now + interruptDuration
     self.currentInterruptTexture = GetSpellTexture(spellID)
     local token = self.interruptToken
-    local guid = UnitGUID(self.unit) or self.opponentGUID
+    guid = guid or self.opponentGUID
     self:FindAura()
     local function expire()
         if self.interruptToken ~= token then return end
