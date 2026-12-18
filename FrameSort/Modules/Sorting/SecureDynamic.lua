@@ -126,9 +126,14 @@ local Run = [=[
                     local cachedRole=self:GetAttribute("DynamicSpecRole"..s)
                     if (cachedClass and c and cachedClass~=c) or (cachedRole and r and cachedRole~=r) then s=nil end
                 end
+                if not r and s then r=self:GetAttribute("DynamicSpecRole"..s) end
                 e.HasRole=r and 0 or 1
                 e.Class=c or 99
-                local classOrder=c and self:GetAttribute("DynamicClassOrder"..c) or 99
+                local classOrder=99
+                if c then
+                    if r=="DAMAGER" then classOrder=self:GetAttribute("DynamicDpsClassOrder"..c) or 99
+                    else classOrder=self:GetAttribute("DynamicClassOrder"..c) or 99 end
+                end
                 local specOrder=s and self:GetAttribute("DynamicSpecOrder"..s)
                 e.Category=(r=="TANK" and self:GetAttribute("DynamicTank")) or (r=="HEALER" and self:GetAttribute("DynamicHealer")) or specOrder or classOrder or 99
                 e.Priority=s and self:GetAttribute("DynamicSpecPriority"..s) or 999
@@ -523,11 +528,12 @@ function M:Prepare(m,frames,expected)
     add("player",nil,nil,playerName)
     for _,role in ipairs({"TANK","HEALER","DAMAGER"}) do add("role",role,role) end
     if mode=="Role" then
-        local _,priority,classOrder=sorting.Comparer:CombatOrdering()
+        local _,priority,classOrder,dpsClassOrder=sorting.Comparer:CombatOrdering()
         local specs=addon.Configuration.Specs
         local classTokens={"WARRIOR","PALADIN","HUNTER","ROGUE","PRIEST","DEATHKNIGHT","SHAMAN","MAGE","WARLOCK","MONK","DRUID","DEMONHUNTER"}
         for id,token in ipairs(classTokens) do
             add("class",id,token); m:SetAttribute("DynamicClassOrder"..id,classOrder[id] or 99)
+            m:SetAttribute("DynamicDpsClassOrder"..id,dpsClassOrder[id] or 99)
         end
         for id,list in pairs(bySpec) do
             local info=specs:GetSpecInfo(id)
