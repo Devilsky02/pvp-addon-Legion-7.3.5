@@ -119,7 +119,9 @@ local function OnInspectorInfo()
 
     for i = 1, #units do
         local unit = units[i]
-        if not fsUnit:IsPet(unit) then
+        -- Main tank/assist target chains are auxiliary frames, not roster
+        -- members, and their specs must not affect the inspection quorum.
+        if not fsUnit:IsPet(unit) and not fsUnit:IsRaidTarget(unit) then
             nonPets = nonPets + 1
             if fsInspector:FriendlyUnitSpec(unit) then
                 knownSpecs = knownSpecs + 1
