@@ -3054,7 +3054,7 @@ test('OmniBar visible aura scan resolves enemy once and retains removal callback
         end}
     local rules={modeAuras={[1]=true},auraEvidence={[2]=true,[3]=true},priorityAuras={}}
     local synced=0
-    local observe=aceSlice("OmniBar/OmniBar.lua","local function ObserveVisibleAuras(bar,unit)","function OmniBar_OnEvent",
+    local observe=aceSlice("OmniBar/OmniBar.lua","local function ReadVisibleAuras(unit)","function OmniBar_OnEvent",
         "local Engine,Rules,SyncEnemyCooldown,UnitAura,GetUnitName=...; local IsHostilePlayer=function() return true end; local UnitGUID=function() return 'G' end; local GetTime=function() return 10 end; local UnitIsVisible=function() return true end",
         "return ObserveVisibleAuras",engine,rules,function() synced=synced+1 end,
         function(_,i) if list[i] then return "Aura",nil,nil,nil,nil,nil,30,"target",nil,nil,list[i] end end,
@@ -5520,7 +5520,7 @@ test('OmniBar combat dispatch filters unused dispels and shares one clock across
     function engine:Cast(state,id,t) casts=casts+1;eq(t,clock) end
     function engine:Evidence(state,id,t) eq(t,clock) end
     function engine:Effects(state,id,t) effects[#effects+1]={state.guid,t} end
-    local handle=aceSlice("OmniBar/OmniBar.lua","local function HandleLog(","local function ObserveVisibleAuras",
+    local handle=aceSlice("OmniBar/OmniBar.lua","local function HandleLog(","local function ReadVisibleAuras",
         "local Engine,Rules,GetTime,bit,ResolvePetOwner,IsPlayerSource=...;local auraOnly={};local cooldowns={};local sharedRacialID={};local wipe=function(t) for k in pairs(t) do t[k]=nil end end",
         "return HandleLog",engine,rules,now,bitMock,resolve,function(flags) return flags==player or flags==pet end)
     local bar={specs={},active={}}
@@ -6465,6 +6465,42 @@ test('ATT and OmniBar reject invalid Masque groups and ignore callbacks from obs
     callbacks[second]["Ability Team Tracker"]();callbacks[second].OmniBar()
     eq(attRefresh,a+1);eq(omniRefresh,o+1)
     eq(added,2);eq(removed,0)
+end)
+
+test('OmniBar shares one synchronous aura scan across active bars without sharing model state',function()
+    local reads,clocks,names,gets=0,0,0,0
+    local guid,visible,list="G",true,{1,2}
+    local omni={bars={{settings={}},{settings={}},{settings={},disabled=true},{settings={},testing=true}}}
+    local engine={}
+    function engine:Get(bar,g,now,name)
+        gets=gets+1
+        bar.enemyState=bar.enemyState or {}
+        bar.enemyState[g]=bar.enemyState[g] or {auras={}}
+        return bar.enemyState[g]
+    end
+    function engine:HasAura(s,id) return s.auras[id]~=nil end
+    function engine:Aura(s,id,active)
+        s.auras[id]=active and true or nil
+    end
+    local rules={modeAuras={[1]=true},auraEvidence={[2]=true},priorityAuras={}}
+    local dispatch=aceSlice("OmniBar/OmniBar.lua","local function ReadVisibleAuras(unit)","function OmniBar_OnEvent",
+        "local OmniBar,Engine,Rules,UnitAura,GetTime,GetUnitName,UnitGUID,UnitIsVisible=...;local IsHostilePlayer=function() return true end;local SyncEnemyCooldown=function() end",
+        "return DispatchVisibleAuras",omni,engine,rules,
+        function(_,i) reads=reads+1;if list[i] then return "Aura",nil,nil,nil,nil,nil,30,nil,nil,nil,list[i] end end,
+        function() clocks=clocks+1;return 10 end,function() names=names+1;return "Enemy" end,
+        function() return guid end,function() return visible end)
+    dispatch("target")
+    eq(reads,3);eq(clocks,1);eq(names,1);eq(gets,2)
+    local a,b=omni.bars[1].enemyState.G,omni.bars[2].enemyState.G
+    assert(a~=b and a.visibleEvidence~=b.visibleEvidence)
+    eq(a.auras[2],30);eq(b.auras[2],30)
+    eq(omni.bars[3].enemyState,nil);eq(omni.bars[4].enemyState,nil)
+    list={};visible=false;dispatch("target");eq(reads,4);eq(a.visibleEvidence[2],true)
+    visible=true;dispatch("target");eq(reads,5);eq(a.auras[2],nil);eq(b.auras[2],nil)
+    guid="G2";list={2};dispatch("focus");eq(reads,7)
+    eq(omni.bars[1].enemyState.G2.auras[2],30);eq(a.auras[2],nil)
+    omni.bars[1].disabled=true;omni.bars[2].testing=true
+    dispatch("target");eq(reads,7)
 end)
 
 print('Integration contracts: '..count..' passed')
