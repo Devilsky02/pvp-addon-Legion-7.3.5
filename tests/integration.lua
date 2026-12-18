@@ -6395,4 +6395,29 @@ test('BigDebuffs interrupt packets match sArena aliases without merging independ
     fire(16,93985,"druid",4);fire(16,106839,"druid",4);eq(#tracked,10)
 end)
 
+test('ATT and BigDebuffs defer combat-exit refresh until lockdown really ends',function()
+    local locked=true
+    local att,state={},{}
+    local anchors,skins,refreshes=0,0,0
+    function att:ApplyAnchorSettings() assert(not locked);anchors=anchors+1 end
+    function att:RefreshMasque() assert(not locked);skins=skins+1 end
+    local bd={pendingRaidRefresh=true,pendingUnitFrameRefresh=true}
+    function bd:Refresh()
+        assert(not locked);eq(self.pendingRaidRefresh,nil);eq(self.pendingUnitFrameRefresh,nil)
+        refreshes=refreshes+1
+    end
+    local function inCombat() return locked end
+    aceSlice("ATT/ATT.lua","function ATT:PLAYER_REGEN_ENABLED()","function ATT:PLAYER_LOGIN()",
+        "local ATT,A,InCombatLockdown=...","",att,state,inCombat)
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:PLAYER_REGEN_ENABLED()","local priorityDebuffSet",
+        "local BigDebuffs,InCombatLockdown=...","",bd,inCombat)
+    att:PLAYER_REGEN_ENABLED();bd:PLAYER_REGEN_ENABLED()
+    eq(state.refreshSoon,nil);eq(anchors,0);eq(skins,0);eq(refreshes,0)
+    eq(bd.pendingRaidRefresh,true);eq(bd.pendingUnitFrameRefresh,true)
+    locked=false
+    att:PLAYER_REGEN_ENABLED();bd:PLAYER_REGEN_ENABLED()
+    eq(state.refreshSoon,true);eq(anchors,1);eq(skins,1);eq(refreshes,1)
+    bd:PLAYER_REGEN_ENABLED();eq(refreshes,1)
+end)
+
 print('Integration contracts: '..count..' passed')

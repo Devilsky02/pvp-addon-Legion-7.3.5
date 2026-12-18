@@ -1731,7 +1731,10 @@ ATT.ARTIFACT_XP_UPDATE=ATT.PLAYER_TALENT_UPDATE
 ATT.ARTIFACT_POWER_CHANGED=ATT.PLAYER_TALENT_UPDATE
 function ATT:SPELL_UPDATE_COOLDOWN() A.sampleSoon=true end
 ATT.SPELL_UPDATE_CHARGES=ATT.SPELL_UPDATE_COOLDOWN
-function ATT:PLAYER_REGEN_ENABLED() A.refreshSoon=true;self:ApplyAnchorSettings();self:RefreshMasque() end
+function ATT:PLAYER_REGEN_ENABLED()
+ if InCombatLockdown() then return end
+ A.refreshSoon=true;self:ApplyAnchorSettings();self:RefreshMasque()
+end
 function ATT:PLAYER_LOGIN() self:RefreshMasque() end
 function ATT:ADDON_LOADED(name) if name=="Masque" or name=="Masque_Caith" then C_Timer.After(0,function() self:RefreshMasque() end) elseif name=="FrameSort" then A.registerFrameSort();A.frameSortChanged=true end end
 function ATT:UNIT_SPELL_HASTE(unit) if unit=='player' and A.player then A.player.haste=A.call(UnitSpellHaste,unit) or 0;A.player.dirty=true end end

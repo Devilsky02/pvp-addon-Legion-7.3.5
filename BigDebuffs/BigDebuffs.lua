@@ -2132,6 +2132,8 @@ function BigDebuffs:PLAYER_REGEN_DISABLED()
 	end
 end
 function BigDebuffs:PLAYER_REGEN_ENABLED()
+    -- Preserve deferred layout work until the client actually unlocks.
+    if InCombatLockdown() then return end
 	if self.pendingRaidRefresh or self.pendingUnitFrameRefresh then
 		self.pendingRaidRefresh = nil
 		self.pendingUnitFrameRefresh = nil
