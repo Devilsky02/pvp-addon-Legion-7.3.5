@@ -572,7 +572,7 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
             seen[key] = true
         end
         if (event=='SPELL_HEAL' and spellID==Rules.guardianHeal) or ((event=='SPELL_DISPEL' or event=='SPELL_STOLEN') and a==Rules.guardian) then
-            Engine:CancelGuardian(self,destGUID)
+            Engine:CancelGuardian(self,destGUID,timestamp)
         end
         if event=='SPELL_DISPEL' or event=='SPELL_STOLEN' or (event=='SPELL_HEAL' and spellID==Rules.guardianHeal) then return end
         if self.testing then
@@ -595,7 +595,7 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
             if event=='SPELL_AURA_APPLIED' or event=='SPELL_AURA_REFRESH' or event=='SPELL_AURA_REMOVED' then
                 if type(sourceFlags)=='number' and IsPlayerSource(sourceFlags) and type(sourceGUID)=='string' and type(destGUID)=='string' then
                     local state=self.enemyState and self.enemyState[sourceGUID]
-                    if state then Engine:TargetAura(self,state,spellID,destGUID,event~='SPELL_AURA_REMOVED',now) end
+                    if state then Engine:TargetAura(self,state,spellID,destGUID,event~='SPELL_AURA_REMOVED',now,timestamp) end
                 end
                 return
             end

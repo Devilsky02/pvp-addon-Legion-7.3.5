@@ -5427,7 +5427,7 @@ end)
 
 test('OmniBar critical and hunter damage reductions reject interleaved duplicate packets',function()
     local addon={enemyRules={fireCrit={[133]=true},iceCrit={},hunterHit=19434},cooldowns={}}
-    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:TargetAura(bar,s,id,dest,active,now)",
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","local function OlderGuardianEvent(stamp,castStamp)",
         "local OmniBar=...","",addon)
     local e=addon.enemyEngine
     local bar={zone='arena'}
@@ -5461,7 +5461,7 @@ end)
 
 test('OmniBar soul heal reductions reject exact repeats and preserve sequential recharge',function()
     local addon={enemyRules={soulHeal={[178963]=true,[228532]=true,[203794]=true,[210042]=true}},cooldowns={}}
-    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:TargetAura(bar,s,id,dest,active,now)",
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","local function OlderGuardianEvent(stamp,castStamp)",
         "local OmniBar=...","",addon)
     local e=addon.enemyEngine
     local bar={zone='arena'}
@@ -5522,6 +5522,61 @@ test('OmniBar ready replacement icon loses stale hint without changing an active
     s.replacements[1]=3;i.displaySpellID=2;i.lastSpellID=2
     ready(s,i);eq(i.displaySpellID,3);eq(i.icon.texture,103)
     i.displaySpellID=2;s.replacements[1]=2;ready(s,i);eq(i.displaySpellID,2)
+end)
+
+test('OmniBar Guardian Angel only shortens the exact original cast',function()
+    local addon={enemyRules={guardian=47788},cooldowns={}}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Interrupt(s,id,dest,now,notify)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine;local bar={zone='arena'}
+    local s=e:Get(bar,'priest',100);s.spec=257;s.auras[200209]=true
+    local c={key=47788,id=47788,spent=1,max=1,duration=180,finish=280,lastAt=100,lastStamp=10,dest='X'}
+    s.spells[47788]=c
+    local calls=0;local notify=function(state,record) eq(state,s);eq(record,c);calls=calls+1 end
+    e:TargetAura(bar,s,47788,'X',true,100.1,10)
+    e:TargetAura(bar,s,47788,'Y',true,100.2,10);eq(s.guardian.dest,'X')
+    e:TargetAura(bar,s,47788,'X',false,110.1,9);eq(s.guardian.removed,nil)
+    e:TargetAura(bar,s,47788,'X',false,110.1,20)
+    e:FinalizeGuardian(bar,110.2,notify);eq(calls,0);eq(bar.guardianPending,true)
+    e:TargetAura(bar,s,47788,'X',false,110.3,20)
+    e:FinalizeGuardian(bar,110.6,notify);near(c.finish,200.1);eq(calls,1)
+    c.finish,c.lastAt,c.lastStamp=380,200,30
+    e:TargetAura(bar,s,47788,'X',true,200.1,30)
+    e:TargetAura(bar,s,47788,'X',false,210.1,40)
+    -- Even if the cooldown model is corrected before finalization, do not
+    -- apply the old aura result to a different cast or replacement record.
+    c.finish,c.lastAt,c.lastStamp=390,210,41
+    e:FinalizeGuardian(bar,210.6,notify);eq(c.finish,390);eq(calls,1)
+    eq(s.guardian,nil)
+    c.finish,c.lastAt,c.lastStamp=480,300,50
+    e:TargetAura(bar,s,47788,'X',true,300.1,50)
+    e:TargetAura(bar,s,47788,'X',false,310.1,60)
+    local replacement={key=47788,id=47788,spent=1,max=1,duration=180,finish=480,lastAt=300,lastStamp=50,dest='X'}
+    s.spells[47788]=replacement
+    e:FinalizeGuardian(bar,310.6,notify);eq(replacement.finish,480);eq(calls,1)
+end)
+
+test('OmniBar Guardian Spirit cancellations respect cast order and observed talent',function()
+    local addon={enemyRules={guardian=47788},cooldowns={}}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Interrupt(s,id,dest,now,notify)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine;local bar={zone='arena'}
+    local s=e:Get(bar,'priest',100);s.spec=257;s.auras[200209]=true
+    local c={key=47788,id=47788,spent=1,max=1,duration=180,finish=280,lastAt=100,lastStamp=10,dest='X'}
+    s.spells[47788]=c
+    local calls=0;local notify=function() calls=calls+1 end
+    e:TargetAura(bar,s,47788,'X',true,100.1,10)
+    e:CancelGuardian(bar,'X',9);eq(s.guardian.dest,'X')
+    e:TargetAura(bar,s,47788,'X',false,110.1,20)
+    e:CancelGuardian(bar,'Y',20);eq(s.guardian.removed,110.1)
+    e:CancelGuardian(bar,'X',20);eq(s.guardian,nil)
+    e:FinalizeGuardian(bar,110.6,notify);eq(c.finish,280);eq(calls,0)
+    e:TargetAura(bar,s,47788,'X',true,100.1,10)
+    e:TargetAura(bar,s,47788,'X',false,105,15);eq(s.guardian,nil)
+    e:TargetAura(bar,s,47788,'X',true,100.1,10)
+    e:TargetAura(bar,s,47788,'X',false,110.1,20)
+    s.auras[200209]=nil
+    e:FinalizeGuardian(bar,110.6,notify);eq(c.finish,280);eq(calls,0)
 end)
 
 print('Integration contracts: '..count..' passed')
