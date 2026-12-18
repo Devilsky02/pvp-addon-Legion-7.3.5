@@ -7,7 +7,7 @@ local sArenaLegionLibStub = sArenaLegionLibStub
 local gui = sArenaLegionLibStub("AceGUI-3.0")
 local reg = sArenaLegionLibStub("AceConfigRegistry-3.0")
 
-local MAJOR, MINOR = "AceConfigDialog-3.0", 94
+local MAJOR, MINOR = "AceConfigDialog-3.0", 95
 local AceConfigDialog, oldminor = sArenaLegionLibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceConfigDialog then return end
@@ -20,6 +20,7 @@ AceConfigDialog.tooltip = AceConfigDialog.tooltip or CreateFrame("GameTooltip", 
 AceConfigDialog.frame.apps = AceConfigDialog.frame.apps or {}
 AceConfigDialog.frame.closing = AceConfigDialog.frame.closing or {}
 AceConfigDialog.frame.closeAllOverride = AceConfigDialog.frame.closeAllOverride or {}
+AceConfigDialog.frame.hiddenPanels = AceConfigDialog.frame.hiddenPanels or {}
 
 -- Lua APIs
 local tinsert, tsort, tremove, wipe = table.insert, table.sort, table.remove, table.wipe
@@ -1813,17 +1814,14 @@ local old_CloseSpecialWindows
 local function RefreshOnUpdate(this)
     this:SetScript("OnUpdate", nil)
     local closing, apps, closeAll, overrides = this.closing, this.apps, this.closeAll, this.closeAllOverride
-    this.closing, this.apps, this.closeAll, this.closeAllOverride = {}, {}, nil, {}
+    local hiddenPanels = this.hiddenPanels or {}
+    this.closing, this.apps, this.closeAll, this.closeAllOverride, this.hiddenPanels = {}, {}, nil, {}, {}
+    for widget in pairs(hiddenPanels) do
+        if not widget:IsVisible() then widget:ReleaseChildren() end
+    end
 	for appName in pairs(closing) do
 		if AceConfigDialog.OpenFrames[appName] then
 			AceConfigDialog.OpenFrames[appName]:Hide()
-		end
-		if AceConfigDialog.BlizOptions and AceConfigDialog.BlizOptions[appName] then
-			for key, widget in pairs(AceConfigDialog.BlizOptions[appName]) do
-				if not widget:IsVisible() then
-					widget:ReleaseChildren()
-				end
-			end
 		end
 	end
 
@@ -1849,7 +1847,7 @@ local function RefreshOnUpdate(this)
 			end
 		end
 	end
-    if next(this.apps) or next(this.closing) or this.closeAll then
+    if next(this.apps) or next(this.closing) or next(this.hiddenPanels) or this.closeAll then
         this:SetScript("OnUpdate", RefreshOnUpdate)
     end
 end
@@ -1937,9 +1935,12 @@ function AceConfigDialog:Open(appName, container, ...)
 	local option = options
 	if type(container) == "table" and container.type == "BlizOptionsGroup" and #path > 0 then
 		for i = 1, #path do
-			option = options.args[path[i]]
+			option = option.args and option.args[path[i]]
+			if not option then break end
 		end
-		name = format("%s - %s", name, GetOptionsMemberValue("name", option, options, path, appName))
+		if option then
+			name = format("%s - %s", name, GetOptionsMemberValue("name", option, options, path, appName))
+		end
 	end
 
 	--if a container is given feed into that
@@ -1948,9 +1949,7 @@ function AceConfigDialog:Open(appName, container, ...)
 		f:ReleaseChildren()
 		f:SetUserData("appName", appName)
 		f:SetUserData("iscustom", true)
-		if #path > 0 then
-			f:SetUserData("basepath", copy(path))
-		end
+		f:SetUserData("basepath", #path > 0 and copy(path) or nil)
 		local status = AceConfigDialog:GetStatusTable(appName)
 		if not status.width then
 			status.width =  700
@@ -1974,9 +1973,7 @@ function AceConfigDialog:Open(appName, container, ...)
 		f:ReleaseChildren()
 		f:SetCallback("OnClose", FrameOnClose)
 		f:SetUserData("appName", appName)
-		if #path > 0 then
-			f:SetUserData("basepath", copy(path))
-		end
+		f:SetUserData("basepath", #path > 0 and copy(path) or nil)
 		f:SetTitle(name or "")
 		local status = AceConfigDialog:GetStatusTable(appName)
 		f:SetStatusTable(status)
@@ -2016,9 +2013,9 @@ local function FeedToBlizPanel(widget, event)
 end
 
 local function ClearBlizPanel(widget, event)
-	local appName = widget:GetUserData("appName")
-	AceConfigDialog.frame.closing[appName] = true
-	AceConfigDialog.frame:SetScript("OnUpdate", RefreshOnUpdate)
+    -- Hiding one Blizzard category must not close the standalone options window.
+    AceConfigDialog.frame.hiddenPanels[widget] = true
+    AceConfigDialog.frame:SetScript("OnUpdate", RefreshOnUpdate)
 end
 
 --- Add an option table into the Blizzard Interface Options panel.
