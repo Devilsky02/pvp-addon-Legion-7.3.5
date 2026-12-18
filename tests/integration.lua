@@ -4677,4 +4677,42 @@ test('BigDebuffs aura scopes unwind after nested render failures and never retai
     eq(reads,4);eq(depth(),0)
 end)
 
+test('BigDebuffs native combat log only forwards fallback evidence for observed channels',function()
+    local bd={Spells={[1766]={type="interrupts"},[91802]={type="interrupts"},[31935]={type="silence"},[231665]={type="interrupts"}},units={},channelEvidence={},recentInterrupt={}}
+    local forwarded,totems={},{}
+    function bd:COMBAT_LOG_EVENT_UNFILTERED(event,stamp,kind,...)
+        eq(event,"COMBAT_LOG_EVENT_UNFILTERED");eq(stamp,123)
+        forwarded[#forwarded+1]={kind,select(6,...),select(10,...)}
+    end
+    local handler=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local function InterruptEventSpell(event, id)","function BigDebuffs:UpdateCombatLogRegistration()",
+        "local BigDebuffs,totemAura,totemDuration,ObserveTotem=...",
+        "return CombatLogOnEvent",bd,{[101]=201},{[201]=15},function(_,kind,source,dest,spell)
+            totems[#totems+1]={kind,source,dest,spell}
+        end)
+    local function fire(kind,guid,spell,auraType)
+        handler(nil,"COMBAT_LOG_EVENT_UNFILTERED",123,kind,false,"SOURCE","name",0,0,guid,"target",0,0,spell,"spell",1,auraType)
+    end
+    fire("SPELL_CAST_SUCCESS","unobserved",1766)
+    fire("SPELL_MISSED","unobserved",1766)
+    fire("SPELL_INTERRUPT",nil,1766)
+    fire("SPELL_INTERRUPT","unobserved",999)
+    eq(#forwarded,0)
+    fire("SPELL_INTERRUPT","unobserved",1766);eq(#forwarded,1);eq(forwarded[1][2],"unobserved")
+    fire("SPELL_INTERRUPT","unobserved",91807);eq(#forwarded,2);eq(forwarded[2][3],91807)
+    fire("SPELL_INTERRUPT","unobserved",31935);eq(#forwarded,3)
+    bd.channelEvidence.observed={}
+    fire("SPELL_CAST_SUCCESS","observed",1766);fire("SPELL_MISSED","observed",1766)
+    eq(#forwarded,5)
+    fire("SPELL_CAST_SUCCESS","observed",999);fire("SPELL_MISSED","observed",999)
+    eq(#forwarded,5)
+    fire("SPELL_AURA_APPLIED","observed",101,"BUFF")
+    fire("SPELL_SUMMON","totem",201)
+    eq(#totems,2);eq(totems[1][4],101);eq(totems[2][4],201)
+    fire("UNIT_DIED","unobserved");eq(#forwarded,5);eq(#totems,3)
+    fire("UNIT_DIED","observed");eq(#forwarded,6);eq(#totems,4)
+    bd.units.tracked={}
+    fire("UNIT_DESTROYED","tracked");eq(#forwarded,7);eq(#totems,5)
+end)
+
 print('Integration contracts: '..count..' passed')
