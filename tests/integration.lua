@@ -1108,6 +1108,7 @@ local function comparerFixture()
     addon.Configuration.Specs.GetSpecInfo=function(self,id) f.lookupReads=f.lookupReads+1;return original(self,id) end
     load("FrameSort/Modules/Sorting/Comparer.lua","FrameSort",addon)
     f.c=addon.Modules.Sorting.Comparer
+    f.unit=addon.WoW.Unit
     f.config=addon.DB.Options.Sorting
     f.c.FriendlySortMode=function() return true,f.playerMode,f.mode,f.reverse end
     f.c.EnemySortMode=function() return true,f.mode,f.reverse end
@@ -3580,6 +3581,59 @@ test('FrameSort combat exit coalesces deferred and provider refreshes into one f
     eq(layouts,0)
     frame.update()
     eq(layouts,1);eq(passes,1);eq(prepare,1);eq(frame.update,nil)
+end)
+
+test('FrameSort middle ignores main tank and assist target chains and pets',function()
+    local f=comparerFixture()
+    f.mode="Group";f.playerMode="Middle"
+    function f.unit:IsRaidTarget(u)
+        local root,suffix=u:match("^(raid%d+)(target.*)$")
+        if not root then return false end
+        return true,#suffix/6
+    end
+    function f.unit:TargetOwner(u) return u:match("^(raid%d+)") or u end
+    for _,reverse in ipairs({false,true}) do
+        f.reverse=reverse
+        local t={"raid4","raid1targettarget","raid2","player","raid1","raid1target","raid3","raidpet1"}
+        local compare=f.c:SortFunction(t)
+        strictOrder(compare,t);table.sort(t,compare)
+        local roster={}
+        for _,u in ipairs(t) do
+            if not f.unit:IsPet(u) and not f.unit:IsRaidTarget(u) then roster[#roster+1]=u end
+        end
+        eq(roster[3],"player")
+        local first,second,third
+        for i,u in ipairs(t) do
+            if u=="raid1" then first=i elseif u=="raid1target" then second=i elseif u=="raid1targettarget" then third=i end
+        end
+        eq(second,first+1);eq(third,second+1)
+    end
+end)
+
+test('FrameSort secure and normal middle positions agree for complete parties of every size',function()
+    local f=comparerFixture()
+    f.playerMode="Middle"
+    local src=read("FrameSort/Modules/Sorting/SecureDynamic.lua")
+    local first=assert(src:find("            for i=2,#order do",1,true))
+    local last=assert(src:find("            for k=1,self:GetAttribute",first,true))
+    local restricted=assert(loadstring("local order,mode,reverse,playerMode,player,names=...;local strmatch=string.match\n"..src:sub(first,last-1).."\nreturn order"))
+    for _,mode in ipairs({"","Group","Alphabetical"}) do
+        f.mode=mode
+        for _,reverse in ipairs({false,true}) do
+            f.reverse=reverse
+            for n=1,5 do
+                local tokens={"player"}
+                for j=n-1,1,-1 do tokens[#tokens+1]="party"..j end
+                local order,names={},{}
+                for _,u in ipairs(tokens) do order[#order+1]={Unit=u};names[u]=u end
+                local compare=f.c:SortFunction(tokens)
+                strictOrder(compare,tokens);table.sort(tokens,compare)
+                restricted(order,mode,reverse,"Middle","player",names)
+                eq(tokens[math.floor((n-1)/2)+1],"player")
+                for j,u in ipairs(tokens) do eq(order[j].Unit,u) end
+            end
+        end
+    end
 end)
 
 print('Integration contracts: '..count..' passed')

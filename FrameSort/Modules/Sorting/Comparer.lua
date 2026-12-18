@@ -530,7 +530,10 @@ function M:SortFunction(units)
     units = fsEnumerable
         :From(units)
         :Where(function(x)
-            return not wow.UnitIsUnit(x, "player")
+            -- Main-tank/assist target chains are auxiliary frames, not
+            -- group members. They follow their owner in Compare and must
+            -- never shift the midpoint of the actual player roster.
+            return not meta[x].IsRaidTarget and not wow.UnitIsUnit(x, "player")
         end)
         :OrderBy(function(x, y)
             return Compare(x, y, fsConfig.PlayerSortMode.Top, groupSortMode, reverse, meta)
