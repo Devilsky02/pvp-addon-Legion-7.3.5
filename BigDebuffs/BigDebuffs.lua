@@ -429,7 +429,7 @@ local function ObserveTotem(self, event, source, dest, spell)
     end
 end
 function BigDebuffs:TotemUpdate()
-    RefreshTotemTimers(self)
+    if self.active and self.cleuRegistered then RefreshTotemTimers(self) end
 end
 local function HookIfAvailable(name, callback)
 	pendingRaidHooks[#pendingRaidHooks + 1] = { name, callback }
@@ -1402,6 +1402,18 @@ local function CombatLogOnEvent(frame, event, timestamp, subevent, ...)
 	end
 	bd:COMBAT_LOG_EVENT_UNFILTERED(event, timestamp, subevent, ...)
 end
+local function ClearCombatState(self)
+    wipe(totemSummons)
+    wipe(totemAuraSources)
+    self.bdTotemRefresh = nil
+    wipe(self.units)
+    self.channelEvidence, self.recentInterrupt = {}, {}
+    self.pendingAuraGUIDs = nil
+    if self.interruptDriver then
+        self.interruptDriver.nextExpiry, self.interruptDriver.elapsed = nil, 0
+        self.interruptDriver:Hide()
+    end
+end
 function BigDebuffs:UpdateCombatLogRegistration()
 	local p = self.db.profile
 	local needed = self.active and (p.unitFrames.enabled or p.nameplates.enabled or p.raidFrames.enabled)
@@ -1411,15 +1423,13 @@ function BigDebuffs:UpdateCombatLogRegistration()
 			self.cleuFrame:SetScript("OnEvent", CombatLogOnEvent)
 		end
 		if not self.cleuRegistered then self.cleuFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED"); self.cleuRegistered = true end
-	elseif self.cleuRegistered then
-		self.cleuFrame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-		self.cleuRegistered = nil
-        wipe(totemSummons); wipe(totemAuraSources); self.bdTotemRefresh = nil
-		wipe(self.units)
-        self.channelEvidence, self.recentInterrupt = {}, {}
-        self.pendingAuraGUIDs = nil
-		if self.interruptDriver then self.interruptDriver:Hide() end
-	end
+    else
+        if self.cleuRegistered then
+            self.cleuFrame:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            self.cleuRegistered = nil
+        end
+        ClearCombatState(self)
+    end
 end
 function BigDebuffs:ConnectFrameSort()
     if self.frameSortConnected then return end
@@ -1487,16 +1497,12 @@ function BigDebuffs:OnEnable()
 end
 
 function BigDebuffs:PLAYER_ENTERING_WORLD()
-    wipe(totemSummons); wipe(totemAuraSources); self.bdTotemRefresh = nil
+    ClearCombatState(self)
 	self:ConnectFrameSort()
 	self:StopTest()
 	for unit in pairs(self.Nameplates) do self:DetachNameplate(unit) end
 	wipe(self.nameplateTokens)
 	self:ClearPlateRetries()
-	wipe(self.units)
-        self.channelEvidence, self.recentInterrupt = {}, {}
-        self.pendingAuraGUIDs = nil
-	if self.interruptDriver then self.interruptDriver:Hide() end
 	self:Refresh()
 
 end
@@ -1902,10 +1908,6 @@ function BigDebuffs:OnDisable()
 	wipe(self.nameplateTokens)
 	self:ClearPlateRetries()
 	for unit in pairs(self.Nameplates) do self:DetachNameplate(unit) end
-	wipe(self.units)
-        self.channelEvidence, self.recentInterrupt = {}, {}
-        self.pendingAuraGUIDs = nil
-	if self.interruptDriver then self.interruptDriver:Hide() end
 	for _, frame in pairs(self.UnitFrames) do
 		frame:UnregisterEvent("UNIT_AURA")
 		frame:EnableMouse(false)
