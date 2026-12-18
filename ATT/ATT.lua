@@ -2183,7 +2183,7 @@ function ATT:CreateOptions()
     })
     canvas:SetHeight(862 + panel.editorOffset)
     local version=canvas:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r26 · Legion 7.3.5")
+    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT "..A.version.." · Legion 7.3.5")
     self:CreateAbilityEditor();fit()
 end
 

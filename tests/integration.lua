@@ -6503,4 +6503,21 @@ test('OmniBar shares one synchronous aura scan across active bars without sharin
     dispatch("target");eq(reads,7)
 end)
 
+test('ATT status and options use the installed TOC version',function()
+    local source=read("ATT/Spells/spell_lib_defaults.lua")
+    local start=assert(source:find("A.name=addon",1,true))
+    local ending=assert(source:find("A.TocVersion=70300; A.BLANK={}",start,true))
+    local chunk=source:sub(start,ending+#"A.TocVersion=70300; A.BLANK={}"-1)
+    local state={}
+    local version=assert(read("ATT/ATT.toc"):match("## Version:%s*([^\r\n]+)"))
+    local fn=assert(loadstring("local A,addon,GetAddOnMetadata=...\n"..chunk))
+    fn(state,"ATT",function(name,key) eq(name,"ATT");eq(key,"Version");return version end)
+    eq(state.version,version);eq(state.TocVersion,70300)
+    fn(state,"ATT",function() return "" end);eq(state.version,"unknown")
+    fn(state,"ATT",nil);eq(state.version,"unknown")
+    local main=read("ATT/ATT.lua")
+    assert(main:find('version:SetText("ATT "..A.version.." · Legion 7.3.5")',1,true))
+    assert(main:find("print(A.version..",1,true))
+end)
+
 print('Integration contracts: '..count..' passed')

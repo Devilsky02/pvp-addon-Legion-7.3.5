@@ -581,7 +581,10 @@ ATTdbs.Defaults = {
    }
 }
 local addon,A=...
-A.name=addon; A.version='r20'; A.TocVersion=70300; A.BLANK={}
+A.name=addon
+local version = type(GetAddOnMetadata)=="function" and GetAddOnMetadata(addon,"Version")
+A.version=type(version)=="string" and version~="" and version or "unknown"
+A.TocVersion=70300; A.BLANK={}
 A.ru=GetLocale and GetLocale()=='ruRU'
 function A.L(ru,en) if A.ru then return ru else return en end end
 function A.say(s) print('|cff33ff99ATT|r: '..tostring(s)) end
