@@ -2,7 +2,7 @@
 Slider Widget
 Graphical Slider, like, for Range values.
 -------------------------------------------------------------------------------]]
-local Type, Version = "Slider", 28
+local Type, Version = "Slider", 29
 local AceGUI = OmniBarCompatLibStub and OmniBarCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -33,6 +33,16 @@ local function UpdateText(self)
 	else
 		self.editbox:SetText(floor(value * 100 + 0.5) / 100)
 	end
+end
+
+local function LayoutLabel(self, width)
+    local label = self.label
+    label:SetWidth(max(1, width or self.frame.width or 200))
+    label:SetHeight(0)
+    local labelHeight = max(16, math.ceil(label:GetStringHeight() or 0))
+    label:SetHeight(labelHeight)
+    self.alignoffset = labelHeight + 10
+    self:SetHeight(labelHeight + 32)
 end
 
 local function UpdateLabels(self)
@@ -140,7 +150,7 @@ Methods
 local methods = {
 	["OnAcquire"] = function(self)
 		self:SetWidth(200)
-		self:SetHeight(48)
+		self:SetLabel("")
 		self:SetDisabled(false)
 		self:SetIsPercent(nil)
 		self:SetSliderValues(0,100,1)
@@ -186,8 +196,13 @@ local methods = {
 		return self.value
 	end,
 
+	["OnWidthSet"] = function(self, width)
+		LayoutLabel(self, width)
+	end,
+
 	["SetLabel"] = function(self, text)
 		self.label:SetText(text)
+		LayoutLabel(self)
 	end,
 
 	["SetSliderValues"] = function(self, min_value, max_value, step)
@@ -242,9 +257,10 @@ local function Constructor()
 
 	local label = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	label:SetPoint("TOPLEFT")
-	label:SetPoint("TOPRIGHT")
 	label:SetJustifyH("LEFT")
-	label:SetHeight(16)
+	label:SetJustifyV("TOP")
+	label:SetWordWrap(true)
+	label:SetNonSpaceWrap(true)
 
 	local slider = CreateFrame("Slider", nil, frame)
 	slider:SetOrientation("HORIZONTAL")
