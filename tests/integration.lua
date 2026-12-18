@@ -503,6 +503,42 @@ test('sArena DR does not discard confirmed overlapping auras with unknown caster
     eq(f.Stun.drEnd,nil);eq(f.Stun.severity,1);eq(f.Stun.drPackets,nil)
 end)
 
+test('sArena DR prefers exact caster duration over an earlier unknown overlapping aura',function()
+    drClock=500
+    local f=drFrame()
+    drAuras={{id=853,duration=8,expires=508},{id=853,caster="paladin",duration=3,expires=503}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",8000)
+    near(f.Stun.activeAuras["853:paladin"],503);near(f.Stun.drEnd,521)
+    f:FindDR("SPELL_AURA_APPLIED",853,"other",8001)
+    near(f.Stun.activeAuras["853:other"],500);near(f.Stun.drEnd,521)
+    drAuras={{id=853,caster="paladin",duration=3,expires=503},{id=853,caster="other",duration=6,expires=506}}
+    f:RefreshDRDurations()
+    near(f.Stun.activeAuras["853:other"],506);near(f.Stun.drEnd,524)
+    f:ResetDR()
+    drAuras={{id=853,duration=4,expires=504}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"paladin",8002)
+    near(f.Stun.activeAuras["853:paladin"],504)
+end)
+
+test('sArena ambiguous broken aura cannot remove a matching breaker identity',function()
+    drClock=600
+    local f=drFrame()
+    drAuras={{id=853,caster="one",duration=6,expires=606},{id=853,caster="two",duration=3,expires=603}}
+    f:FindDR("SPELL_AURA_APPLIED",853,"one",9000)
+    f:FindDR("SPELL_AURA_APPLIED",853,"two",9001)
+    f:RefreshDRDurations()
+    drClock=601
+    f:FindDR("SPELL_AURA_BROKEN",853,"one",9002)
+    near(f.Stun.activeAuras["853:one"],606);near(f.Stun.activeAuras["853:two"],603)
+    near(f.Stun.drEnd,624)
+    drAuras={{id=853,caster="one",duration=6,expires=606}}
+    f:RefreshDRDurations()
+    eq(f.Stun.activeAuras["853:two"],nil);near(f.Stun.drEnd,624)
+    drClock=602
+    f:FindDR("SPELL_AURA_BROKEN_SPELL",853,"two",9003)
+    eq(f.Stun.activeAuras["853:one"],nil);near(f.Stun.drEnd,620)
+end)
+
 test('sArena DR reconciliation reads harmful auras once and preserves ambiguous sources',function()
     drClock=250
     local f=drFrame()
