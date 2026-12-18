@@ -5694,4 +5694,45 @@ test('OmniBar starting an elapsed cooldown does not resurrect a ready or release
     start(bar,icon,200);eq(cd.finish,230);eq(icon.alpha,1);eq(cd.shows,1)
 end)
 
+test('OmniBar restoration batches layout and preserves caller ownership of the batch',function()
+    local layouts,borders,adds,syncs,advances=0,0,0,0,0
+    local added={}
+    local engine={Advance=function(self,c,now) advances=advances+1;if c.finish and c.finish<=now then c.finish=nil end end}
+    local function add(bar,id,guid,name,init,test,spec,event,shared,c,restoring)
+        eq(bar.expiryBatch,true);eq(restoring,true);adds=adds+1;added[#added+1]=guid
+        local icon={spellID=c.key,sourceGUID=guid,cooldown={finish=c.finish}}
+        bar.active[#bar.active+1]=icon;return icon
+    end
+    local restore=aceSlice("OmniBar/OmniBar.lua","RestoreEnemyCooldowns = function(bar)","function OmniBar_ReconcileSpells(bar)",
+        "local Engine,OmniBar_AddIcon,SyncEnemyCooldown,OmniBar_Position,OmniBar_UpdateBorders=...;local GetTime=function() return 100 end;local OmniBar_IsSpellEnabled=function(bar,id) return id~=4 end;local RestoreEnemyCooldowns",
+        "return RestoreEnemyCooldowns",engine,add,function() syncs=syncs+1 end,function() layouts=layouts+1 end,function() borders=borders+1 end)
+    local a={key=1,id=1,finish=150};local b={key=2,id=2,finish=180}
+    local bar={settings={multiple=true},active={},enemyState={A={guid='A',spells={[1]=a,[3]={key=3,id=3,finish=99}}},B={guid='B',spells={[2]=b,[4]={key=4,id=4,finish=190}}}}}
+    restore(bar);eq(adds,2);eq(syncs,2);eq(layouts,1);eq(borders,1);eq(added[1],'B');eq(added[2],'A');eq(bar.expiryBatch,nil);eq(advances,4)
+    restore(bar);eq(adds,2);eq(layouts,1)
+    bar.active={};bar.expiryBatch=true
+    restore(bar);eq(adds,4);eq(layouts,1);eq(borders,1);eq(bar.expiryBatch,true)
+    bar.active={};bar.expiryBatch=nil;bar.refreshingIcons=true
+    restore(bar);eq(adds,6);eq(layouts,1);eq(bar.expiryBatch,nil)
+end)
+
+test('OmniBar expiry sweep keeps restoration in the same layout batch',function()
+    local layouts,borders,finishes,restores,reads=0,0,0,0,0
+    local now=100
+    local engine={FinalizeGuardian=function() end}
+    local bar={settings={},active={},restorePending=true}
+    local icon={active=true,cooldown={finish=99}};bar.active[1]=icon
+    local update=aceSlice("OmniBar/OmniBar.lua","function OmniBar_OnUpdate(self, elapsed)","local function HandleLog(",
+        "local Engine,GetTime,OmniBar_CooldownFinish,RestoreEnemyCooldowns,OmniBar_Position,OmniBar_UpdateBorders=...",
+        "return OmniBar_OnUpdate",engine,function() reads=reads+1;return now end,
+        function(cd) eq(bar.expiryBatch,true);finishes=finishes+1;cd.finish=nil;bar.restorePending=true end,
+        function(self) eq(self.expiryBatch,true);eq(self.restorePending,nil);restores=restores+1 end,
+        function(self) eq(self.expiryBatch,nil);layouts=layouts+1 end,function() borders=borders+1 end)
+    update(bar,.1);eq(reads,0);eq(layouts,0)
+    update(bar,.15);eq(reads,1);eq(finishes,1);eq(restores,1);eq(layouts,1);eq(borders,1)
+    update(bar,.25);eq(reads,2);eq(layouts,1);eq(restores,1)
+    bar.active={};update(bar,.25);eq(reads,2)
+    bar.restorePending=true;update(bar,.25);eq(reads,3);eq(restores,2);eq(layouts,2);eq(borders,2)
+end)
+
 print('Integration contracts: '..count..' passed')
