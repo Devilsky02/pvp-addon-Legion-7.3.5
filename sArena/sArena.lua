@@ -879,6 +879,7 @@ function sArenaFrameMixin:FinishClassIconCooldown()
     local now = GetTime()
     if (self.currentAuraDuration or 0) <= 0 or ending > now then return end
     if self.parent.testing then
+        if self.parent.pendingHideTest then return end
         if select(2, IsInInstance()) ~= "arena" and self.testControlIndex then
             local nextIndex = self.testControlIndex + 1
             local bd = BigDebuffs
@@ -892,6 +893,7 @@ function sArenaFrameMixin:FinishClassIconCooldown()
                 self:UpdateClassIcon()
                 After(3, function()
                     if self.testControlGeneration == generation and self.parent.testing and
+                        not self.parent.pendingHideTest and self:GetEffectivePortraitAuraMode() ~= "off" and
                         select(2, IsInInstance()) ~= "arena" then
                         self:PlayTestControl(nextIndex, GetTime())
                     end
