@@ -5804,4 +5804,46 @@ test('OmniBar ready replacement reconciliation accepts confirmed hints and rejec
     icon.displaySpellID=3;ready(state,icon);eq(icon.displaySpellID,3)
 end)
 
+test('sArena combat GUID routing prefers live slots and rejects ambiguous hidden identities',function()
+    local live={}
+    local mixin={}
+    aceSlice("sArena/sArena.lua","function sArenaMixin:ResolveCombatOpponentGUIDs()","function sArenaMixin:OnEvent(event, ...)",
+        "local sArenaMixin,UnitGUID=...","",mixin,function(u) return live[u] end)
+    local function frame(guid)
+        return {opponentGUID=guid,ResetOpponent=function(self) self.opponentGUID=nil;self.resets=(self.resets or 0)+1 end}
+    end
+    local a,b,c=frame('A'),frame('B'),frame('C')
+    local parent=setmetatable({arena1=a,arena2=b,arena3=c},{__index=mixin})
+    local g=parent:ResolveCombatOpponentGUIDs();eq(g[1],'A');eq(g[2],'B');eq(g[3],'C')
+    live.arena2='A'
+    g=parent:ResolveCombatOpponentGUIDs();eq(g[1],nil);eq(g[2],'A');eq(a.resets,1);eq(a.opponentGUID,nil)
+    b.opponentGUID='A';live.arena2=nil
+    g=parent:ResolveCombatOpponentGUIDs();eq(g[1],nil);eq(g[2],'A')
+    c.opponentGUID='A'
+    g=parent:ResolveCombatOpponentGUIDs();eq(g[2],nil);eq(g[3],nil)
+    live.arena2='A';live.arena3='A'
+    g=parent:ResolveCombatOpponentGUIDs();eq(g[2],'A');eq(g[3],nil)
+end)
+
+test('sArena opponent replacement clears prior state and preserves it on temporary invisibility',function()
+    local mixin={}
+    aceSlice("sArena/sArena.lua","function sArenaFrameMixin:ResetOpponent(guid)","function sArenaFrameMixin:UpdatePlayer(unitEvent)",
+        "local sArenaFrameMixin=...","",mixin)
+    local calls={}
+    local f=setmetatable({opponentGUID='A',visibleAura={},visibleAuras={},specID=63,class='MAGE',currHp=30,wasDead=true,
+        currentAuraSpellID=123,currentAuraDuration=8,currentAuraStartTime=100,testControlIndex=2,testControlGeneration=4,
+        SpecIcon={Hide=function() end},Name={SetText=function(self,v) self.value=v end}},{__index=mixin})
+    for _,method in ipairs({'ClearInterrupt','ResetCastBar','ResetDR','ResetTrinket','ResetRacial','UpdateClassIcon','SetMysteryPlayer'}) do
+        f[method]=function(self) calls[method]=(calls[method] or 0)+1;if method=='UpdateClassIcon' then eq(self.currentAuraStartTime,0) end end
+    end
+    f:CheckOpponentGUID(nil);f:CheckOpponentGUID('A');eq(next(calls),nil);eq(f.currentAuraSpellID,123)
+    f:CheckOpponentGUID('B');eq(f.opponentGUID,'B');eq(f.visibleAuras,nil);eq(f.currentAuraSpellID,nil)
+    eq(f.specID,nil);eq(f.class,nil);eq(f.currHp,nil);eq(f.wasDead,nil);eq(f.testControlIndex,nil)
+    eq(f.testControlGeneration,5);eq(f.Name.value,'')
+    for _,n in pairs(calls) do eq(n,1) end
+    f:CheckOpponentGUID('B');eq(calls.ResetDR,1)
+    f:ResetOpponent();eq(f.opponentGUID,nil);eq(calls.ResetDR,2)
+    f:CheckOpponentGUID('C');eq(f.opponentGUID,'C');eq(calls.ResetDR,2)
+end)
+
 print('Integration contracts: '..count..' passed')
