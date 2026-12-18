@@ -25,7 +25,7 @@
 -- @class file
 -- @name AceGUI-3.0
 -- @release $Id: AceGUI-3.0.lua 1288 2022-09-25 14:19:00Z funkehdude $
-local ACEGUI_MAJOR, ACEGUI_MINOR = "AceGUI-3.0", 43 -- Legion suite adaptation
+local ACEGUI_MAJOR, ACEGUI_MINOR = "AceGUI-3.0", 44 -- Legion suite adaptation
 local AceGUI, oldminor = OmniBarCompatLibStub:NewLibrary(ACEGUI_MAJOR, ACEGUI_MINOR)
 
 if not AceGUI then return end -- No upgrade needed
@@ -238,20 +238,21 @@ end
 -- e.g. Dropdowns opening, Editboxes gaining kb focus
 -- @param widget The widget that should be focused
 function AceGUI:SetFocus(widget)
-	if self.FocusedWidget and self.FocusedWidget ~= widget then
-		safecall(self.FocusedWidget.ClearFocus, self.FocusedWidget)
-	end
-	self.FocusedWidget = widget
+    if not widget then return self:ClearFocus() end
+    if self:IsReleasing(widget) or (self.objPools[widget.type] and self.objPools[widget.type][widget]) then return end
+    local previous = self.FocusedWidget
+    if previous == widget then return end
+    self.FocusedWidget = widget
+    if previous then safecall(previous.ClearFocus, previous) end
 end
 
 
 --- Called when something has happened that could cause widgets with focus to drop it
 -- e.g. titlebar of a frame being clicked
 function AceGUI:ClearFocus()
-	if self.FocusedWidget then
-		safecall(self.FocusedWidget.ClearFocus, self.FocusedWidget)
-		self.FocusedWidget = nil
-	end
+    local previous = self.FocusedWidget
+    self.FocusedWidget = nil
+    if previous then safecall(previous.ClearFocus, previous) end
 end
 
 -------------
@@ -297,9 +298,7 @@ do
 	end
 
 	WidgetBase.SetCallback = function(self, name, func)
-		if type(func) == "function" then
-			self.events[name] = func
-		end
+        if func == nil or type(func) == "function" then self.events[name] = func end
 	end
 
 	WidgetBase.Fire = function(self, name, ...)
@@ -442,9 +441,10 @@ do
 	end
 
 	WidgetContainerBase.AddChild = function(self, child, beforeWidget)
+        if AceGUI:IsReleasing(self) then return AceGUI:Release(child) end
 		if beforeWidget then
 			local siblingIndex = 1
-			for _, widget in pairs(self.children) do
+			for _, widget in ipairs(self.children) do
 				if widget == beforeWidget then
 					break
 				end
@@ -460,6 +460,10 @@ do
 	end
 
 	WidgetContainerBase.AddChildren = function(self, ...)
+        if AceGUI:IsReleasing(self) then
+            for i = 1, select("#", ...) do AceGUI:Release((select(i, ...))) end
+            return
+        end
 		for i = 1, select("#", ...) do
 			local child = select(i, ...)
 			tinsert(self.children, child)
@@ -470,11 +474,17 @@ do
 	end
 
 	WidgetContainerBase.ReleaseChildren = function(self)
-		local children = self.children
-		for i = 1,#children do
-			AceGUI:Release(children[i])
-			children[i] = nil
-		end
+        -- Detach the batch before callbacks run; recursive cleanup must not
+        -- encounter the same children. New children belong to the next batch.
+        local children = self.children
+        self.children = {}
+        for i = 1,#children do
+            local child = children[i]
+            if not child.isQueuedForRelease and not (AceGUI.objPools[child.type] and AceGUI.objPools[child.type][child]) then
+                AceGUI:Release(child)
+            end
+            children[i] = nil
+        end
 	end
 
 	WidgetContainerBase.SetLayout = function(self, Layout)
