@@ -344,7 +344,7 @@ end
 
 do
 	local widgetType = "Dropdown"
-	local widgetVersion = 40
+	local widgetVersion = 41
 
 	--[[ Static data ]]--
 
@@ -506,21 +506,29 @@ do
 	end
 
 	-- exported
-	local function SetLabel(self, text)
-		if text and text ~= "" then
-			self.label:SetText(text)
-			self.label:Show()
-			self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,-18)
-			self:SetHeight(44)
-			self.alignoffset = 26
-		else
-			self.label:SetText("")
-			self.label:Hide()
-			self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,0)
-			self:SetHeight(26)
-			self.alignoffset = 12
-		end
+	local function SetLabel(self, text, width)
+        local label = self.label
+        label:SetText(text or "")
+        if text and text ~= "" then
+            label:Show()
+            label:SetWidth(max(1, width or self.frame.width or self.frame:GetWidth() or 200))
+            label:SetHeight(0)
+            local height = max(16, math.ceil(label:GetStringHeight() or 0))
+            label:SetHeight(height)
+            self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,-height-2)
+            self:SetHeight(height+28)
+            self.alignoffset = height+10
+        else
+            label:Hide()
+            self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,0)
+            self:SetHeight(26)
+            self.alignoffset = 12
+        end
 	end
+
+    local function OnWidthSet(self, width)
+        SetLabel(self, self.label:GetText(), width)
+    end
 
 	-- exported
 	local function SetValue(self, value)
@@ -682,6 +690,7 @@ do
 		self.GetValue    = GetValue
 		self.SetList     = SetList
 		self.SetLabel    = SetLabel
+        self.OnWidthSet  = OnWidthSet
 		self.SetDisabled = SetDisabled
 		self.AddItem     = AddItem
 		self.SetMultiselect = SetMultiselect
@@ -724,9 +733,10 @@ do
 
 		local label = frame:CreateFontString(nil,"OVERLAY","GameFontNormal")
 		label:SetPoint("TOPLEFT",frame,"TOPLEFT",0,0)
-		label:SetPoint("TOPRIGHT",frame,"TOPRIGHT",0,0)
 		label:SetJustifyH("LEFT")
-		label:SetHeight(16)
+        label:SetJustifyV("TOP")
+        label:SetWordWrap(true)
+        label:SetNonSpaceWrap(true)
 		label:Hide()
 		self.label = label
 
