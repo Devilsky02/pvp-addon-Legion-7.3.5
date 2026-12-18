@@ -4254,4 +4254,57 @@ test('AceGUI scroll containers clamp offsets, agree on wheel direction and cance
     end
 end)
 
+test('AceConfigDialog hidden panel cleanup leaves independent standalone windows open',function()
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceConfig-3.0/AceConfigDialog-3.0/AceConfigDialog-3.0.lua"
+        local frame={closing={},apps={},closeAllOverride={},hiddenPanels={},SetScript=function(self,_,fn) self.update=fn end}
+        local dialog={frame=frame,OpenFrames={}}
+        local standalone={Hide=function() error("unrelated window closed") end}
+        dialog.OpenFrames.demo=standalone
+        local refresh=aceSlice(path,"local function RefreshOnUpdate(this)","-- Upgrade the OnUpdate script",
+            "local AceConfigDialog=...;local emptyTbl={}","return RefreshOnUpdate",dialog)
+        local clear=aceSlice(path,"local function ClearBlizPanel(widget, event)","--- Add an option table",
+            "local AceConfigDialog,RefreshOnUpdate=...","return ClearBlizPanel",dialog,refresh)
+        local function panel(visible)
+            return {visible=visible,releases=0,IsVisible=function(self) return self.visible end,
+                ReleaseChildren=function(self) self.releases=self.releases+1 end}
+        end
+        local hidden,shown,later=panel(false),panel(true),panel(false)
+        hidden.ReleaseChildren=function(self) self.releases=self.releases+1;clear(later) end
+        clear(hidden);clear(shown)
+        eq(next(frame.closing),nil);eq(frame.update,refresh)
+        refresh(frame);eq(hidden.releases,1);eq(shown.releases,0);eq(later.releases,0)
+        eq(dialog.OpenFrames.demo,standalone);eq(frame.update,refresh)
+        frame.update(frame);eq(later.releases,1);eq(frame.update,nil)
+    end
+end)
+
+test('AceConfigDialog opening root clears stale base path and nested title follows actual group',function()
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceConfig-3.0/AceConfigDialog-3.0/AceConfigDialog-3.0.lua"
+        local leaf={name="Leaf"}
+        local options={name="Root",args={parent={name="Parent",args={leaf=leaf}}}}
+        local function widget(kind)
+            local o={type=kind,user={basepath={"stale"}}}
+            function o:ReleaseChildren() end
+            function o:SetUserData(k,v) self.user[k]=v end
+            function o:SetTitle(v) self.title=v end
+            function o:SetStatusTable() end
+            function o:SetCallback() end
+            return o
+        end
+        local dialog={OpenFrames={},frame={},GetStatusTable=function() return {} end,FeedGroup=function() end}
+        local reg={GetOptionsTable=function() return function() return options end end}
+        local gui={Create=function() return widget("Frame") end}
+        aceSlice(path,"function AceConfigDialog:Open(appName, container, ...)","-- convert pre-39",
+            "local AceConfigDialog,reg,gui=...;local old_CloseSpecialWindows=true;local MAJOR='AceConfigDialog-3.0';local tinsert,format=table.insert,string.format;local function new() return {} end;local function del() end;local function copy(t) local r={} for k,v in pairs(t) do r[k]=v end return r end;local function GetOptionsMemberValue(_,option) return option.name end;local FrameOnClose=function() end",
+            "",dialog,reg,gui)
+        local panel=widget("BlizOptionsGroup")
+        dialog:Open("demo",panel,"parent","leaf");eq(panel.title,"Root - Leaf");eq(panel.user.basepath[2],"leaf")
+        dialog:Open("demo",panel);eq(panel.user.basepath,nil);eq(panel.title,"Root")
+        dialog:Open("demo","parent");eq(dialog.OpenFrames.demo.user.basepath[1],"parent")
+        dialog:Open("demo");eq(dialog.OpenFrames.demo.user.basepath,nil)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
