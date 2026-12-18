@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 Checkbox Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "CheckBox", 27
+local Type, Version = "CheckBox", 28
 local AceGUI = sArenaLegionLibStub and sArenaLegionLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -15,16 +15,30 @@ local CreateFrame, UIParent = CreateFrame, UIParent
 --[[-----------------------------------------------------------------------------
 Support functions
 -------------------------------------------------------------------------------]]
-local function AlignImage(self)
-	local img = self.image:GetTexture()
-	self.text:ClearAllPoints()
-	if not img then
-		self.text:SetPoint("LEFT", self.checkbg, "RIGHT")
-		self.text:SetPoint("RIGHT")
-	else
-		self.text:SetPoint("LEFT", self.image, "RIGHT", 1, 0)
-		self.text:SetPoint("RIGHT")
-	end
+local function AlignImage(self, width, pressed)
+    width = width or self.frame.width or 200
+    local inset = self.checkbg:GetWidth()
+    if self.image:GetTexture() then inset = inset + self.image:GetWidth() + 2 end
+    local labelWidth = math.max(1, width - inset - 2)
+    local label = self.text
+    label:ClearAllPoints()
+    label:SetPoint("TOPLEFT", self.frame, "TOPLEFT", inset + (pressed and 1 or 0), pressed and -4 or -3)
+    label:SetWidth(labelWidth)
+    label:SetHeight(0)
+    local labelHeight = math.max(18, math.ceil(label:GetStringHeight() or 0))
+    label:SetHeight(labelHeight)
+    local height = math.max(24, labelHeight + 6, self.checkbg:GetHeight())
+    if self.desc and self.desc:GetText() and self.desc:GetText() ~= "" then
+        local desc = self.desc
+        desc:ClearAllPoints()
+        desc:SetPoint("TOPLEFT", self.frame, "TOPLEFT", inset, -height - 2)
+        desc:SetWidth(labelWidth)
+        desc:SetHeight(0)
+        local descHeight = math.ceil(desc:GetStringHeight() or 0)
+        desc:SetHeight(math.max(1, descHeight))
+        height = height + descHeight + 6
+    end
+    self:SetHeight(height)
 end
 
 --[[-----------------------------------------------------------------------------
@@ -41,11 +55,7 @@ end
 local function CheckBox_OnMouseDown(frame)
 	local self = frame.obj
 	if not self.disabled then
-		if self.image:GetTexture() then
-			self.text:SetPoint("LEFT", self.image,"RIGHT", 2, -1)
-		else
-			self.text:SetPoint("LEFT", self.checkbg, "RIGHT", 1, -1)
-		end
+		AlignImage(self, nil, true)
 	end
 	AceGUI:ClearFocus()
 end
@@ -84,12 +94,7 @@ local methods = {
 	-- ["OnRelease"] = nil,
 
 	["OnWidthSet"] = function(self, width)
-		if self.desc then
-			self.desc:SetWidth(width - 30)
-			if self.desc:GetText() and self.desc:GetText() ~= "" then
-				self:SetHeight(28 + self.desc:GetStringHeight())
-			end
-		end
+        AlignImage(self, width)
 	end,
 
 	["SetDisabled"] = function(self, disabled)
@@ -170,6 +175,7 @@ local methods = {
 		end
 		checkbg:SetHeight(size)
 		checkbg:SetWidth(size)
+        AlignImage(self)
 	end,
 
 	["ToggleChecked"] = function(self)
@@ -190,32 +196,26 @@ local methods = {
 
 	["SetLabel"] = function(self, label)
 		self.text:SetText(label)
+        AlignImage(self)
 	end,
 
 	["SetDescription"] = function(self, desc)
-		if desc then
-			if not self.desc then
-				local f = self.frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-				f:ClearAllPoints()
-				f:SetPoint("TOPLEFT", self.checkbg, "TOPRIGHT", 5, -21)
-				f:SetWidth(self.frame.width - 30)
-				f:SetPoint("RIGHT", self.frame, "RIGHT", -30, 0)
-				f:SetJustifyH("LEFT")
-				f:SetJustifyV("TOP")
-				self.desc = f
-			end
-			self.desc:Show()
-			--self.text:SetFontObject(GameFontNormal)
-			self.desc:SetText(desc)
-			self:SetHeight(28 + self.desc:GetStringHeight())
-		else
-			if self.desc then
-				self.desc:SetText("")
-				self.desc:Hide()
-			end
-			--self.text:SetFontObject(GameFontHighlight)
-			self:SetHeight(24)
-		end
+        if desc and desc ~= "" then
+            if not self.desc then
+                local f = self.frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+                f:SetJustifyH("LEFT")
+                f:SetJustifyV("TOP")
+                f:SetWordWrap(true)
+                f:SetNonSpaceWrap(true)
+                self.desc = f
+            end
+            self.desc:SetText(desc)
+            self.desc:Show()
+        elseif self.desc then
+            self.desc:SetText("")
+            self.desc:Hide()
+        end
+        AlignImage(self)
 	end,
 
 	["SetImage"] = function(self, path, ...)
@@ -259,9 +259,10 @@ local function Constructor()
 
 	local text = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 	text:SetJustifyH("LEFT")
-	text:SetHeight(18)
-	text:SetPoint("LEFT", checkbg, "RIGHT")
-	text:SetPoint("RIGHT")
+	text:SetJustifyV("TOP")
+	text:SetWordWrap(true)
+	text:SetNonSpaceWrap(true)
+	text:SetPoint("TOPLEFT", frame, "TOPLEFT", 24, -3)
 
 	local highlight = frame:CreateTexture(nil, "HIGHLIGHT")
 	highlight:SetTexture(130753) -- Interface\\Buttons\\UI-CheckBox-Highlight

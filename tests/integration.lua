@@ -3179,10 +3179,16 @@ test('BigDebuffs Flow layout measures both sides of the alignment line and neste
 end)
 
 test('BigDebuffs dropdown reserves space below its title and aligns with labeled sliders',function()
-    local self={label={SetText=function(o,v) o.text=v end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end},
-        dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={},SetHeight=function(o,h) o.height=h end}
-    local setLabel=aceSlice("BigDebuffs/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text)","-- exported\n\tlocal function SetValue(self, value)","","return SetLabel")
+    local self={label={SetText=function(o,v) o.text=v end,GetText=function(o) return o.text end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end,
+        SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
+        GetStringHeight=function(o) return math.ceil(#(o.text or "")*7/math.max(1,o.width))*14 end},
+        dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={width=170},SetHeight=function(o,h) o.height=h end}
+    local setLabel,resize=aceSlice("BigDebuffs/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet")
     setLabel(self,"Font");eq(self.dropdown.top,-18);eq(self.height,44);eq(self.alignoffset,26);eq(self.label.shown,true)
+    setLabel(self,string.rep("Long translated title ",5))
+    assert(self.height>44);eq(self.dropdown.top,-self.label.height-2);eq(self.alignoffset,self.label.height+10)
+    local tall=self.height
+    resize(self,500);assert(self.height<tall)
     setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
 end)
 
@@ -3228,10 +3234,16 @@ test('OmniBar Flow layout measures both sides of the alignment line and nested h
 end)
 
 test('OmniBar dropdown reserves space below its title and aligns with labeled sliders',function()
-    local self={label={SetText=function(o,v) o.text=v end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end},
-        dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={},SetHeight=function(o,h) o.height=h end}
-    local setLabel=aceSlice("OmniBar/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text)","-- exported\n\tlocal function SetValue(self, value)","","return SetLabel")
+    local self={label={SetText=function(o,v) o.text=v end,GetText=function(o) return o.text end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end,
+        SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
+        GetStringHeight=function(o) return math.ceil(#(o.text or "")*7/math.max(1,o.width))*14 end},
+        dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={width=170},SetHeight=function(o,h) o.height=h end}
+    local setLabel,resize=aceSlice("OmniBar/libs/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet")
     setLabel(self,"Font");eq(self.dropdown.top,-18);eq(self.height,44);eq(self.alignoffset,26);eq(self.label.shown,true)
+    setLabel(self,string.rep("Long translated title ",5))
+    assert(self.height>44);eq(self.dropdown.top,-self.label.height-2);eq(self.alignoffset,self.label.height+10)
+    local tall=self.height
+    resize(self,500);assert(self.height<tall)
     setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
 end)
 
@@ -3277,10 +3289,16 @@ test('sArena Flow layout measures both sides of the alignment line and nested he
 end)
 
 test('sArena dropdown reserves space below its title and aligns with labeled sliders',function()
-    local self={label={SetText=function(o,v) o.text=v end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end},
-        dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={},SetHeight=function(o,h) o.height=h end}
-    local setLabel=aceSlice("sArena/Ace3/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text)","-- exported\n\tlocal function SetValue(self, value)","","return SetLabel")
+    local self={label={SetText=function(o,v) o.text=v end,GetText=function(o) return o.text end,Show=function(o) o.shown=true end,Hide=function(o) o.shown=false end,
+        SetWidth=function(o,w) o.width=w end,SetHeight=function(o,h) o.height=h end,
+        GetStringHeight=function(o) return math.ceil(#(o.text or "")*7/math.max(1,o.width))*14 end},
+        dropdown={SetPoint=function(o,_,_,_,_,y) o.top=y end},frame={width=170},SetHeight=function(o,h) o.height=h end}
+    local setLabel,resize=aceSlice("sArena/Ace3/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function SetLabel(self, text, width)","-- exported\n\tlocal function SetValue(self, value)","local max=math.max","return SetLabel,OnWidthSet")
     setLabel(self,"Font");eq(self.dropdown.top,-18);eq(self.height,44);eq(self.alignoffset,26);eq(self.label.shown,true)
+    setLabel(self,string.rep("Long translated title ",5))
+    assert(self.height>44);eq(self.dropdown.top,-self.label.height-2);eq(self.alignoffset,self.label.height+10)
+    local tall=self.height
+    resize(self,500);assert(self.height<tall)
     setLabel(self,nil);eq(self.dropdown.top,0);eq(self.height,26);eq(self.alignoffset,12);eq(self.label.shown,false)
 end)
 
@@ -3712,6 +3730,65 @@ test('FrameSort role comparator matches restricted keys and order for all Legion
                 end
             end
         end
+    end
+end)
+
+test('Suite AceGUI checkbox and slider heights follow wrapped labels and shrink on reuse',function()
+    local function region(value)
+        local t={text=value,width=200,height=0}
+        function t:ClearAllPoints() end
+        function t:SetPoint(_,_,_,x,y) self.x=x;self.y=y end
+        function t:SetWidth(w) self.width=w end
+        function t:SetHeight(h) self.height=h end
+        function t:GetText() return self.text end
+        function t:SetText(v) self.text=v end
+        function t:GetStringHeight() return math.ceil(#(self.text or "")*7/math.max(1,self.width))*14 end
+        return t
+    end
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceGUI-3.0/widgets/"
+        local align=aceSlice(path.."AceGUIWidget-CheckBox.lua","local function AlignImage","--[[-----------------------------------------------------------------------------\nScripts",
+            "","return AlignImage")
+        local check={frame={width=170},text=region(string.rep("Localized checkbox ",8)),desc=region(string.rep("Description ",6)),
+            checkbg={GetWidth=function() return 24 end,GetHeight=function() return 24 end},
+            image={GetTexture=function() return nil end,GetWidth=function() return 16 end},
+            SetHeight=function(self,h) self.height=h end}
+        align(check)
+        eq(check.text.width,144);assert(check.text.height>18)
+        assert(check.desc.y < -check.text.height)
+        assert(check.height>=-check.desc.y+check.desc.height)
+        local narrow=check.height
+        align(check,500);assert(check.height<narrow)
+        check.image.GetTexture=function() return 1 end
+        align(check,170);eq(check.text.width,126)
+        check.text.text="Short";check.desc.text=""
+        align(check,500);eq(check.height,24)
+        local methods=aceSlice(path.."AceGUIWidget-Slider.lua","local function Finite(value)","local SliderBackdrop",
+            "local min,max,floor=math.min,math.max,math.floor","return methods")
+        local slider={frame={width=170},label=region(""),SetHeight=function(self,h) self.height=h end}
+        methods.SetLabel(slider,string.rep("Localized slider ",8))
+        assert(slider.height>48);eq(slider.alignoffset,slider.label.height+10)
+        local tall=slider.height
+        methods.OnWidthSet(slider,500);assert(slider.height<tall)
+        methods.SetLabel(slider,"Short");eq(slider.height,48);eq(slider.alignoffset,26)
+    end
+end)
+
+test('Suite AceGUI color labels reserve height for narrow menus and reset on reuse',function()
+    for _,dir in ipairs(aceDirectories) do
+        local methods=aceSlice(dir.."/AceGUI-3.0/widgets/AceGUIWidget-ColorPicker.lua","local function LayoutLabel(self, width)","--[[-----------------------------------------------------------------------------\nConstructor",
+            "","return methods")
+        local label={text="",width=1,height=0}
+        function label:SetWidth(w) self.width=w end
+        function label:SetHeight(h) self.height=h end
+        function label:SetText(t) self.text=t end
+        function label:GetStringHeight() return math.ceil(#self.text*7/math.max(1,self.width))*14 end
+        local o={text=label,frame={width=170},SetHeight=function(self,h) self.height=h end}
+        methods.SetLabel(o,string.rep("Long translated color label ",5))
+        eq(label.width,147);assert(o.height>24)
+        local tall=o.height
+        methods.OnWidthSet(o,500);assert(o.height<tall)
+        methods.SetLabel(o,nil);eq(o.height,24)
     end
 end)
 
