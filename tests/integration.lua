@@ -6367,4 +6367,32 @@ test('five addon manifests and primary XML templates have distinct global names'
     end
 end)
 
+test('BigDebuffs interrupt packets match sArena aliases without merging independent sources or schools',function()
+    local now=100
+    local spells={}
+    local ids={19647,119910,132409,115781,119911,171138,171139,171140,91802,106839,93985,231665}
+    for _,id in ipairs(ids) do spells[id]={type="interrupts",duration=6} end
+    local bd={active=true,Spells=spells,units={},db={profile={unitFrames={enabled=true},raidFrames={},nameplates={}}}}
+    local tracked={}
+    function bd:FindInterruptUnit() return "arena1" end
+    function bd:TrackInterrupt(guid,id,duration,school)
+        self.units[guid]=self.units[guid] or {locks={}}
+        tracked[#tracked+1]={id=id,school=school,finish=now+duration}
+    end
+    aceSlice("BigDebuffs/BigDebuffs.lua","local interruptPacketAliases = {","function BigDebuffs:UNIT_AURA_ALL_UNITS()",
+        "local BigDebuffs,GetTime=...;local function InterruptDuration(_,base) return base end;local function InterruptEventSpell(_,id) if id==91807 then return 91802 elseif id==31935 then return 231665 end return id end",
+        "",bd,function() return now end)
+    local function fire(stamp,id,source,school)
+        bd:COMBAT_LOG_EVENT_UNFILTERED(nil,stamp,"SPELL_INTERRUPT",false,source,"source",0,0,"target","target",0,0,id,"spell",1,100,"interrupted",school)
+    end
+    fire(10,119910,"pet",4);now=100.2;fire(10,19647,"pet",4);fire(10,132409,"pet",4)
+    eq(#tracked,1);eq(tracked[1].id,119910);near(tracked[1].finish,106)
+    fire(10,19647,"other",4);fire(10,19647,"pet",16);fire(11,19647,"pet",4);eq(#tracked,4)
+    fire(12,115781,nil,4);fire(12,119911,nil,4);eq(#tracked,6)
+    fire(13,171139,"pet",4);fire(13,171140,"pet",4);fire(13,171138,"pet",4);eq(#tracked,7)
+    fire(14,91807,"ghoul",4);fire(14,91802,"ghoul",4);eq(#tracked,8)
+    fire(15,31935,"paladin",4);fire(15,231665,"paladin",4);eq(#tracked,9)
+    fire(16,93985,"druid",4);fire(16,106839,"druid",4);eq(#tracked,10)
+end)
+
 print('Integration contracts: '..count..' passed')
