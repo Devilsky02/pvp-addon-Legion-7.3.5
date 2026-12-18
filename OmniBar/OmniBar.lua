@@ -575,7 +575,7 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
         now=now or GetTime()
         if event=="UNIT_DIED" or event=="UNIT_DESTROYED" then
             if type(destGUID)=="string" and destGUID~="" then
-                Engine:Death(self,destGUID,now,function(state,record) SyncEnemyCooldown(self,state,record) end)
+                Engine:Death(self,destGUID,now,function(state,record) SyncEnemyCooldown(self,state,record) end,timestamp)
             end
             return
         end

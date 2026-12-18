@@ -5381,4 +5381,48 @@ test('OmniBar legacy cooldown callback cannot recover a charge before its deadli
     now=125;finish(cd);eq(clears,1);eq(hides,1);eq(bar.restorePending,true)
 end)
 
+test('OmniBar delayed target death preserves newer cooldown and its pending death watch',function()
+    local addon={enemyRules={},cooldowns={}}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Relevant(event,id)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local bar={zone='arena'}
+    local a,b=e:Get(bar,'rogue',100),e:Get(bar,'hunter',100)
+    local old={key=137619,id=137619,spent=1,max=1,duration=60,finish=160,resetTarget='X',resetUntil=160,lastStamp=9}
+    local newer={key=131894,id=131894,spent=1,max=1,duration=60,finish=162,resetTarget='X',resetUntil=117,lastStamp=11}
+    a.spells[137619]=old; b.spells[131894]=newer
+    bar.enemyDeathTargets.X=160
+    local updates={}
+    local notify=function(s,c) updates[#updates+1]=s.guid end
+    e:Death(bar,'Y',104,notify,10);eq(#updates,0)
+    e:Death(bar,'X',105,notify,10)
+    eq(old.finish,nil);eq(newer.finish,162);eq(bar.enemyDeathTargets.X,117);eq(#updates,1);eq(updates[1],'rogue')
+    e:Death(bar,'X',105.1,notify,10);eq(newer.finish,162);eq(#updates,1);eq(bar.enemyDeathTargets.X,117)
+    e:Death(bar,'X',106,notify,12);eq(newer.finish,nil);eq(#updates,2);eq(updates[2],'hunter');eq(bar.enemyDeathTargets.X,nil)
+    e:Death(bar,'X',107,notify,12);eq(#updates,2)
+    newer.spent,newer.finish,newer.resetTarget,newer.resetUntil,newer.lastStamp=1,180,'X',120,13
+    bar.enemyDeathTargets.X=120
+    e:Death(bar,'X',121,notify,14);eq(newer.finish,180);eq(#updates,2)
+    newer.resetUntil=135;bar.enemyDeathTargets.X=135
+    e:Death(bar,'X',122,notify);eq(newer.finish,nil);eq(#updates,3)
+end)
+
+test('OmniBar full reset clears all spent charges and ignores repeated trigger after a new cast',function()
+    local addon={enemyRules={resets={[235219]={122,120,11426,45438}},reductions={},holyPower={}},cooldowns={}}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Proc(s,id,now,notify,critical,stamp,dest)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local s=e:Get({zone='arena'},'mage',100);s.spec=64
+    local c={key=122,id=122,spent=2,max=2,duration=30,finish=130,uncertain=true}
+    local unrelated={key=999999,id=999999,spent=1,max=1,duration=60,finish=160}
+    s.spells[122]=c;s.spells[999999]=unrelated
+    local calls=0
+    local notify=function(record) eq(record,c);calls=calls+1 end
+    e:Effects(s,235219,101,notify,77,'mage')
+    eq(c.spent,0);eq(c.finish,nil);eq(c.uncertain,nil);eq(calls,1);eq(unrelated.finish,160)
+    c.spent,c.finish=1,131
+    e:Effects(s,235219,101.1,notify,77,'mage');eq(c.spent,1);eq(c.finish,131);eq(calls,1)
+    e:Effects(s,235219,101.2,notify,78,'mage');eq(c.spent,0);eq(c.finish,nil);eq(calls,2)
+end)
+
 print('Integration contracts: '..count..' passed')
