@@ -3792,4 +3792,52 @@ test('Suite AceGUI color labels reserve height for narrow menus and reset on reu
     end
 end)
 
+test('Suite AceGUI pullout rows use actual heights and stable sequence',function()
+    for _,dir in ipairs(aceDirectories) do
+        local layout=aceSlice(dir.."/AceGUI-3.0/widgets/AceGUIWidget-DropDown.lua","local function LayoutItems(self, show)","-- exported\n    local function AddItem",
+            "local min,max=math.min,math.max","return LayoutItems")
+        local function frame(h)
+            local f={height=h,points={}}
+            function f:GetHeight() return self.height end
+            function f:SetHeight(v) self.height=v end
+            function f:ClearAllPoints() self.points={} end
+            function f:SetPoint(p,_,_,_,y) self.points[p]=y or 0 end
+            return f
+        end
+        local o={items={},frame=frame(0),itemFrame=frame(0),maxHeight=65}
+        for _,h in ipairs({17,31,17}) do
+            o.items[#o.items+1]={frame=frame(h),Show=function(self) self.shown=true end}
+        end
+        layout(o,true)
+        eq(o.items[1].frame.points.TOPLEFT,-2)
+        eq(o.items[2].frame.points.TOPLEFT,-20)
+        eq(o.items[3].frame.points.TOPLEFT,-52)
+        eq(o.itemFrame.height,76);eq(o.frame.height,65)
+        for _,item in ipairs(o.items) do eq(item.shown,true) end
+        o.maxHeight=200;layout(o,false);eq(o.frame.height,110)
+        o.items={};layout(o,false);eq(o.itemFrame.height,8);eq(o.frame.height,42)
+    end
+end)
+
+test('Suite AceGUI button captions wrap at allocated width and retain auto-width',function()
+    for _,dir in ipairs(aceDirectories) do
+        local methods=aceSlice(dir.."/AceGUI-3.0/widgets/AceGUIWidget-Button.lua","local function LayoutText(self, width)","--[[-----------------------------------------------------------------------------\nConstructor",
+            "","return methods")
+        local text={text="",width=0}
+        function text:SetText(t) self.text=t end
+        function text:SetWidth(w) self.width=w end
+        function text:SetHeight(h) self.height=h end
+        function text:GetStringWidth() return #self.text*7 end
+        function text:GetStringHeight() return math.ceil(self:GetStringWidth()/math.max(1,self.width))*14 end
+        local o={text=text,frame={width=170}}
+        function o:SetHeight(h) self.height=h end
+        function o:SetWidth(w) self.frame.width=w;methods.OnWidthSet(self,w) end
+        methods.SetText(o,string.rep("Long button caption ",5))
+        assert(o.height>24);eq(text.width,140)
+        local tall=o.height;methods.OnWidthSet(o,500);assert(o.height<tall)
+        methods.SetAutoWidth(o,true);eq(o.frame.width,text:GetStringWidth()+30);eq(o.height,24)
+        methods.SetAutoWidth(o,false);o:SetWidth(170);methods.SetText(o,"Short");eq(o.height,24)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')

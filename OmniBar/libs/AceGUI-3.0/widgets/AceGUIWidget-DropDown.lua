@@ -35,7 +35,7 @@ end
 
 do
 	local widgetType = "Dropdown-Pullout"
-	local widgetVersion = 6
+	local widgetVersion = 7
 
 	--[[ Static data ]]--
 
@@ -150,6 +150,9 @@ do
 	-- exported, AceGUI callback
 	local function OnAcquire(self)
 		self.frame:SetParent(UIParent)
+        self.maxHeight = defaultMaxHeight
+        self.scrollStatus.offset = 0
+        self.scrollStatus.scrollvalue = 0
 		--self.itemFrame:SetToplevel(true)
 	end
 
@@ -160,42 +163,40 @@ do
 		self.frame:Hide()
 	end
 
-	-- exported
-	local function AddItem(self, item)
-		self.items[#self.items + 1] = item
+    local function LayoutItems(self, show)
+        local height = 2
+        for _, item in ipairs(self.items) do
+            local f = item.frame
+            f:ClearAllPoints()
+            f:SetPoint("TOPLEFT", self.itemFrame, "TOPLEFT", 0, -height)
+            f:SetPoint("RIGHT", self.itemFrame, "RIGHT")
+            height = height + max(1, f:GetHeight() or 17) + 1
+            if show then item:Show() end
+        end
+        height = height + 6
+        self.itemFrame:SetHeight(height)
+        self.frame:SetHeight(min(height + 34, self.maxHeight))
+    end
 
-		local h = #self.items * 16
-		self.itemFrame:SetHeight(h)
-		self.frame:SetHeight(min(h + 34, self.maxHeight)) -- +34: 20 for scrollFrame placement (10 offset) and +14 for item placement
+    -- exported
+    local function AddItem(self, item)
+        self.items[#self.items + 1] = item
+        item:SetPullout(self)
+        item:SetOnEnter(OnEnter)
+        LayoutItems(self, false)
+    end
 
-		item.frame:SetPoint("LEFT", self.itemFrame, "LEFT")
-		item.frame:SetPoint("RIGHT", self.itemFrame, "RIGHT")
-
-		item:SetPullout(self)
-		item:SetOnEnter(OnEnter)
-	end
-
-	-- exported
-	local function Open(self, point, relFrame, relPoint, x, y)
-		local items = self.items
-		local frame = self.frame
-		local itemFrame = self.itemFrame
-
-		frame:SetPoint(point, relFrame, relPoint, x, y)
-
-
-		local height = 8
-		for i, item in pairs(items) do
-			item:SetPoint("TOP", itemFrame, "TOP", 0, -2 + (i - 1) * -16)
-			item:Show()
-
-			height = height + 16
-		end
-		itemFrame:SetHeight(height)
-		fixstrata("TOOLTIP", frame, frame:GetChildren())
-		frame:Show()
-		self:Fire("OnOpen")
-	end
+    -- exported
+    local function Open(self, point, relFrame, relPoint, x, y)
+        local frame = self.frame
+        frame:ClearAllPoints()
+        frame:SetPoint(point, relFrame, relPoint, x, y)
+        LayoutItems(self, true)
+        fixstrata("TOOLTIP", frame, frame:GetChildren())
+        frame:Show()
+        self:FixScroll()
+        self:Fire("OnOpen")
+    end
 
 	-- exported
 	local function Close(self)
@@ -225,11 +226,8 @@ do
 	-- exported
 	local function SetMaxHeight(self, height)
 		self.maxHeight = height or defaultMaxHeight
-		if self.frame:GetHeight() > height then
-			self.frame:SetHeight(height)
-		elseif (self.itemFrame:GetHeight() + 34) < height then
-			self.frame:SetHeight(self.itemFrame:GetHeight() + 34) -- see :AddItem
-		end
+        LayoutItems(self, false)
+        self:FixScroll()
 	end
 
 	-- exported
