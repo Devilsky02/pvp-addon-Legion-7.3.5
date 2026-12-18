@@ -46,7 +46,9 @@ local function Finite(value)
 end
 
 local function ScrollRange(self)
-    return max(0, self.content:GetHeight() - self.scrollframe:GetHeight())
+    local content, view = self.content:GetHeight(), self.scrollframe:GetHeight()
+    if not Finite(content) or not Finite(view) then return 0 end
+    return max(0, content - view)
 end
 
 local methods = {
@@ -85,9 +87,10 @@ local methods = {
     end,
 
     ["MoveScroll"] = function(self, value)
+        if self.released or not self.scrollBarShown or not Finite(value) or value == 0 then return end
         local status = self.status or self.localstatus
         local range = ScrollRange(self)
-        if self.released or not self.scrollBarShown or range < 2 or not Finite(value) or value == 0 then return end
+        if range < 2 then return end
         local offset = Finite(status.offset) and status.offset or 0
         local delta = value < 0 and 45 or -45
         local nextValue = min(max((offset + delta) / range * 1000, 0), 1000)
