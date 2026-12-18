@@ -544,7 +544,7 @@ end
 local function RestoreArenaPortraitCooldown(frame)
     local cooldown, alpha = frame.bdSuppressedArenaCooldown, frame.bdArenaCooldownAlpha
     frame.bdSuppressedArenaCooldown, frame.bdArenaCooldownAlpha = nil, nil
-    if SafeFrame(cooldown) and type(cooldown.SetAlpha) == "function" and alpha ~= nil then
+    if SafeFrame(cooldown) and type(cooldown.GetAlpha) == "function" and type(cooldown.SetAlpha) == "function" and alpha ~= nil then
         if cooldown:GetAlpha() == 0 then cooldown:SetAlpha(alpha) end
     end
 end
@@ -560,7 +560,13 @@ local function SyncArenaPortraitCooldown(frame)
         RestoreArenaPortraitCooldown(frame)
         frame.bdSuppressedArenaCooldown, frame.bdArenaCooldownAlpha = cooldown, cooldown:GetAlpha()
     end
-    if cooldown:GetAlpha() ~= 0 then cooldown:SetAlpha(0) end
+    local alpha = cooldown:GetAlpha()
+    if alpha ~= 0 then
+        -- sArena or its layout may update the desired opacity while suppressed.
+        -- Restore the latest observed value, not the old layout's opacity.
+        frame.bdArenaCooldownAlpha = alpha
+        cooldown:SetAlpha(0)
+    end
 end
 local tooltipFrames = setmetatable({}, {__mode = "k"})
 local function HideUnitFrame(frame)
