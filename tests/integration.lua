@@ -4079,4 +4079,55 @@ test('ATT modal list measures variable rows and reserves footer and header space
     local editor=body(dialog,false);eq(editor.points.TOPLEFT.y,-87);eq(editor.points.BOTTOMRIGHT.y,42)
 end)
 
+test('ATT scoped ability dialogs reject profile and specialization changes',function()
+    local matches=aceSlice("ATT/ATT.lua","local function DialogScopeMatches(","local function LayoutDialogToggle(","","return DialogScopeMatches")
+    local first,second={},{}
+    eq(matches({},first,"63"),true)
+    local dialog={attProfile=first,attSpec="63"}
+    eq(matches(dialog,first,63),true)
+    eq(matches(dialog,first,"64"),false)
+    eq(matches(dialog,second,"63"),false)
+end)
+
+test('ATT priority dialog measures title, slider and alerts before positioning footer',function()
+    local path="ATT/ATT.lua"
+    local globals={}
+    local src=read(path)
+    local a=assert(src:find("local function MeasureOptionLabel",1,true))
+    local b=assert(src:find("local function LayoutMainOptions",a,true))
+    local layout=aceSlice(path,"local function LayoutDialogToggle(","function ATT:UpdateScrollBar()",
+        "local _G=...\n"..src:sub(a,b-1),"return LayoutPriorityDialog",globals)
+    local function region(text,h)
+        local r={text=text or "",height=h or 0,points={}}
+        function r:SetWidth(w) self.width=w end
+        function r:GetWidth() return self.width end
+        function r:SetHeight(h) self.height=h end
+        function r:GetHeight() return self.height end
+        function r:GetStringHeight() return math.ceil(#self.text*7/math.max(1,self.width))*14 end
+        function r:SetWordWrap() end
+        function r:SetNonSpaceWrap() end
+        function r:SetJustifyH() end
+        function r:SetJustifyV() end
+        function r:ClearAllPoints() self.points={} end
+        function r:SetPoint(p,relative,relativePoint,x,y) self.points[p]={x=x,y=y} end
+        function r:SetHitRectInsets(l,r,t,b) self.hit={l,r,t,b} end
+        return r
+    end
+    local dialog=region("",250);dialog.width=340
+    dialog.attFit=function() dialog.fitted=true end
+    local title=region(string.rep("Long localized ability ",12))
+    local slider=region("",17);slider.currentText=region("10")
+    function slider:GetName() return "order" end
+    globals.orderText=region("Order");globals.orderLow=region("1");globals.orderHigh=region("10")
+    local sound=region("",24);function sound:GetName() return "sound" end
+    local text=region("",24);function text:GetName() return "text" end
+    globals.soundText=region(string.rep("Sound alert ",9));globals.textText=region("Text alert")
+    layout(dialog,title,slider,sound,text)
+    assert(-slider.points.TOP.y-globals.orderText.height-4>=12+title.height+12)
+    local valueBottom=-slider.points.TOP.y+slider.height-slider.currentText.points.TOP.y+slider.currentText.height
+    assert(-sound.points.TOPLEFT.y>=valueBottom+12)
+    assert(-text.points.TOPLEFT.y>=-sound.points.TOPLEFT.y+globals.soundText.height+11)
+    assert(dialog.height>=-text.points.TOPLEFT.y+24+42);eq(dialog.fitted,true)
+end)
+
 print('Integration contracts: '..count..' passed')
