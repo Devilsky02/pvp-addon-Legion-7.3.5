@@ -2,7 +2,7 @@
 ## Author: Izy (inspired by the old Party Ability Bars (PAB))
 ## URL: http://www.curseforge.com/wow/addons/att
 ## Title: Ability Team Tracker
-## Version: r30
+## Version: r31
 ## Notes: Track cooldowns of your party members (Legion 7.3.5).
 ## OptionalDeps: Masque
 ## SavedVariables: ATTDB
