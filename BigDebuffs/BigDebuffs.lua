@@ -353,18 +353,33 @@ local function TotemTime(id, duration, expires, caster, unit, now)
     return duration, expires
 end
 -- Rare totem changes only; coalesce a refresh instead of adding per-frame polling.
-local function RefreshTotemTimers(self)
-    if self.bdTotemRefresh then return end
-    local token = {}; self.bdTotemRefresh = token
+local function RefreshTotemTimers(self, guid)
+    local token = self.bdTotemRefresh
+    if token then
+        if not guid then token.all = true
+        elseif not token.all then token.guids[guid] = true end
+        return
+    end
+    token = {all = not guid, guids = {}}
+    if guid then token.guids[guid] = true end
+    self.bdTotemRefresh = token
+    local function matches(unit)
+        return token.all or token.guids[UnitGUID(unit)]
+    end
     local function refresh()
         if self.bdTotemRefresh ~= token then return end
         self.bdTotemRefresh = nil
         if not self.active then return end
         WithAuraBatch(function()
-            for unit in pairs(self.Nameplates) do self:UNIT_AURA_NAMEPLATE(unit) end
-            for i=1,#units do self:UNIT_AURA(units[i]) end
+            for unit in pairs(self.Nameplates) do
+                if matches(unit) then self:UNIT_AURA_NAMEPLATE(unit) end
+            end
+            for i=1,#units do
+                local unit = units[i]
+                if matches(unit) then self:UNIT_AURA(unit) end
+            end
             for frame in pairs(self.frames) do
-                if SafeFrame(frame) and frame:IsVisible() and frame.displayedUnit and frame.buffFrames and CompactUnitFrame_UpdateBuffs then
+                if SafeFrame(frame) and frame:IsVisible() and frame.displayedUnit and frame.buffFrames and CompactUnitFrame_UpdateBuffs and matches(frame.displayedUnit) then
                     CompactUnitFrame_UpdateBuffs(frame)
                 end
             end
@@ -391,7 +406,7 @@ local function ObserveTotem(self, event, source, dest, spell)
             if not sources then sources = {}; auras[spell] = sources end
             sources[source] = true
         end
-        RefreshTotemTimers(self)
+        RefreshTotemTimers(self, dest)
         return
     end
     if event == "SPELL_SUMMON" and source and totemDuration[spell] then
