@@ -980,6 +980,24 @@ test('sArena deferred protected operations preserve explicit layout and dismiss 
     for i=1,3 do eq(o["arena"..i].dismissed,true);eq(o["arena"..i].CastBar.value,false) end
     eq(o.events.PLAYER_REGEN_ENABLED,nil)
 end)
+test('sArena incomplete secure driver keeps combat-end retry registered',function()
+    local o=secureOwner()
+    locked=false;instance="arena"
+    local attempts=0
+    function o:PrepareSecureVisibility()
+        safe();attempts=attempts+1;return attempts>=3
+    end
+    o:OnEvent("PLAYER_ENTERING_WORLD")
+    eq(attempts,1);eq(o.events.PLAYER_REGEN_ENABLED,true)
+    locked=true;o:OnEvent("PLAYER_REGEN_ENABLED")
+    eq(attempts,1);eq(o.events.PLAYER_REGEN_ENABLED,true)
+    locked=false;o:OnEvent("PLAYER_REGEN_ENABLED")
+    eq(attempts,2);eq(o.events.PLAYER_REGEN_ENABLED,true)
+    o:OnEvent("PLAYER_REGEN_ENABLED")
+    eq(attempts,3);eq(o.events.PLAYER_REGEN_ENABLED,nil)
+    instance="none"
+end)
+
 test('sArena world transition cancels stale preview dismissal and never hides live arena as a preview',function()
     local o=secureOwner()
     locked=true;instance="none";o:HideTest();eq(o.pendingHideTest,true)
@@ -3202,13 +3220,13 @@ test('sArena secure visibility retries incomplete drivers and stays inactive unt
     local locked=true
     local instance="arena"
     local creates,errors=0,0
-    local counts={}
+    local counts,refs={},{}
     local driver={attrs={},SetAttribute=function(self,k,v) assert(not locked);self.attrs[k]=v end}
     sArenaMixin={}
     InCombatLockdown=function() return locked end
     IsInInstance=function() return true,instance end
     CreateFrame=function() assert(not locked);creates=creates+1;return driver end
-    SecureHandlerSetFrameRef=function() assert(not locked) end
+    SecureHandlerSetFrameRef=function(_,key,frame) assert(not locked);refs[key]=frame end
     RegisterStateDriver=function(_,state,condition)
         assert(not locked)
         counts[state]=(counts[state] or 0)+1
@@ -3225,7 +3243,15 @@ test('sArena secure visibility retries incomplete drivers and stays inactive unt
     eq(owner:PrepareSecureVisibility(),true);eq(driver.attrs.ArenaActive,true)
     eq(creates,1);eq(counts.opponent1,1);eq(counts.opponent2,2);eq(counts.opponent3,1)
     instance="none";eq(owner:PrepareSecureVisibility(),true);eq(driver.attrs.ArenaActive,false)
+    instance="arena";owner.arena2=nil
+    eq(owner:PrepareSecureVisibility(),false);eq(driver.attrs.ArenaActive,false)
+    owner.arena2={}
     locked=true;eq(owner:PrepareSecureVisibility(),false);eq(creates,1)
+    assert(refs.Arena2~=owner.arena2)
+    locked=false;eq(owner:PrepareSecureVisibility(),true);eq(refs.Arena2,owner.arena2)
+    eq(counts.opponent2,3);eq(counts.opponent1,1);eq(counts.opponent3,1)
+    owner.arena1={};eq(owner:PrepareSecureVisibility(),true);eq(refs.Arena1,owner.arena1)
+    eq(counts.opponent1,2);eq(driver.attrs.ArenaActive,true)
     for _,key in ipairs(keys) do _G[key]=old[key] end
 end)
 
