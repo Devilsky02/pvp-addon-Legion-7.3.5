@@ -896,14 +896,16 @@ function sArenaFrameMixin:UpdateClassIcon()
     end
     if self.currentAuraSpellID and self.currentAuraDuration and self.currentAuraDuration > 0 and
        (self.currentClassIconStartTime ~= self.currentAuraStartTime or self.currentClassIconDuration ~= self.currentAuraDuration or self.currentClassIconSpell ~= self.currentAuraSpellID) then
-        self.ClassIconCooldown:SetCooldown(self.currentAuraStartTime, self.currentAuraDuration)
+        -- Commit before invoking native cooldown methods: their callbacks
+        -- can synchronously rescan or clear the selected portrait aura.
         self.currentClassIconStartTime = self.currentAuraStartTime
         self.currentClassIconDuration = self.currentAuraDuration
         self.currentClassIconSpell = self.currentAuraSpellID
-    elseif self.currentAuraDuration == 0 and self.currentClassIconSpell then
-        self.ClassIconCooldown:Clear()
+        self.ClassIconCooldown:SetCooldown(self.currentClassIconStartTime, self.currentClassIconDuration)
+    elseif (not self.currentAuraSpellID or not self.currentAuraDuration or self.currentAuraDuration <= 0) and self.currentClassIconSpell then
         self.currentClassIconStartTime = 0
         self.currentClassIconDuration, self.currentClassIconSpell = nil, nil
+        self.ClassIconCooldown:Clear()
     end
 
     local texture = (self.currentAuraSpellID and self.currentAuraTexture) or classIcons[self.class] or 134400
@@ -1102,14 +1104,23 @@ function sArenaFrameMixin:HandleAuraRemoval(event, spellID, sourceGUID)
     if UnitExists(self.unit) then return end
     local auras = self.visibleAuras
     if not auras then return end
-    local match, count
-    count = 0
+    local match, count, exact, exactCount = nil, 0, nil, 0
     for i, a in ipairs(auras) do
-        if a.id == spellID and (event ~= "SPELL_AURA_REMOVED" or not sourceGUID or not a.source or sourceGUID == a.source) then
+        if a.id == spellID then
             match, count = i, count + 1
+            if sourceGUID and a.source == sourceGUID then
+                exact, exactCount = i, exactCount + 1
+            end
         end
     end
-    if count == 1 then table.remove(auras, match); self:FindAura() end
+    -- Removal identifies the caster when available; a broken-aura event
+    -- may instead identify the breaker. Never guess between overlapping auras.
+    local index
+    if event == "SPELL_AURA_REMOVED" and sourceGUID then
+        if exactCount == 1 then index = exact
+        elseif exactCount == 0 and count == 1 and not auras[match].source then index = match end
+    elseif count == 1 then index = match end
+    if index then table.remove(auras, index); self:FindAura() end
 end
 
 function sArenaFrameMixin:FindAura()
