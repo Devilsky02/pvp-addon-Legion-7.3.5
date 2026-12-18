@@ -947,18 +947,24 @@ ClearCooldown = function(icon)
     StopGlow(icon)
 end
 
-HideIcon = function(bar, icon)
-    icon.active = nil
-    icon.testPreview = nil
+local function ResetReleasedIcon(icon)
+    icon.active,icon.testPreview=nil,nil
     if GameTooltip.IsOwned and GameTooltip:IsOwned(icon) then GameTooltip:Hide() end
+    DetachMasque(icon)
+    icon.sourceGUID, icon.specID, icon.lastEvent, icon.lastEventAt, icon.lastSpellID = nil, nil, nil, nil, nil
+    icon.displaySpellID, icon.duration, icon.maxCharges, icon.sourceName = nil, nil, nil, nil
+    icon.spellID,icon.class,icon.added=nil,nil,nil
+    icon.Name:SetText("")
+    icon.TargetTexture:SetAlpha(0)
+    icon.FocusTexture:SetAlpha(0)
+    icon:Hide()
+end
+
+HideIcon = function(bar, icon)
     for i = #bar.active, 1, -1 do
         if bar.active[i] == icon then table.remove(bar.active, i); break end
     end
-    DetachMasque(icon)
-    icon:Hide()
-    icon.sourceGUID, icon.specID, icon.lastEvent, icon.lastEventAt, icon.lastSpellID = nil, nil, nil, nil, nil
-    icon.displaySpellID, icon.duration, icon.maxCharges, icon.sourceName = nil, nil, nil, nil
-    icon.Name:SetText("")
+    ResetReleasedIcon(icon)
 end
 
 RefreshArenaIdentity = function(bar)
@@ -1059,16 +1065,8 @@ function OmniBar_RefreshIcons(self)
     for i = 1, self.numIcons do
         local icon = self.icons[i]
         icon.active = nil
-        icon.testPreview = nil
-        if GameTooltip.IsOwned and GameTooltip:IsOwned(icon) then GameTooltip:Hide() end
         ClearCooldown(icon)
-        DetachMasque(icon)
-        icon.sourceGUID, icon.specID, icon.lastEvent, icon.lastEventAt, icon.lastSpellID = nil, nil, nil, nil, nil
-        icon.displaySpellID, icon.duration, icon.maxCharges, icon.sourceName = nil, nil, nil, nil
-        icon.Name:SetText("")
-        icon.TargetTexture:SetAlpha(0)
-        icon.FocusTexture:SetAlpha(0)
-        icon:Hide()
+        ResetReleasedIcon(icon)
     end
     wipe(self.active)
     if not self.disabled and not self.testing and self.settings.showUnused and not self.settings.adaptive then
@@ -1083,8 +1081,12 @@ function OmniBar_StartCooldown(self, icon, start)
     icon.cooldown.finish = start + icon.duration
     icon.cooldown:SetSwipeColor(0, 0, 0, self.settings.swipeAlpha)
     icon.cooldown:SetCooldown(start, icon.duration)
-    if icon.cooldown.finish then icon.cooldown:Show() end
-    icon:SetAlpha(1)
+    -- SetCooldown may synchronously finish an elapsed timer. Do not
+    -- undo the ready/hidden state established by its completion callback.
+    if icon.cooldown.finish then
+        icon:SetAlpha(1)
+        icon.cooldown:Show()
+    end
 end
 
 local function PlayGlow(bar, icon)
@@ -1314,6 +1316,8 @@ function OmniBar_AddIcon(self, spellID, sourceGUID, sourceName, init, test, spec
         PlayGlow(self, icon)
         return icon
     end
+    -- Clear the tooltip when a reused frame is assigned to another cast.
+    if GameTooltip.IsOwned and GameTooltip:IsOwned(icon) then GameTooltip:Hide() end
     -- Clear previous timer state on reassignment (including per-cast proc dedup).
     if icon.cooldown.finish then ClearCooldown(icon) end
     icon.resetTarget,icon.resetUntil=nil,nil
@@ -1478,7 +1482,11 @@ function OmniBar_Test(self, enable)
     self.testing, self.disabled = true, false
     self.active = {}
     self.refreshingIcons = true
-    for _, icon in ipairs(self.testLive) do icon:Hide() end
+    for _, icon in ipairs(self.testLive) do
+        if GameTooltip.IsOwned and GameTooltip:IsOwned(icon) then GameTooltip:Hide() end
+        StopGlow(icon)
+        icon:Hide()
+    end
     for _, id in ipairs(EnabledSpellIDs(self)) do
         if #self.active >= self.settings.maxIcons then break end
         OmniBar_AddIcon(self, id, nil, nil, nil, true)

@@ -5658,4 +5658,40 @@ test('OmniBar shared Spell Lock accepts a third matching alias without restartin
     d,dup=e:Cast(a,132409,125,11,'target');eq(dup,false);eq(d.finish,149)
 end)
 
+test('OmniBar released icon clears stale identity highlights tooltip and skin membership',function()
+    local owner,tooltipHides,removed,hidden=nil,0,0,0
+    local tooltip={IsOwned=function(self,i) return owner==i end,Hide=function() owner=nil;tooltipHides=tooltipHides+1 end}
+    local detach=function(i) if i.MasqueGroup then i.MasqueGroup:RemoveButton(i);i.MasqueGroup=nil end end
+    local reset,hide=aceSlice("OmniBar/OmniBar.lua","local function ResetReleasedIcon(icon)","RefreshArenaIdentity = function(bar)",
+        "local GameTooltip,DetachMasque=...;local HideIcon","return ResetReleasedIcon,HideIcon",tooltip,detach)
+    local function region() return {SetAlpha=function(self,v) self.alpha=v end,SetText=function(self,v) self.text=v end} end
+    local i={active=true,testPreview=true,spellID=1,displaySpellID=2,class='MAGE',added=10,sourceGUID='G',sourceName='name',specID=63,lastEvent='CAST',lastEventAt=10,lastSpellID=2,duration=30,maxCharges=2,
+        poolIndex=7,Name=region(),TargetTexture=region(),FocusTexture=region(),cooldown={},
+        MasqueGroup={RemoveButton=function(self,button) removed=removed+1 end},
+        Hide=function(self) hidden=hidden+1;eq(self.active,nil);eq(self.spellID,nil) end}
+    owner=i;local other={};local bar={active={other,i}}
+    hide(bar,i);eq(#bar.active,1);eq(bar.active[1],other)
+    eq(i.class,nil);eq(i.sourceGUID,nil);eq(i.sourceName,nil);eq(i.displaySpellID,nil);eq(i.added,nil)
+    eq(i.specID,nil);eq(i.lastSpellID,nil);eq(i.maxCharges,nil);eq(i.testPreview,nil)
+    eq(i.TargetTexture.alpha,0);eq(i.FocusTexture.alpha,0);eq(i.Name.text,'')
+    eq(i.poolIndex,7);eq(removed,1);eq(tooltipHides,1);eq(hidden,1)
+    reset(i);eq(removed,1);eq(tooltipHides,1);eq(hidden,2)
+end)
+
+test('OmniBar starting an elapsed cooldown does not resurrect a ready or released icon',function()
+    local start=aceSlice("OmniBar/OmniBar.lua","function OmniBar_StartCooldown(self, icon, start)","local function PlayGlow(bar, icon)",
+        "","return OmniBar_StartCooldown")
+    local bar={settings={swipeAlpha=.65}}
+    local icon={active=true,duration=30,alpha=.45,SetAlpha=function(self,v) self.alpha=v end}
+    local cd={SetSwipeColor=function(self,r,g,b,a) self.swipe=a end,Show=function(self) self.shows=(self.shows or 0)+1 end}
+    icon.cooldown=cd
+    cd.SetCooldown=function(self,t,d) eq(t,100);eq(d,30);self.finish=nil;icon.alpha=.45 end
+    start(bar,icon,100);eq(cd.finish,nil);eq(icon.alpha,.45);eq(cd.shows,nil);eq(cd.swipe,.65)
+    cd.SetCooldown=function(self,t,d) self.finish=nil;icon.active=nil;icon.alpha=0 end
+    start(bar,icon,100);eq(icon.alpha,0);eq(cd.shows,nil)
+    icon.active=true
+    cd.SetCooldown=function(self,t,d) eq(self.finish,t+d) end
+    start(bar,icon,200);eq(cd.finish,230);eq(icon.alpha,1);eq(cd.shows,1)
+end)
+
 print('Integration contracts: '..count..' passed')
