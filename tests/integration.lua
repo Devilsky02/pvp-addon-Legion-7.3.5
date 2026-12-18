@@ -6130,4 +6130,34 @@ test('FrameSort sArena restore failures remain retryable and recursive restores 
     sArena=previous
 end)
 
+test('sArena constructs all layout frames before shared geometry and portrait updates',function()
+    local mixin={}
+    local settings={castBar={},dr={},specIcon={},trinket={},racial={}}
+    local db={profile={currentLayout='BlizzArena',layoutSettings={BlizzArena=settings},drCategories={Stun=false}}}
+    local ready,applied,updates=0,0,0
+    local layout={optionsTable={},Initialize=function(self,frame) assert(frame.reset);ready=ready+1 end}
+    mixin.layouts={BlizzArena=layout}
+    aceSlice("sArena/sArena.lua","function sArenaMixin:SetLayout(_, layout)","function sArenaMixin:SetupDrag(",
+        "local sArenaMixin,db=...;local InCombatLockdown=function() return false end;local IsInInstance=function() return true,'arena' end;local IsolateOptions=function() end;local sArenaLegionLibStub=function() return {NotifyChange=function() end} end",
+        "",mixin,db)
+    local o=setmetatable({db=db,drCategories={'Stun'},optionsTable={args={layoutSettingsGroup={}}}}, {__index=mixin})
+    function o:ValidateProfile() end
+    for i=1,3 do
+        o['arena'..i]={ResetLayout=function(self) self.reset=true end,
+            ResetDRCategory=function() eq(ready,3);eq(applied,6) end,
+            UpdatePlayer=function() eq(ready,3);eq(applied,6);updates=updates+1 end}
+    end
+    local methods={UpdateCastBarSettings='castBar',UpdateDRSettings='dr',UpdateSpecIconSettings='specIcon',
+        UpdateTrinketSettings='trinket',UpdateRacialSettings='racial',UpdateFrameSettings=false}
+    for method,key in pairs(methods) do
+        o[method]=function(self,s)
+            eq(ready,3);eq(updates,0);eq(s,key and settings[key] or settings)
+            if method=='UpdateFrameSettings' then eq(applied,5) end
+            applied=applied+1
+        end
+    end
+    o:SetLayout(nil,'BlizzArena')
+    eq(ready,3);eq(applied,6);eq(updates,3)
+end)
+
 print('Integration contracts: '..count..' passed')
