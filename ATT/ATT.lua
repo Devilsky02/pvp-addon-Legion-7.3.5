@@ -1968,7 +1968,7 @@ function ATT:CreateOptions()
         'getFunc', function() return tonumber(db.attach) or 0 end,
         'getCurrent', function() return db.attach or 0 end,
         'setFunc', function(value) db.attach = tonumber(value); self:ApplyAnchorSettings(); end)
-    self.attachDropdown=attach;MSA_DropDownMenu_SetWidth(attach,170)
+    self.attachDropdown=attach;MSA_DropDownMenu_SetWidth(attach,220)
     attach:ClearAllPoints(); attach:SetPoint("TOPLEFT",canvas,"TOPLEFT",0,-74)
 
     local reverseIcons = panel:MakeToggle(
@@ -2172,7 +2172,7 @@ function ATT:CreateOptions()
     })
     canvas:SetHeight(862 + panel.editorOffset)
     local version=canvas:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r25 · Legion 7.3.5")
+    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r26 · Legion 7.3.5")
     self:CreateAbilityEditor();fit()
 end
 
@@ -2463,6 +2463,32 @@ local function LayoutProfileToggle(toggle, dialog, y)
     return LayoutDialogToggle(toggle,dialog,y)
 end
 
+local function FitActionButton(button,width,minHeight)
+    local label = button:GetFontString()
+    local height = MeasureOptionLabel(label,width-24)
+    label:ClearAllPoints()
+    label:SetPoint("CENTER",button,"CENTER",0,0)
+    label:SetJustifyH("CENTER")
+    label:SetJustifyV("MIDDLE")
+    height = math.max(minHeight,height+10)
+    button:SetSize(width,height)
+    return height
+end
+
+local function LayoutActionRows(canvas,rows,top)
+    local y=top
+    for _,row in ipairs(rows) do
+        local height=0
+        for col,button in ipairs(row) do
+            height=math.max(height,FitActionButton(button,124,30))
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT",canvas,"TOPLEFT",12+(col-1)*144,-y)
+        end
+        y=y+height+11
+    end
+    return y
+end
+
 function ATT:CreateAbilityEditor()
     local panel = self.panel
     local canvas=panel.contentParent
@@ -2546,7 +2572,7 @@ function ATT:CreateAbilityEditor()
             ATT:UpdateScrollBar()
         end)
     dropdown:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-433-editorOffset)
-    MSA_DropDownMenu_SetWidth(dropdown,170)
+    MSA_DropDownMenu_SetWidth(dropdown,220)
     child.dropdown = dropdown
 
     local dropdown2 = panel:MakeDropDown(
@@ -2566,7 +2592,7 @@ function ATT:CreateAbilityEditor()
             ATT:UpdateScrollBar()
         end)
     dropdown2:SetPoint("TOPLEFT",canvas,"TOPLEFT",305,-433-editorOffset)
-    MSA_DropDownMenu_SetWidth(dropdown2,170)
+    MSA_DropDownMenu_SetWidth(dropdown2,220)
     child.dropdown2 = dropdown2;self.classDropdown=dropdown;self.specDropdown=dropdown2
 
     local showTrinkets = panel:MakeButton(
@@ -2598,7 +2624,7 @@ function ATT:CreateAbilityEditor()
             childiF:SetHeight(math.max(1,contentHeight))
             isFrame:UpdateScrollChildRect()
         end)
-    showTrinkets:ClearAllPoints();showTrinkets:SetSize(124,30);showTrinkets:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-734-editorOffset)
+
 
     local selectRacials = panel:MakeButton(
         'name', A.L('Расовые','Racials'),
@@ -2635,10 +2661,10 @@ function ATT:CreateAbilityEditor()
             childiF:SetHeight(math.max(1,contentHeight))
             isFrame:UpdateScrollChildRect()
         end)
-    selectRacials:ClearAllPoints();selectRacials:SetSize(124,30);selectRacials:SetPoint("TOPLEFT",canvas,"TOPLEFT",156,-734-editorOffset)
+
 
     local testButton=panel:MakeButton('name',A.L('Тест','Test'),'newsize',true,'description',A.L('Тестовое отображение иконок','Preview ATT icons'),'func',function() ATT:TestMode() end)
-    testButton:ClearAllPoints();testButton:SetSize(124,30);testButton:SetPoint("TOPLEFT",canvas,"TOPLEFT",300,-734-editorOffset)
+
 
     local abilityeditor = panel:MakeButton(
         'name', A.L('Свои заклинания','Ability Editor'),
@@ -2717,9 +2743,11 @@ function ATT:CreateAbilityEditor()
                         print("Invalid/blank:|cffFF4500 Ability ID|r")
                     end
                 end)
-            removebutton:SetPoint("LEFT",addbutton,"RIGHT",5,0)
+            FitActionButton(addbutton,116,30)
+            FitActionButton(removebutton,116,30)
+            removebutton:SetPoint("LEFT",addbutton,"RIGHT",12,0)
         end)
-    abilityeditor:ClearAllPoints();abilityeditor:SetSize(124,30);abilityeditor:SetPoint("TOPLEFT",canvas,"TOPLEFT",444,-734-editorOffset)
+
 
     local selectVisibility = panel:MakeButton(
         'name', A.L('Зоны','Visibility Tab'),
@@ -2755,7 +2783,7 @@ function ATT:CreateAbilityEditor()
             childiF:SetHeight(math.max(1,contentHeight))
             isFrame:UpdateScrollChildRect()
         end)
-    selectVisibility:ClearAllPoints();selectVisibility:SetSize(124,30);selectVisibility:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-775-editorOffset)
+
 
     local showProfiles = panel:MakeButton(
         'name', A.L('Профили','Profiles Tab'),
@@ -2811,8 +2839,10 @@ function ATT:CreateAbilityEditor()
                 GameTooltip:SetText(A.L("Сбросить все настройки и профили","Reset all settings and profiles")) end)
             reset:SetScript('OnLeave', function() GameTooltip:ClearLines()  GameTooltip:Hide() end)
         end)
-    showProfiles:ClearAllPoints();showProfiles:SetSize(124,30);showProfiles:SetPoint("TOPLEFT",canvas,"TOPLEFT",156,-775-editorOffset)
 
+
+    local footerEnd = LayoutActionRows(canvas,{{showTrinkets,selectRacials,testButton,abilityeditor},{selectVisibility,showProfiles}},734+editorOffset)
+    canvas:SetHeight(math.max(862+editorOffset,footerEnd+30))
 end
 
 ATT:RegisterEvent("ADDON_LOADED")
