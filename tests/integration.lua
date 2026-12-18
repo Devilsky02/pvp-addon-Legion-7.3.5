@@ -4397,12 +4397,12 @@ test('AceDBOptions ignores stale active and removed profile selections',function
             CopyProfile=function(_,v) eq(v,"Arena");copies=copies+1 end,
             DeleteProfile=function(_,v) eq(v,"Raid");deletes=deletes+1 end}
         local o={db=db}
-        methods.CopyProfile(o,nil);methods.CopyProfile(o,"Missing");methods.CopyProfile(o,"Default")
-        methods.DeleteProfile(o,123);methods.DeleteProfile(o,"Missing");methods.DeleteProfile(o,"Default")
+        methods.CopyProfile(o,{},nil);methods.CopyProfile(o,{},"Missing");methods.CopyProfile(o,{},"Default")
+        methods.DeleteProfile(o,{},123);methods.DeleteProfile(o,{},"Missing");methods.DeleteProfile(o,{},"Default")
         eq(copies,0);eq(deletes,0)
-        methods.CopyProfile(o,"Arena");methods.DeleteProfile(o,"Raid");eq(copies,1);eq(deletes,1)
+        methods.CopyProfile(o,{},"Arena");methods.DeleteProfile(o,{},"Raid");eq(copies,1);eq(deletes,1)
         active="Arena";profiles={"Default","Arena"}
-        methods.CopyProfile(o,"Arena");methods.DeleteProfile(o,"Raid");eq(copies,1);eq(deletes,1)
+        methods.CopyProfile(o,{},"Arena");methods.DeleteProfile(o,{},"Raid");eq(copies,1);eq(deletes,1)
     end
 end)
 
