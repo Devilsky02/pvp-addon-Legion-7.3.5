@@ -1182,6 +1182,13 @@ function sArenaFrameMixin:ClearInterrupt(keepPackets)
     self.currentInterruptTexture = nil
 end
 
+-- Command/cast aliases of the same Legion interrupt. Keep the original
+-- spell ID for the portrait; normalize only the combat packet identity.
+local interruptAliases = {
+    [91807]=91802, [93985]=106839, [231665]=31935,
+    [119910]=19647, [132409]=19647,
+    [119911]=115781, [171139]=171138, [171140]=171138,
+}
 function sArenaFrameMixin:FindInterrupt(event, spellID, timestamp, sourceGUID, school)
     local interruptDuration = interruptList[spellID]
     if not interruptDuration or event ~= "SPELL_INTERRUPT" then return end
@@ -1189,14 +1196,15 @@ function sArenaFrameMixin:FindInterrupt(event, spellID, timestamp, sourceGUID, s
     -- Record even a shorter lockout which does not replace the portrait.
     -- Otherwise its duplicate could later displace the original timer.
     if type(timestamp) == "number" then
+        local packetID = sourceGUID and (interruptAliases[spellID] or spellID) or spellID
         local packets = self.interruptPackets or {}; self.interruptPackets = packets
         for i = #packets, 1, -1 do
             local p = packets[i]
             if now-p.at > 1 then table.remove(packets, i)
-            elseif p.stamp == timestamp and p.id == spellID and p.source == sourceGUID and p.school == school then return end
+            elseif p.stamp == timestamp and p.id == packetID and p.source == sourceGUID and p.school == school then return end
         end
         if #packets >= 32 then table.remove(packets, 1) end
-        packets[#packets+1] = {stamp=timestamp,id=spellID,source=sourceGUID,school=school,at=now}
+        packets[#packets+1] = {stamp=timestamp,id=packetID,source=sourceGUID,school=school,at=now}
     end
     -- With one portrait, show the longest remaining lockout rather than truncating it.
     if (self.currentInterruptExpirationTime or 0) > now + interruptDuration then return end
