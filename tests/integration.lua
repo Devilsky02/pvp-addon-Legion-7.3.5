@@ -785,7 +785,7 @@ local function portraitTimer(duration,fn)
 end
 slice('sArena/sArena.lua','function sArenaFrameMixin:GetPortraitAuraMode()','function sArenaMixin:RefreshPortraitModes()',
     'local auraList = ...',sArenaMixin.auraList)
-slice('sArena/sArena.lua','function sArenaFrameMixin:FindAura()','function sArenaFrameMixin:SetLifeState()',
+slice('sArena/sArena.lua','function sArenaFrameMixin:HandleAuraRemoval(event, spellID, sourceGUID)','function sArenaFrameMixin:SetLifeState()',
     'local auraList, interruptList, NewTimer = ...',sArenaMixin.auraList,sArenaMixin.interruptList,portraitTimer)
 slice('sArena/sArena.lua','function sArenaFrameMixin:UpdateClassIcon()','function sArenaFrameMixin:SetTrinketSpell(spellID)',
     'local classIcons={MAGE=135150}')
