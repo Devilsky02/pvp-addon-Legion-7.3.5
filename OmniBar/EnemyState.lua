@@ -86,6 +86,9 @@ function E:SetSpec(s,spec,now)
     if not Positive(spec) or spec==s.spec then return end
     if s.spec then
         s.auras={}; s.visibleEvidence={}; s.talents={}; s.artifacts={}; s.observed={}
+        -- Replacement choices are talent/spec evidence, not permanent facts.
+        -- Keep each observed cooldown record's cast ID, but discard the ready-slot hint.
+        s.replacements={}; s.pvpObserved=nil
         s.guardian=nil; s.vulnerable=nil; s.solarPending=nil
     end
     s.spec=spec
