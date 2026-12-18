@@ -569,9 +569,17 @@ local function SyncArenaPortraitCooldown(frame)
     end
 end
 local tooltipFrames = setmetatable({}, {__mode = "k"})
+local function RemoveTooltipPolling(frame)
+    if frame then tooltipFrames[frame] = nil end
+    local driver = BigDebuffs.tooltipDriver
+    if driver and not next(tooltipFrames) then
+        driver.elapsed = 0
+        if driver:IsShown() then driver:Hide() end
+    end
+end
 local function HideUnitFrame(frame)
+    RemoveTooltipPolling(frame)
 	if not SafeFrame(frame) then return end
-    tooltipFrames[frame] = nil
     RestoreArenaPortraitCooldown(frame)
     if RoundSwipe then RoundSwipe.Stop(frame) end
     if frame.bdPortraitArt then frame.bdPortraitArt:Hide() end
@@ -1184,8 +1192,8 @@ end
 -- Mouse input is disabled on attached icons so unit-frame clicks pass through.
 -- MouseIsOver still detects hover over a mouse-disabled region on this client.
 local function SetTooltipPolling(frame, enabled)
-    tooltipFrames[frame] = enabled and true or nil
-    if not enabled then return end
+    if not enabled then RemoveTooltipPolling(frame); return end
+    tooltipFrames[frame] = true
     local driver = BigDebuffs.tooltipDriver
     if not driver then
         driver = CreateFrame("Frame")
@@ -1195,10 +1203,11 @@ local function SetTooltipPolling(frame, enabled)
             if self.elapsed < 0.10 then return end
             self.elapsed = 0
             for icon in pairs(tooltipFrames) do
-                if SafeFrame(icon) and icon:IsShown() then BigDebuffs:UpdateUnitTooltip(icon)
+                if SafeFrame(icon) and icon:IsShown() then
+                    if not icon.IsVisible or icon:IsVisible() or icon.tooltipHover then BigDebuffs:UpdateUnitTooltip(icon) end
                 else tooltipFrames[icon] = nil end
             end
-            if not next(tooltipFrames) then self:Hide() end
+            if not next(tooltipFrames) then RemoveTooltipPolling() end
         end)
     end
     if not driver:IsShown() then driver.elapsed = 0; driver:Show() end
@@ -1216,6 +1225,15 @@ function BigDebuffs:UpdateUnitTooltip(frame, force)
 		if TooltipSafe() and GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
 		return
 	end
+    -- A recycled token can change while the cursor stays over the same icon.
+    if not frame.interrupt and not frame.bdTestAura then
+        local guid = frame.unit and UnitGUID(frame.unit)
+        if not guid or (frame.currentGUID and guid ~= frame.currentGUID) then
+            frame.tooltipHover = nil
+            if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+            return
+        end
+    end
 	-- Reopen only if the tooltip was taken by another owner or the displayed aura changed.
 	if frame.tooltipHover and GameTooltip:IsOwned(frame) and not force then return end
 	frame.tooltipHover = true
@@ -1224,10 +1242,6 @@ function BigDebuffs:UpdateUnitTooltip(frame, force)
 		local id = frame.interrupt or frame.auraID
 		if not id then GameTooltip:Hide() return end
 		GameTooltip:SetSpellByID(id)
-	elseif not frame.unit or not UnitGUID(frame.unit) or (frame.currentGUID and UnitGUID(frame.unit) ~= frame.currentGUID) then
-        frame.tooltipHover = nil
-		GameTooltip:Hide()
-		return
 	else
 		local index = frame:GetID()
 		local read = frame.buff and RawUnitBuff or RawUnitDebuff
