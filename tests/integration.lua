@@ -6420,4 +6420,51 @@ test('ATT and BigDebuffs defer combat-exit refresh until lockdown really ends',f
     bd:PLAYER_REGEN_ENABLED();eq(refreshes,1)
 end)
 
+test('ATT and OmniBar reject invalid Masque groups and ignore callbacks from obsolete APIs',function()
+    local current
+    local callbacks={}
+    local function provider(group)
+        return {Group=function() return group end,Register=function(self,name,fn)
+            callbacks[self]=callbacks[self] or {};callbacks[self][name]=fn
+        end}
+    end
+    local function get() return current end
+    local added,removed,attRefresh,omniRefresh=0,0,0,0
+    local group={Buttons={},AddButton=function(self,icon) self.Buttons[icon]=true;added=added+1 end,
+        RemoveButton=function(self,icon) self.Buttons[icon]=nil;removed=removed+1 end}
+    local cd={GetFrameLevel=function() return 2 end}
+    local icon={cd=cd,castFlash={SetFrameLevel=function() end},timerKey=1}
+    local oi={active=true,spellID=123,GetNormalTexture=function() end}
+    local att={ApplyIconTextureBorder=function() attRefresh=attRefresh+1 end}
+    local omni={bars={{icons={oi}}}}
+    local attach,skin=aceSlice("ATT/ATT.lua","local function masqueEnabled(icon)","local function CreateIcon(anchor)",
+        "local ATT,getMasque,anchors=...","return attachMasque,masqueEnabled",att,get,{{icons={icon}}})
+    local detach=aceSlice("OmniBar/OmniBar.lua","local function DetachMasque(icon)","local function StopGlow(icon)","","return DetachMasque")
+    local apply,has=aceSlice("OmniBar/OmniBar.lua","local function HasMasqueSkin(icon)","local masqueDriver=CreateFrame",
+        "local OmniBar,GetMasque,DetachMasque,cooldowns,OmniBar_ConfigureIcon=...",
+        "return ApplyMasque,HasMasqueSkin",omni,get,detach,{[123]={name="Test"}},function() omniRefresh=omniRefresh+1 end)
+    current=provider(true);eq(attach(icon),false);apply(oi,{name="Test"});eq(oi.MasqueGroup,nil)
+    current=provider({Deleted=true,AddButton=function() error("deleted group used") end})
+    eq(attach(icon),false);apply(oi,{name="Test"});eq(added,0)
+    current={Group=function() error("group unavailable") end}
+    eq(attach(icon),false);apply(oi,{name="Test"})
+    oi.MasqueGroup=true;detach(oi);eq(oi.MasqueGroup,nil)
+    current=provider(group);local first=current
+    att:RefreshMasque();omni:RefreshMasque()
+    eq(added,2);assert(skin(icon));assert(has(oi))
+    att:RefreshMasque();omni:RefreshMasque();eq(added,2)
+    callbacks[first]["Ability Team Tracker"]();callbacks[first].OmniBar()
+    local a,o=attRefresh,omniRefresh
+    current=provider(group);local second=current
+    callbacks[first]["Ability Team Tracker"]();callbacks[first].OmniBar()
+    eq(attRefresh,a);eq(omniRefresh,o)
+    att:RefreshMasque();omni:RefreshMasque()
+    a,o=attRefresh,omniRefresh
+    callbacks[first]["Ability Team Tracker"]();callbacks[first].OmniBar()
+    eq(attRefresh,a);eq(omniRefresh,o)
+    callbacks[second]["Ability Team Tracker"]();callbacks[second].OmniBar()
+    eq(attRefresh,a+1);eq(omniRefresh,o+1)
+    eq(added,2);eq(removed,0)
+end)
+
 print('Integration contracts: '..count..' passed')
