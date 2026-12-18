@@ -1341,6 +1341,11 @@ local function CombatLogOnEvent(frame, event, timestamp, subevent, ...)
     end
     if subevent ~= "SPELL_INTERRUPT" and subevent ~= "SPELL_CAST_SUCCESS" and subevent ~= "SPELL_MISSED" and subevent ~= "UNIT_DIED" and subevent ~= "UNIT_DESTROYED" and subevent ~= "UNIT_DISSIPATES" and subevent ~= "SPELL_INSTAKILL" then return end
 	if subevent == "SPELL_INTERRUPT" or subevent == "SPELL_CAST_SUCCESS" or subevent == "SPELL_MISSED" then
+        local guid = select(6, ...)
+        if not guid then return end
+        -- Cast/miss packets only contribute to the channel fallback.
+        -- Confirmed interrupts must still be tracked for unrepresented GUIDs.
+        if subevent ~= "SPELL_INTERRUPT" and not (bd.channelEvidence and bd.channelEvidence[guid]) then return end
 		local spellID = select(10, ...)
 		spellID = InterruptEventSpell(subevent, spellID)
 		local spell = bd.Spells[spellID]
@@ -1743,9 +1748,10 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     spellId = InterruptEventSpell(event, spellId)
     local spell = spellId and self.Spells[spellId]
     if not destGUID or not spell or spell.type ~= "interrupts" or not spell.duration then return end
+    local row = self.channelEvidence and self.channelEvidence[destGUID]
+    if (event == "SPELL_MISSED" or event == "SPELL_CAST_SUCCESS") and not row then return end
     local now = GetTime()
     if event == "SPELL_MISSED" then
-        local row = self.channelEvidence and self.channelEvidence[destGUID]
         if row then
             row.missAt, row.missSource, row.missSpell = now, sourceGUID, spellId
             if row.source == sourceGUID and row.spellId == spellId then row.ambiguous = true end
@@ -1753,8 +1759,7 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
         return
     end
     if event == "SPELL_CAST_SUCCESS" then
-        local row = self.channelEvidence and self.channelEvidence[destGUID]
-        if not row or not row.ends or row.ends <= now + 0.15 then return end
+        if not row.ends or row.ends <= now + 0.15 then return end
         if row.castAt and now-row.castAt < 0.3 then
             -- Preserve the first receipt of an exact stamped cast; any other
             -- competing cast makes the fallback attribution ambiguous.
@@ -1785,7 +1790,6 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
         packets[#packets+1] = {stamp=timestamp, key=eventKey, at=now}
     end
     self.recentInterrupt[destGUID] = now
-    local row = self.channelEvidence and self.channelEvidence[destGUID]
     if row then
         row.ambiguous = true
         if row.fallback and data and data.locks[0] and data.locks[0].spellId == row.spellId and row.castAt and math.abs(now-row.castAt) < 1 then data.locks[0] = nil end
