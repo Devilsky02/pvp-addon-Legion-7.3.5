@@ -31,7 +31,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 --]]
 
-local MAJOR, MINOR = "LibDualSpec-1.0", 18
+local MAJOR, MINOR = "LibDualSpec-1.0", 19
 assert(UwowCompatLibStub, MAJOR.." requires UwowCompatLibStub")
 local lib, minor = UwowCompatLibStub:NewLibrary(MAJOR, MINOR)
 if not lib then return end
@@ -326,6 +326,9 @@ options.enabled = {
 	hidden = NoDualSpec,
 }
 
+for key in pairs(options) do
+    if type(key) == "string" and key:match("^specProfile%d+$") then options[key] = nil end
+end
 for i = 1, numSpecs do
     local specName
     if type(GetSpecializationInfoForClassID) == "function" then
@@ -365,17 +368,21 @@ function lib:EnhanceOptions(optionTable, target)
 		error("Usage: LibDualSpec:EnhanceOptions(optionTable, target): EnhanceDatabase should be called before EnhanceOptions(optionTable, target).", 2)
 	end
 
-	-- localize our replacements
-	options.new.name = optionTable.args.new.name
-	options.new.desc = optionTable.args.new.desc
-	options.choose.name = optionTable.args.choose.name
-	options.choose.desc = optionTable.args.choose.desc
+    -- Each database owns its option plugin; localization of another panel
+    -- must not overwrite this panel's labels.
+    local plugin = {}
+    for key, value in pairs(options) do
+        local entry = {}
+        for field, setting in pairs(value) do entry[field] = setting end
+        plugin[key] = entry
+    end
+    plugin.new.name = optionTable.args.new.name
+    plugin.new.desc = optionTable.args.new.desc
+    plugin.choose.name = optionTable.args.choose.name
+    plugin.choose.desc = optionTable.args.choose.desc
 
-	-- add our new options
-	if not optionTable.plugins then
-		optionTable.plugins = {}
-	end
-	optionTable.plugins[MAJOR] = options
+    if not optionTable.plugins then optionTable.plugins = {} end
+    optionTable.plugins[MAJOR] = plugin
 end
 
 -- ----------------------------------------------------------------------------
@@ -420,7 +427,9 @@ end
 local function eventHandler(self, event, unit)
     if event == "PLAYER_SPECIALIZATION_CHANGED" and unit and unit ~= "player" then return end
     local spec = type(GetSpecialization) == "function" and GetSpecialization()
+    local previousSpec = lib.currentSpec
     lib.currentSpec = ValidIndex(spec, numSpecs) and spec or 0
+    local changed = previousSpec ~= lib.currentSpec or event == "PLAYER_LOGIN"
 
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent(event)
@@ -430,17 +439,21 @@ local function eventHandler(self, event, unit)
     end
 
 	if lib.currentSpec > 0 and next(upgrades) then
+        changed = true
 		for target in next, upgrades do
 			UpgradeDatabase(target)
 		end
 		wipe(upgrades)
 	end
 
-	for target in next, registry do
-		target:CheckDualSpecState()
-	end
+    for target in next, registry do
+        local before = target:GetCurrentProfile()
+        target:CheckDualSpecState()
+        if before ~= target:GetCurrentProfile() then changed = true end
+    end
 
-	if AceConfigRegistry3 and next(registry) then
+    if changed then AceConfigRegistry3 = AceConfigRegistry3 or UwowCompatLibStub('AceConfigRegistry-3.0', true) end
+    if changed and AceConfigRegistry3 and next(registry) then
 		-- Update the "Current" text in options
 		-- We don't get the key for the actual registered options table, and we can't
 		-- really check for our enhanced options without walking every options table,

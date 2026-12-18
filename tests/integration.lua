@@ -4539,4 +4539,59 @@ test('AceAddon stops superseded enable and disable transitions after embedded ca
     CreateFrame,IsLoggedIn,geterrorhandler=oldCreate,oldLogin,oldError
 end)
 
+test('LibDualSpec isolates option labels and refreshes only changed specialization or profile',function()
+    local keys={"CreateFrame","UnitClass","GetNumSpecializationsForClassID","GetSpecializationInfoForClassID",
+        "GetSpecialization","GetLocale","IsLoggedIn","wipe"}
+    local saved={}
+    for _,key in ipairs(keys) do saved[key]=_G[key] end
+    for _,entry in ipairs({{"BigDebuffs/libs","UwowCompatLibStub"},{"OmniBar/libs","OmniBarCompatLibStub"}}) do
+        local old=_G[entry[2]];_G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        local stub=_G[entry[2]]
+        local opt=stub:NewLibrary("AceDBOptions-3.0",1);opt.optionTables={}
+        local spec=1
+        local frame={RegisterEvent=function() end,UnregisterEvent=function() end,
+            RegisterUnitEvent=function() end,SetScript=function(self,_,fn) self.handler=fn end}
+        CreateFrame=function() return frame end
+        UnitClass=function() return "Demon Hunter","DEMONHUNTER",12 end
+        GetNumSpecializationsForClassID=function() return 2 end
+        GetSpecializationInfoForClassID=function(_,i) return i,"Spec "..i end
+        GetSpecialization=function() return spec end
+        GetLocale=function() return "ruRU" end
+        IsLoggedIn=function() return true end
+        wipe=function(t) for k in pairs(t) do t[k]=nil end end
+        load(entry[1].."/LibDualSpec-1.0/LibDualSpec-1.0.lua")
+        local lib=stub("LibDualSpec-1.0")
+        local function database(label)
+            local db={profile="First",GetCurrentProfile=function(self) return self.profile end,
+                SetProfile=function(self,name) self.profile=name end}
+            lib.registry[db]={db={char={enabled=true,[1]="First",[2]="Second"}}}
+            for k,v in pairs(lib.mixin) do db[k]=v end
+            local panel={handler={db=db},args={new={name=label.." new",desc=label},choose={name=label.." choose"}}}
+            opt.optionTables[db]=panel
+            lib:EnhanceOptions(panel,db)
+            return db,panel.plugins["LibDualSpec-1.0"]
+        end
+        local a,pa=database("A")
+        local b,pb=database("B")
+        eq(pa.new.name,"A new");eq(pb.new.name,"B new")
+        eq(pa.choose.name,"A choose");eq(pb.choose.name,"B choose")
+        assert(pa~=pb and pa.specProfile1~=pb.specProfile1)
+        local registry=stub:NewLibrary("AceConfigRegistry-3.0",1)
+        local updates=0
+        function registry:IterateOptionsTables() return pairs({demo=true}) end
+        function registry:NotifyChange(name) eq(name,"demo");updates=updates+1 end
+        frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(updates,0)
+        spec=2;frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","party1");eq(updates,0)
+        frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(updates,1);eq(a.profile,"Second");eq(b.profile,"Second")
+        frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(updates,1)
+        a.profile="Manual";frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(a.profile,"Second");eq(updates,2)
+        spec=nil;frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(updates,3);eq(a.profile,"Second")
+        frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(updates,3)
+        spec=2;frame.handler(frame,"PLAYER_SPECIALIZATION_CHANGED","player");eq(updates,4)
+        _G[entry[2]]=old
+    end
+    for _,key in ipairs(keys) do _G[key]=saved[key] end
+end)
+
 print('Integration contracts: '..count..' passed')
