@@ -247,6 +247,13 @@ local function EndAuraBatch()
     auraDepth = auraDepth - 1
     if auraDepth == 0 then wipe(auraCache) end
 end
+-- Always unwind the cache scope, even when a third-party frame or API fails.
+local function WithAuraBatch(callback, ...)
+    BeginAuraBatch()
+    local ok, err = pcall(callback, ...)
+    EndAuraBatch()
+    if not ok then error(err, 0) end
+end
 local function CachedAura(reader, side, unit, index, filter, guid)
     if auraDepth == 0 or filter ~= nil then return reader(unit, index, filter) end
     guid = guid or UnitGUID(unit)
@@ -353,15 +360,15 @@ local function RefreshTotemTimers(self)
         if self.bdTotemRefresh ~= token then return end
         self.bdTotemRefresh = nil
         if not self.active then return end
-        BeginAuraBatch()
-        for unit in pairs(self.Nameplates) do self:UNIT_AURA_NAMEPLATE(unit) end
-        for i=1,#units do self:UNIT_AURA(units[i]) end
-        for frame in pairs(self.frames) do
-            if SafeFrame(frame) and frame:IsVisible() and frame.displayedUnit and frame.buffFrames and CompactUnitFrame_UpdateBuffs then
-                CompactUnitFrame_UpdateBuffs(frame)
+        WithAuraBatch(function()
+            for unit in pairs(self.Nameplates) do self:UNIT_AURA_NAMEPLATE(unit) end
+            for i=1,#units do self:UNIT_AURA(units[i]) end
+            for frame in pairs(self.frames) do
+                if SafeFrame(frame) and frame:IsVisible() and frame.displayedUnit and frame.buffFrames and CompactUnitFrame_UpdateBuffs then
+                    CompactUnitFrame_UpdateBuffs(frame)
+                end
             end
-        end
-        EndAuraBatch()
+        end)
     end
     if C_Timer and C_Timer.After then C_Timer.After(0, refresh) else refresh() end
 end
@@ -851,16 +858,16 @@ end
 function BigDebuffs:RefreshPriorities()
     if not self.active then return end
     self:NormalizeProfile()
-    BeginAuraBatch()
-    for i = 1, #units do self:UNIT_AURA(units[i]) end
-    for unit in pairs(self.Nameplates) do self:UNIT_AURA_NAMEPLATE(unit) end
-    for frame in pairs(self.frames) do
-        if SafeFrame(frame) and frame:IsVisible() and frame.BigDebuffs and frame.optionTable and frame.debuffFrames then
-            if type(CompactUnitFrame_UpdateDebuffs) == "function" then CompactUnitFrame_UpdateDebuffs(frame) else self:ShowBigDebuffs(frame) end
-            if frame.buffFrames and CompactUnitFrame_UpdateBuffs then CompactUnitFrame_UpdateBuffs(frame) end
+    WithAuraBatch(function()
+        for i = 1, #units do self:UNIT_AURA(units[i]) end
+        for unit in pairs(self.Nameplates) do self:UNIT_AURA_NAMEPLATE(unit) end
+        for frame in pairs(self.frames) do
+            if SafeFrame(frame) and frame:IsVisible() and frame.BigDebuffs and frame.optionTable and frame.debuffFrames then
+                if type(CompactUnitFrame_UpdateDebuffs) == "function" then CompactUnitFrame_UpdateDebuffs(frame) else self:ShowBigDebuffs(frame) end
+                if frame.buffFrames and CompactUnitFrame_UpdateBuffs then CompactUnitFrame_UpdateBuffs(frame) end
+            end
         end
-    end
-    EndAuraBatch()
+    end)
 end
 function BigDebuffs:Refresh()
 	self:NormalizeProfile()
@@ -1474,27 +1481,27 @@ function BigDebuffs:FlushAuraEvents(queue)
     if self.pendingAuraGUIDs ~= queue then return end
     self.pendingAuraGUIDs = nil
     if not self.active then return end
-    BeginAuraBatch()
-    for unit in pairs(self.Nameplates) do
-        local guid = UnitGUID(unit)
-        if guid and queue[guid] then self:UNIT_AURA_NAMEPLATE(unit) end
-    end
-    for i = 1, #units do
-        local unit = units[i]
-        local guid = UnitGUID(unit)
-        if guid and queue[guid] then self:UNIT_AURA(unit) end
-    end
-    for frame in pairs(self.frames) do
-        if SafeFrame(frame) and frame.BigDebuffs and frame:IsVisible() and frame.displayedUnit and frame.optionTable and frame.debuffFrames then
-            local guid = UnitGUID(frame.displayedUnit)
-            local tokens = guid and queue[guid]
-            if tokens and not tokens[frame.displayedUnit] and not tokens[frame.unit or ""] and type(CompactUnitFrame_UpdateDebuffs) == "function" then
-                CompactUnitFrame_UpdateDebuffs(frame)
-                if frame.buffFrames and CompactUnitFrame_UpdateBuffs then CompactUnitFrame_UpdateBuffs(frame) end
+    WithAuraBatch(function()
+        for unit in pairs(self.Nameplates) do
+            local guid = UnitGUID(unit)
+            if guid and queue[guid] then self:UNIT_AURA_NAMEPLATE(unit) end
+        end
+        for i = 1, #units do
+            local unit = units[i]
+            local guid = UnitGUID(unit)
+            if guid and queue[guid] then self:UNIT_AURA(unit) end
+        end
+        for frame in pairs(self.frames) do
+            if SafeFrame(frame) and frame.BigDebuffs and frame:IsVisible() and frame.displayedUnit and frame.optionTable and frame.debuffFrames then
+                local guid = UnitGUID(frame.displayedUnit)
+                local tokens = guid and queue[guid]
+                if tokens and not tokens[frame.displayedUnit] and not tokens[frame.unit or ""] and type(CompactUnitFrame_UpdateDebuffs) == "function" then
+                    CompactUnitFrame_UpdateDebuffs(frame)
+                    if frame.buffFrames and CompactUnitFrame_UpdateBuffs then CompactUnitFrame_UpdateBuffs(frame) end
+                end
             end
         end
-    end
-    EndAuraBatch()
+    end)
 end
 function BigDebuffs:AuraEvent(_, unit)
     if not self.active or type(unit) ~= "string" then return end
@@ -1515,18 +1522,18 @@ function BigDebuffs:AuraEvent(_, unit)
 end
 function BigDebuffs:UpdateGUID(guid, skipRaid)
     if not guid or not self.active then return end
-    BeginAuraBatch()
-	for unit in pairs(self.Nameplates) do if UnitGUID(unit) == guid then self:UNIT_AURA_NAMEPLATE(unit) end end
-	for i = 1, #units do
-		local unit = units[i]
-		if UnitGUID(unit) == guid then self:UNIT_AURA(unit) end
-	end
-	if not skipRaid then for frame in pairs(self.frames) do
-		if type(CompactUnitFrame_UpdateDebuffs) == "function" and SafeFrame(frame) and frame.BigDebuffs and frame:IsVisible() and frame.displayedUnit and frame.optionTable and frame.debuffFrames and UnitGUID(frame.displayedUnit) == guid then
-			CompactUnitFrame_UpdateDebuffs(frame)
-		end
-	end end
-    EndAuraBatch()
+    WithAuraBatch(function()
+    	for unit in pairs(self.Nameplates) do if UnitGUID(unit) == guid then self:UNIT_AURA_NAMEPLATE(unit) end end
+    	for i = 1, #units do
+    		local unit = units[i]
+    		if UnitGUID(unit) == guid then self:UNIT_AURA(unit) end
+    	end
+    	if not skipRaid then for frame in pairs(self.frames) do
+    		if type(CompactUnitFrame_UpdateDebuffs) == "function" and SafeFrame(frame) and frame.BigDebuffs and frame:IsVisible() and frame.displayedUnit and frame.optionTable and frame.debuffFrames and UnitGUID(frame.displayedUnit) == guid then
+    			CompactUnitFrame_UpdateDebuffs(frame)
+    		end
+    	end end
+    end)
 end
 
 -- Keep individual school lockouts. A later, shorter interrupt on a different
@@ -2225,7 +2232,8 @@ function BigDebuffs:ShowBigDebuffs(frame)
 	end
 	local UnitDebuff = self.test and UnitDebuffTest or UnitDebuff
 	local unit = frame.displayedUnit
-	if not self.test and (not UnitGUID(unit) or (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) or
+    local guid = UnitGUID(unit)
+	if not self.test and (not guid or (UnitIsDeadOrGhost and UnitIsDeadOrGhost(unit)) or
 		(UnitIsConnected and not UnitIsConnected(unit))) then HideBigDebuffs(frame) return end
 	local list = frame.bdCandidates
 	if not list then list = {} frame.bdCandidates = list frame.bdCandidatePool = {} end
@@ -2236,7 +2244,7 @@ function BigDebuffs:ShowBigDebuffs(frame)
 	local _, instanceType = IsInInstance()
 	local redirect = raid.redirectBliz or (raid.anchor == "INNER" and not raid.hideBliz)
 	for i = 1, 40 do
-		local name,_,texture,_, dispelType, _, expires, caster, _,_, id = UnitDebuff(unit, i)
+		local name,_,texture,_, dispelType, _, expires, caster, _,_, id = UnitDebuff(unit, i, nil, guid)
 		if not name then break end
 		if id and texture and (expires == nil or (AuraTime(expires) and (expires == 0 or expires > now))) and
 			(self.test or not CompactUnitFrame_UtilIsBossAura or not CompactUnitFrame_UtilIsBossAura(unit, i, nil, false)) then
@@ -2272,7 +2280,6 @@ function BigDebuffs:ShowBigDebuffs(frame)
 			end
 		end
 	end
-	local guid = UnitGUID(unit)
 	local interrupt, interruptPriority, interruptSize
     if not self.test then interrupt, interruptPriority, interruptSize = self:GetVisibleInterrupt(guid, self.GetDebuffPriority, true) end
     if interrupt then big = true; AddCandidate(list, pool, -1, interruptSize, 0, interruptPriority) end
@@ -2296,11 +2303,11 @@ function BigDebuffs:ShowBigDebuffs(frame)
             for i = 1, math.min(#list, max) do
                 local auraIndex = list[i][1]
                 if auraIndex > 0 then
-                    local id = select(11, UnitDebuff(unit, auraIndex))
+                    local id = select(11, UnitDebuff(unit, auraIndex, nil, guid))
                     if id then shown[id] = (shown[id] or 0) + 1 end
                 end
             end
-            if warningSize then local id = select(11, UnitDebuff(unit, warning)); if id then shown[id] = (shown[id] or 0) + 1 end end
+            if warningSize then local id = select(11, UnitDebuff(unit, warning, nil, guid)); if id then shown[id] = (shown[id] or 0) + 1 end end
             for i = 1, #frame.debuffFrames do
                 local native = frame.debuffFrames[i]
                 local index = native.GetID and native:GetID()
@@ -2416,17 +2423,16 @@ function BigDebuffs:UNIT_AURA(unit)
             return addon:GetAuraPriority(id, true)
         end)
     else
+        local _, kind = IsInInstance()
+        local arena = kind == "arena"
         self:UpdateAuraIcon(unit, frame, self.db.profile.unitFrames, function(addon, id)
-            local _, kind = IsInInstance()
-            return addon:GetAuraPriority(id, kind == "arena")
+            return addon:GetAuraPriority(id, arena)
         end)
     end
 end
 
 function BigDebuffs:UpdateAuraIcon(unit, frame, config, priorityFor, auraSide)
-    BeginAuraBatch()
-    self:RenderAuraIcon(unit, frame, config, priorityFor, auraSide)
-    EndAuraBatch()
+    WithAuraBatch(self.RenderAuraIcon, self, unit, frame, config, priorityFor, auraSide)
 end
 -- v6.4 portrait selection: category priority first, then author-marked effects,
 -- no-duration effects and longer remaining time, in aura scan order.
@@ -2948,9 +2954,7 @@ function BigDebuffs:NAME_PLATE_UNIT_ADDED(_, unit, retryRemaining)
 		ReleaseSecondPlate(frame)
 	end
 	frame:UnregisterEvent("UNIT_AURA") -- central GUID dispatcher
-    BeginAuraBatch()
-	self:UNIT_AURA_NAMEPLATE(unit, true)
-    EndAuraBatch()
+    WithAuraBatch(self.UNIT_AURA_NAMEPLATE, self, unit, true)
 end
 -- Optional notification from SweepyBoop; never allocate/reparent on its callback.
 function BigDebuffs:OnSweepyBoopVisibilityChanged(unit, plate)
@@ -3000,10 +3004,10 @@ function BigDebuffs:UNIT_AURA_NAMEPLATE(unit, attached)
     end
 	if config.dualLayout then
 		if not frame.bdSecond or frame.bdSecond.unit ~= unit then self:NAME_PLATE_UNIT_ADDED(nil, unit) return end
-        BeginAuraBatch()
-		self:UpdateAuraIcon(unit, frame, config, self.GetNameplatesPriority, "debuff")
-		self:UpdateAuraIcon(unit, frame.bdSecond, config, self.GetNameplatesPriority, "buff")
-        EndAuraBatch()
+        WithAuraBatch(function()
+    		self:UpdateAuraIcon(unit, frame, config, self.GetNameplatesPriority, "debuff")
+    		self:UpdateAuraIcon(unit, frame.bdSecond, config, self.GetNameplatesPriority, "buff")
+        end)
 	else
 		if frame.bdSecond and frame.bdSecond.unit then ReleaseSecondPlate(frame) end
 		self:UpdateAuraIcon(unit, frame, config, self.GetNameplatesPriority)
