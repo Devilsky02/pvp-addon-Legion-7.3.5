@@ -4406,4 +4406,54 @@ test('AceDBOptions ignores stale active and removed profile selections',function
     end
 end)
 
+test('CallbackHandler queued registrations remain cancellable and replaceable during OnUsed',function()
+    local oldError,oldSecure=geterrorhandler,securecallfunction
+    local reports=0
+    geterrorhandler=function() return function() reports=reports+1 end end
+    securecallfunction=nil
+    for _,entry in ipairs({
+        {"BigDebuffs/libs","UwowCompatLibStub"},
+        {"OmniBar/libs","OmniBarCompatLibStub"},
+        {"sArena/Ace3","sArenaLegionLibStub"},
+    }) do
+        local old=_G[entry[2]]
+        _G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        load(entry[1].."/CallbackHandler-1.0/CallbackHandler-1.0.lua")
+        local target={}
+        local reg=_G[entry[2]]("CallbackHandler-1.0"):New(target)
+        local cancelled,replaced,original,late=0,0,0,0
+        local function stale() original=original+1 end
+        function reg:OnUsed(_,event)
+            if event=="CANCEL" then
+                local current=next(self.events.CANCEL)
+                local other=current=="a" and "b" or "a"
+                target.UnregisterCallback(other,"CANCEL")
+            elseif event=="REPLACE" then
+                local current=next(self.events.REPLACE)
+                local other=current=="a" and "b" or "a"
+                target.RegisterCallback(other,"REPLACE",function() replaced=replaced+1 end)
+                self:Fire("NESTED")
+            end
+        end
+        target.RegisterCallback("nested","NESTED",function()
+            target.RegisterCallback("later","LATE",function() late=late+1 end)
+        end)
+        target.RegisterCallback("driver","DRIVER",function()
+            target.RegisterCallback("a","CANCEL",function() cancelled=cancelled+1 end)
+            target.RegisterCallback("b","CANCEL",function() cancelled=cancelled+1 end)
+            target.RegisterCallback("a","REPLACE",stale)
+            target.RegisterCallback("b","REPLACE",stale)
+        end)
+        local before=reports
+        reg:Fire("DRIVER")
+        eq(reg.recurse,0);eq(reg.insertQueue,nil);eq(reg.flushing,nil);eq(reports,before)
+        reg:Fire("CANCEL");eq(cancelled,1)
+        reg:Fire("REPLACE");eq(original,1);eq(replaced,1)
+        reg:Fire("LATE");eq(late,1)
+        _G[entry[2]]=old
+    end
+    geterrorhandler,securecallfunction=oldError,oldSecure
+end)
+
 print('Integration contracts: '..count..' passed')
