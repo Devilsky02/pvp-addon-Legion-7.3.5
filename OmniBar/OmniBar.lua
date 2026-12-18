@@ -330,7 +330,9 @@ local racialByRace = { Human = 59752, Scourge = 7744, Undead = 7744, Dwarf = 205
 local raceUnits = { "target", "focus", "mouseover", "arena1", "arena2", "arena3", "arena4", "arena5" }
 local function SharedRacialForGUID(bar, guid)
     local observed = bar.observedRacials and bar.observedRacials[guid]
-    if observed then return sharedRacialID[observed] and observed or nil, true end
+    if sharedRacialID[observed] then return observed, true end
+    -- A non-shared racial (e.g. Cannibalize) does not disprove a shared racial.
+    -- Prefer an available race token over that incomplete cast history.
     if UnitRace and guid then
         for _, unit in ipairs(raceUnits) do
             if UnitGUID(unit) == guid and UnitIsPlayer(unit) then
