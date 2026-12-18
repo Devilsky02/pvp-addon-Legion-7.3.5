@@ -3980,4 +3980,54 @@ test('ATT dropdown and toggle reconcile normalized settings after user callbacks
     t.SyncValue=toggleSync;toggleSet(t,true);eq(t.value,false);eq(t.checked,false)
 end)
 
+test('ATT main options grid reserves translated labels, value row and editor spacing',function()
+    local globals={}
+    local layout=aceSlice("ATT/ATT.lua","local function MeasureOptionLabel(label, width)","function ATT:CreateOptions()","local _G=...","return LayoutMainOptions",globals)
+    local function region(text,h)
+        local r={text=text,height=h or 0,points={}}
+        function r:SetWidth(w) self.width=w end
+        function r:SetHeight(h) self.height=h end
+        function r:GetHeight() return self.height end
+        function r:GetStringHeight() return math.ceil(#self.text*7/math.max(1,self.width))*14 end
+        function r:SetWordWrap() end
+        function r:SetNonSpaceWrap() end
+        function r:SetJustifyH() end
+        function r:SetJustifyV() end
+        function r:ClearAllPoints() self.points={} end
+        function r:SetPoint(point,relative,relativePoint,x,y) self.points[point]={x=x,y=y,relative=relative,relativePoint=relativePoint} end
+        return r
+    end
+    local function control(name,text,isSlider)
+        local o=region("",isSlider and 17 or 26)
+        function o:GetName() return name end
+        function o:SetHitRectInsets(l,r,t,b) self.hit={l,r,t,b} end
+        globals[name.."Text"]=region(text)
+        if isSlider then
+            globals[name.."Low"]=region("Minimum")
+            globals[name.."High"]=region("Maximum")
+            o.currentText=region("0.05")
+        end
+        return o
+    end
+    local canvas={}
+    local a=control("a",string.rep("Long translated toggle ",9))
+    local b=control("b","Short")
+    local c=control("c","Sparse third column")
+    local s1=control("s1",string.rep("Translated slider ",7),true)
+    local s2=control("s2","Size",true)
+    local s3=control("s3","Offset",true)
+    local function top(o) return -o.points.TOPLEFT.y end
+    local offset=layout(canvas,{{a,b},{[3]=c}},{{s1,s2},{s3}})
+    eq(top(a),top(b));assert(top(c)>=top(a)+globals.aText.height+12)
+    eq(c.points.TOPLEFT.x,385);assert(a.hit[4]<0)
+    eq(top(s1),top(s2))
+    local s1Bottom=top(s1)+s1:GetHeight()-s1.currentText.points.TOP.y+s1.currentText.height
+    assert(top(s3)-globals.s3Text.height-4>s1Bottom)
+    local s3Bottom=top(s3)+s3:GetHeight()-s3.currentText.points.TOP.y+s3.currentText.height
+    assert(433+offset>=s3Bottom+24)
+    globals.aText.text="Short";globals.s1Text.text="Short"
+    local shortOffset=layout(canvas,{{a,b},{[3]=c}},{{s1,s2},{s3}})
+    assert(shortOffset<=offset);eq(a.hit[4],0)
+end)
+
 print('Integration contracts: '..count..' passed')

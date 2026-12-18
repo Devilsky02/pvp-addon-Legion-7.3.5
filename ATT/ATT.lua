@@ -1872,6 +1872,76 @@ function ATT:FindFrameType()
     self.attachDropdown.doRefresh()
 end
 
+-- Measure the font regions in canvas units before placing adjacent rows.
+local function MeasureOptionLabel(label, width)
+    label:SetWidth(math.max(1, width))
+    label:SetHeight(0)
+    label:SetWordWrap(true)
+    label:SetNonSpaceWrap(true)
+    local height = math.max(14, math.ceil(label:GetStringHeight() or 0))
+    label:SetHeight(height)
+    return height
+end
+
+local function LayoutMainOptions(canvas, toggleRows, sliderRows)
+    local y = 114
+    local columns = {15, 200, 385}
+    for _, row in ipairs(toggleRows) do
+        local height = 0
+        for col, toggle in pairs(row) do
+            local label = _G[toggle:GetName().."Text"]
+            local labelHeight = MeasureOptionLabel(label, 150)
+            local buttonHeight = math.max(24, toggle:GetHeight() or 0)
+            toggle:ClearAllPoints()
+            toggle:SetPoint("TOPLEFT", canvas, "TOPLEFT", columns[col], -y)
+            label:ClearAllPoints()
+            label:SetPoint("TOPLEFT", toggle, "TOPRIGHT", 2, -4)
+            label:SetJustifyH("LEFT")
+            label:SetJustifyV("TOP")
+            toggle:SetHitRectInsets(0, -152, 0, -math.max(0, labelHeight+4-buttonHeight))
+            height = math.max(height, buttonHeight, labelHeight+4)
+        end
+        y = y + height + 8
+    end
+    y = y + 12
+    for _, row in ipairs(sliderRows) do
+        local titleHeight, bodyHeight, limitHeight, valueHeight = 0, 0, 0, 0
+        for _, slider in ipairs(row) do
+            local name = slider:GetName()
+            slider:SetWidth(155)
+            titleHeight = math.max(titleHeight, MeasureOptionLabel(_G[name.."Text"], 165))
+            bodyHeight = math.max(bodyHeight, slider:GetHeight() or 0)
+            limitHeight = math.max(limitHeight, MeasureOptionLabel(_G[name.."Low"], 73), MeasureOptionLabel(_G[name.."High"], 73))
+            if slider.currentText then
+                valueHeight = math.max(valueHeight, MeasureOptionLabel(slider.currentText, 155))
+            end
+        end
+        for col, slider in ipairs(row) do
+            local name = slider:GetName()
+            local title, low, high = _G[name.."Text"], _G[name.."Low"], _G[name.."High"]
+            slider:ClearAllPoints()
+            slider:SetPoint("TOPLEFT", canvas, "TOPLEFT", columns[col]+5, -y-titleHeight-4)
+            title:ClearAllPoints()
+            title:SetPoint("BOTTOM", slider, "TOP", 0, 4)
+            title:SetJustifyH("CENTER")
+            low:ClearAllPoints()
+            low:SetPoint("TOPLEFT", slider, "BOTTOMLEFT", 0, -2)
+            low:SetJustifyH("LEFT")
+            high:ClearAllPoints()
+            high:SetPoint("TOPRIGHT", slider, "BOTTOMRIGHT", 0, -2)
+            high:SetJustifyH("RIGHT")
+            if slider.currentText then
+                slider.currentText:ClearAllPoints()
+                slider.currentText:SetPoint("TOP", slider, "BOTTOM", 0, -limitHeight-4)
+                slider.currentText:SetJustifyH("CENTER")
+            end
+        end
+        y = y + titleHeight + 4 + bodyHeight + 4 + limitHeight + valueHeight + 10
+    end
+    -- Keep the ability editor below the controls, including its dropdown captions.
+    return math.max(0, y + 24 - 433)
+end
+
 function ATT:CreateOptions()
     local panel = SO.AddOptionsPanel("Ability Team Tracker", function() end)
     self.panel = panel
@@ -1908,7 +1978,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.reverseIcons end,
         'getCurrent', function() return db.reverseIcons end,
         'setFunc', function(value) db.reverseIcons = value; self:ApplyAnchorSettings() end)
-    reverseIcons:ClearAllPoints(); reverseIcons:SetPoint("TOPLEFT",canvas,"TOPLEFT",15,-114)
 
     local growLeft = panel:MakeToggle(
         'name', A.L('Крепление слева','Anchor Left'),
@@ -1917,7 +1986,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.growLeft end,
         'getCurrent', function() return db.growLeft end,
         'setFunc', function(value) db.growLeft = value; self:ApplyAnchorSettings(); end)
-    growLeft:ClearAllPoints(); growLeft:SetPoint("TOPLEFT",canvas,"TOPLEFT",15,-144)
 
     local growDown = panel:MakeToggle(
         'name', A.L('Крепление снизу','Anchor Down'),
@@ -1926,7 +1994,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.horizontal end,
         'getCurrent', function() return db.horizontal end,
         'setFunc', function(value) db.horizontal = value; self:ApplyAnchorSettings();  end)
-    growDown:ClearAllPoints(); growDown:SetPoint("TOPLEFT",canvas,"TOPLEFT",15,-174)
 
     local scale = panel:MakeSlider(
         'name', A.L('Масштаб','Scale'),
@@ -1941,7 +2008,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.scale) or 1 end,
         'setFunc', function(value) if value ~= db.scale then db.scale = tonumber(string.format("%.2f",value)); ATTIcons:SetScale(db.scale or 1) end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.2f",value)) end)
-    scale:ClearAllPoints(); scale:SetPoint("TOPLEFT",canvas,"TOPLEFT",20,-268)
 
     local iconRows = panel:MakeSlider(
         'name', A.L('Иконок в ряду','Icon Rows'),
@@ -1956,12 +2022,11 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.IconRows) or 1 end,
         'setFunc', function(value) if value ~= db.IconRows then db.IconRows = tonumber(string.format("%.1d",value)); self:UpdateIcons(); end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    iconRows:ClearAllPoints(); iconRows:SetPoint("TOPLEFT",canvas,"TOPLEFT",210,-268)
 
     local raidGroupSize = panel:MakeSlider(
         'name', A.L('Размер группы','Raid Group Size'),
         'description', A.L('Количество участников','Adjust raid group size'),
-        'minText', 'Hide',
+        'minText', A.L('Скрыть','Hide'),
         'maxText', '40',
         'minValue', 0,
         'maxValue', 40,
@@ -1971,7 +2036,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.raidGroupSize) or 5 end,
         'setFunc', function(value) if value ~= db.raidGroupSize then db.raidGroupSize = tonumber(string.format("%.1d",value)); self:EnqueueInspect(true) self:UpdateIcons(); end  end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    raidGroupSize:ClearAllPoints(); raidGroupSize:SetPoint("TOPLEFT",canvas,"TOPLEFT",400,-268)
 
     local offsetX = panel:MakeSlider(
         'name', A.L('Смещение X','Anchor Offset X'),
@@ -1986,7 +2050,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.offsetX) or 0 end,
         'setFunc', function(value) if value ~= db.offsetX then db.offsetX = tonumber(value); self:UpdatePositions() end end,
         'currentTextFunc', function(value) return tonumber(value); end)
-    offsetX:ClearAllPoints(); offsetX:SetPoint("TOPLEFT",canvas,"TOPLEFT",20,-328)
 
     local offsetY = panel:MakeSlider(
         'name', A.L('Смещение Y','Anchor Offset Y'),
@@ -2001,7 +2064,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.offsetY) or 0 end,
         'setFunc', function(value) if value ~= db.offsetY then db.offsetY = tonumber(value); self:UpdatePositions() end end,
         'currentTextFunc', function(value) return tonumber(value); end)
-    offsetY:ClearAllPoints(); offsetY:SetPoint("TOPLEFT",canvas,"TOPLEFT",210,-328)
 
     local iconOffsetX = panel:MakeSlider(
         'name', A.L('Между рядами','Rows spacing'),
@@ -2016,7 +2078,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.iconOffsetX) or 5 end,
         'setFunc', function(value) if value ~= db.iconOffsetX then db.iconOffsetX = tonumber(string.format("%.1d",value)); self:UpdateIcons(); end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    iconOffsetX:ClearAllPoints(); iconOffsetX:SetPoint("TOPLEFT",canvas,"TOPLEFT",400,-328)
 
     local iconOffsetY = panel:MakeSlider(
         'name', A.L('Между иконками','Icons spacing'),
@@ -2031,7 +2092,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.iconOffsetY) or 2 end,
         'setFunc', function(value) if value ~= db.iconOffsetY then db.iconOffsetY = tonumber(string.format("%.1d",value)); self:UpdateIcons(); end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    iconOffsetY:ClearAllPoints(); iconOffsetY:SetPoint("TOPLEFT",canvas,"TOPLEFT",20,-388)
 
     local lock = panel:MakeToggle(
         'name', A.L('Скрыть якоря','Hide Anchors'),
@@ -2040,7 +2100,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.lock end,
         'getCurrent', function() return db.lock end,
         'setFunc', function(value) db.lock = value; self:ApplyAnchorSettings() end)
-    lock:ClearAllPoints(); lock:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-114)
 
     local glow = panel:MakeToggle(
         'name', A.L('Свечение','Glow Icons'),
@@ -2049,7 +2108,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.glow end,
         'getCurrent', function() return db.glow end,
         'setFunc', function(value) db.glow = value;  self:UpdateIcons(); end)
-    glow:ClearAllPoints(); glow:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-144)
 
     local showIconBorders = panel:MakeToggle(
         'name', A.L('Рамки иконок','Draw Borders'),
@@ -2058,7 +2116,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.showIconBorders end,
         'getCurrent', function() return db.showIconBorders end,
         'setFunc', function(value) db.showIconBorders = value;  self:UpdateIcons(); end)
-    showIconBorders:ClearAllPoints(); showIconBorders:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-174)
 
     local castFlash = panel:MakeToggle(
         'name', GetLocale()=='ruRU' and 'Вспышка при касте' or 'Cast Flash',
@@ -2070,7 +2127,6 @@ function ATT:CreateOptions()
             db.castFlash = value
             if not value then for _,anchor in ipairs(anchors) do for _,icon in ipairs(anchor.icons) do stopCastFlash(icon) end end end
         end)
-    castFlash:ClearAllPoints(); castFlash:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-204)
 
     local showSelf = panel:MakeToggle(
         'name', A.L('Свои иконки','Show Self'),
@@ -2079,7 +2135,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.showSelf end,
         'getCurrent', function() return db.showSelf end,
         'setFunc', function(value) db.showSelf = value; self:InspectPlayer() self:UpdateIcons() end)
-    showSelf:ClearAllPoints(); showSelf:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-114)
 
     local showTooltip = panel:MakeToggle(
         'name', A.L('Подсказки','Show Tooltip'),
@@ -2088,7 +2143,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.showTooltip end,
         'getCurrent', function() return db.showTooltip end,
         'setFunc', function(value) db.showTooltip = value; self:UpdateIcons(); end)
-    showTooltip:ClearAllPoints(); showTooltip:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-144)
 
     local hidden = panel:MakeToggle(
         'name', A.L('Только кулдауны','Hidden Mode'),
@@ -2097,7 +2151,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.hidden end,
         'getCurrent', function() return db.hidden end,
         'setFunc', function(value) db.hidden = value;  self:UpdateIcons(); end)
-    hidden:ClearAllPoints(); hidden:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-174)
 
     local dampening = panel:MakeToggle(
         'name', A.L('Ослабление','Show Dampening'),
@@ -2106,15 +2159,20 @@ function ATT:CreateOptions()
         'getFunc', function() return db.dampening end,
         'getCurrent', function() return db.dampening end,
         'setFunc', function(value) db.dampening = value; ATT:UNIT_AURA("player"); self:Dampening(); end)
-    dampening:ClearAllPoints(); dampening:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-204)
 
-    for _,toggle in ipairs({reverseIcons,growLeft,growDown,lock,glow,showIconBorders,castFlash,showSelf,showTooltip,hidden,dampening}) do
-        local label=_G[toggle:GetName().."Text"]
-        label:SetWidth(150);label:SetHeight(28);label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE")
-        toggle:SetHitRectInsets(0,-150,0,0)
-    end
+    panel.editorOffset = LayoutMainOptions(canvas, {
+        {reverseIcons, lock, showSelf},
+        {growLeft, glow, showTooltip},
+        {growDown, showIconBorders, hidden},
+        {[2]=castFlash,[3]=dampening},
+    }, {
+        {scale, iconRows, raidGroupSize},
+        {offsetX, offsetY, iconOffsetX},
+        {iconOffsetY},
+    })
+    canvas:SetHeight(862 + panel.editorOffset)
     local version=canvas:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r22 · Legion 7.3.5")
+    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r23 · Legion 7.3.5")
     self:CreateAbilityEditor();fit()
 end
 
@@ -2306,6 +2364,7 @@ end
 function ATT:CreateAbilityEditor()
     local panel = self.panel
     local canvas=panel.contentParent
+    local editorOffset = panel.editorOffset or 0
     panel:Hide()
     local btns, btns2, convbtns = {}, {}, {}
     self.btns, self.btns2, self.convbtns = btns , btns2, convbtns
@@ -2345,11 +2404,11 @@ function ATT:CreateAbilityEditor()
 
     self.scrollframe = child
     scrollframe:SetSize(252,226)
-    scrollframe:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-485)
+    scrollframe:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-485-editorOffset)
 
     self.scrollframe2 = child2
     scrollframe2:SetSize(250,226)
-    scrollframe2:SetPoint("TOPLEFT",canvas,"TOPLEFT",305,-485)
+    scrollframe2:SetPoint("TOPLEFT",canvas,"TOPLEFT",305,-485-editorOffset)
     local pvpTitle=scrollframe2:CreateFontString(nil,"ARTWORK","GameFontNormal");pvpTitle:SetPoint("BOTTOMLEFT",scrollframe2,"TOPLEFT",0,3);pvpTitle:SetText(A.L("PvP-таланты","PvP Talents"))
     local regularTitle=scrollframe:CreateFontString(nil,"ARTWORK","GameFontNormal");regularTitle:SetPoint("BOTTOMLEFT",scrollframe,"TOPLEFT",0,3);regularTitle:SetText(A.L("Способности и таланты","Abilities and talents"))
 
@@ -2384,7 +2443,7 @@ function ATT:CreateAbilityEditor()
             db.classSelected = value
             ATT:UpdateScrollBar()
         end)
-    dropdown:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-433)
+    dropdown:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-433-editorOffset)
     MSA_DropDownMenu_SetWidth(dropdown,170)
     child.dropdown = dropdown
 
@@ -2404,7 +2463,7 @@ function ATT:CreateAbilityEditor()
             db.specSelected = tostring(value)
             ATT:UpdateScrollBar()
         end)
-    dropdown2:SetPoint("TOPLEFT",canvas,"TOPLEFT",305,-433)
+    dropdown2:SetPoint("TOPLEFT",canvas,"TOPLEFT",305,-433-editorOffset)
     MSA_DropDownMenu_SetWidth(dropdown2,170)
     child.dropdown2 = dropdown2;self.classDropdown=dropdown;self.specDropdown=dropdown2
 
@@ -2448,7 +2507,7 @@ function ATT:CreateAbilityEditor()
             option(nil,A.L("Показывать готовый медальон","Show ready medallion"),db.showMedallionReady,function(v) db.showMedallionReady=v end)
             childiF:SetHeight(#btn*36)
         end)
-    showTrinkets:ClearAllPoints();showTrinkets:SetSize(124,30);showTrinkets:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-734)
+    showTrinkets:ClearAllPoints();showTrinkets:SetSize(124,30);showTrinkets:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-734-editorOffset)
 
     local selectRacials = panel:MakeButton(
         'name', A.L('Расовые','Racials'),
@@ -2498,10 +2557,10 @@ function ATT:CreateAbilityEditor()
             end
             childiF:SetHeight(math.max(1,#btn*32))
         end)
-    selectRacials:ClearAllPoints();selectRacials:SetSize(124,30);selectRacials:SetPoint("TOPLEFT",canvas,"TOPLEFT",156,-734)
+    selectRacials:ClearAllPoints();selectRacials:SetSize(124,30);selectRacials:SetPoint("TOPLEFT",canvas,"TOPLEFT",156,-734-editorOffset)
 
     local testButton=panel:MakeButton('name',A.L('Тест','Test'),'newsize',true,'description',A.L('Тестовое отображение иконок','Preview ATT icons'),'func',function() ATT:TestMode() end)
-    testButton:ClearAllPoints();testButton:SetSize(124,30);testButton:SetPoint("TOPLEFT",canvas,"TOPLEFT",300,-734)
+    testButton:ClearAllPoints();testButton:SetSize(124,30);testButton:SetPoint("TOPLEFT",canvas,"TOPLEFT",300,-734-editorOffset)
 
     local abilityeditor = panel:MakeButton(
         'name', A.L('Свои заклинания','Ability Editor'),
@@ -2587,7 +2646,7 @@ function ATT:CreateAbilityEditor()
                 end)
             removebutton:SetPoint("LEFT",addbutton,"RIGHT",5,0)
         end)
-    abilityeditor:ClearAllPoints();abilityeditor:SetSize(124,30);abilityeditor:SetPoint("TOPLEFT",canvas,"TOPLEFT",444,-734)
+    abilityeditor:ClearAllPoints();abilityeditor:SetSize(124,30);abilityeditor:SetPoint("TOPLEFT",canvas,"TOPLEFT",444,-734-editorOffset)
 
     local selectVisibility = panel:MakeButton(
         'name', A.L('Зоны','Visibility Tab'),
@@ -2631,7 +2690,7 @@ function ATT:CreateAbilityEditor()
             end
             childiF:SetHeight(math.max(1,#btn*32))
         end)
-    selectVisibility:ClearAllPoints();selectVisibility:SetSize(124,30);selectVisibility:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-775)
+    selectVisibility:ClearAllPoints();selectVisibility:SetSize(124,30);selectVisibility:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-775-editorOffset)
 
     local showProfiles = panel:MakeButton(
         'name', A.L('Профили','Profiles Tab'),
@@ -2686,7 +2745,7 @@ function ATT:CreateAbilityEditor()
                 GameTooltip:SetText(A.L("Сбросить все настройки и профили","Reset all settings and profiles")) end)
             reset:SetScript('OnLeave', function() GameTooltip:ClearLines()  GameTooltip:Hide() end)
         end)
-    showProfiles:ClearAllPoints();showProfiles:SetSize(124,30);showProfiles:SetPoint("TOPLEFT",canvas,"TOPLEFT",156,-775)
+    showProfiles:ClearAllPoints();showProfiles:SetSize(124,30);showProfiles:SetPoint("TOPLEFT",canvas,"TOPLEFT",156,-775-editorOffset)
 
 end
 
