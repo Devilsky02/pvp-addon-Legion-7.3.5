@@ -988,7 +988,9 @@ function OmniBar_CooldownFinish(self, force)
     if bar.refreshingIcons or not icon.active or not self.finish or (bar.testing and not icon.testPreview) then return end
     force = force == true
     local now, finish = GetTime(), self.finish
-    if not force and now + 0.05 < finish then return end
+    -- Early native finish callbacks must not grant a charge before its deadline.
+    -- The periodic expiry sweep handles a callback that arrives too soon.
+    if not force and now < finish then return end
     -- Model-owned cooldowns have one authoritative recharge clock. The legacy
     -- counter remains only for racials/shared lockouts and test previews.
     local state = not bar.testing and bar.enemyState and bar.enemyState[icon.sourceGUID]
