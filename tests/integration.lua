@@ -3889,4 +3889,41 @@ test('Suite AceGUI section headings and inline group titles reserve wrapped heig
     end
 end)
 
+test('ATT ability editor measures localized rows and reserves order button space',function()
+    local layout=aceSlice("ATT/ATT.lua","local function LayoutAbilityRow(button, width, orderbtn)","local function CreateListButton(parent,index)","","return LayoutAbilityRow")
+    local label={text="",width=1}
+    function label:SetWidth(w) self.width=w end
+    function label:SetHeight(h) self.height=h end
+    function label:GetStringHeight() return math.ceil(#self.text*7/math.max(1,self.width))*14 end
+    local b={Text=label,SetHeight=function(self,h) self.height=h end,SetHitRectInsets=function(self,_,r) self.hit=r end}
+    local order={ClearAllPoints=function() end,SetPoint=function(self,_,_,_,x) self.x=x end}
+    label.text=string.rep("Localized ability ",8)
+    local h=layout(b,252,order)
+    eq(label.width,154);eq(order.x,160);eq(b.hit,-156);assert(h>32);eq(b.height,h)
+    assert(2+24+order.x+62<=252)
+    local pvpHeight=layout(b,250)
+    eq(label.width,218);assert(pvpHeight<h)
+    label.text="Short"
+    eq(layout(b,252,order),32);eq(b.height,32)
+end)
+
+test('ATT preserves a valid selected specialization when reselecting class and normalizes saved IDs',function()
+    local a={specs={MAGE={62,63,64},WARRIOR={71,72,73}},specOwner={[62]="MAGE",[63]="MAGE",[64]="MAGE",[71]="WARRIOR",[72]="WARRIOR",[73]="WARRIOR"}}
+    local db={classSelected="MAGE",specSelected="63"}
+    local src=read("ATT/ATT.lua")
+    local first=assert(src:find("            local specs = A.specs[value]",1,true))
+    local last=assert(src:find("            ATT:UpdateScrollBar()",first,true))
+    local choose=assert(loadstring("local A,db,value=...\n"..src:sub(first,last-1)))
+    choose(a,db,"MAGE");eq(db.specSelected,"63")
+    choose(a,db,"WARRIOR");eq(db.specSelected,"71")
+    choose(a,db,"UNKNOWN");eq(db.classSelected,"WARRIOR")
+    db.specSelected="63";choose(a,db,"WARRIOR");eq(db.specSelected,"71")
+    first=assert(src:find('    if not A.specs[db.classSelected]',1,true))
+    last=assert(src:find("\nend",first,true))
+    local normalize=assert(loadstring("local A,db=...\n"..src:sub(first,last-1)))
+    db.classSelected="MAGE";db.specSelected=63;normalize(a,db);eq(db.specSelected,"63")
+    db.specSelected=71;normalize(a,db);eq(db.specSelected,"62")
+    db.classSelected="UNKNOWN";normalize(a,db);eq(db.classSelected,"WARRIOR");eq(db.specSelected,"71")
+end)
+
 print('Integration contracts: '..count..' passed')
