@@ -6060,4 +6060,48 @@ test('sArena uses matching BigDebuffs interrupt duration only with confirmed liv
     BigDebuffs=nil
 end)
 
+test('FrameSort sArena containers keep spacing and restoration bound to their original owner',function()
+    local previous=sArena
+    local locked=false
+    local a={WoW={Frame={ContainerType={EnemyArena=1},LayoutType={Hard=1}},Events={},Api={InCombatLockdown=function() return locked end}},
+        Providers={All={}},Language={LuaEx={SafeGet=function(_,v,keys) for _,k in ipairs(keys) do if type(v)~='table' then return end;v=v[k] end;return v end}},
+        Logging={Log={Error=function() end,Bug=function() end}}}
+    local function owner(gap,direction)
+        local settings={spacing=gap,growthDirection=direction}
+        return {db={profile={currentLayout='BlizzArena',layoutSettings={BlizzArena=settings}}},
+            UpdateFrameSettings=function(self,s) eq(s,settings);self.restores=(self.restores or 0)+1 end}
+    end
+    local first,second=owner(12,3),owner(40,4)
+    sArena=first;load('FrameSort/Providers/sArena.lua','FrameSort',a)
+    local provider=a.Providers.sArena
+    local old=provider:Containers()[1];old.PostSort()
+    locked=true;eq(old.RestoreSort(),false);eq(first.restores,nil)
+    locked=false;sArena=second
+    local current=provider:Containers()[1]
+    eq(old.Frame,first);eq(old.Spacing().Horizontal,12);eq(old.GrowthDirection(),3)
+    eq(current.Frame,second);eq(current.Spacing().Horizontal,40);eq(current.GrowthDirection(),4)
+    old.PostSort();eq(current.RestoreSort(),false)
+    current.PostSort();eq(old.RestoreSort(),false);eq(second.restores,nil)
+    eq(current.RestoreSort(),true);eq(second.restores,1);eq(first.restores,nil)
+    eq(current.RestoreSort(),false)
+    sArena=previous
+end)
+
+test('FrameSort sArena restore failures remain retryable and recursive restores are rejected',function()
+    local previous=sArena
+    local errors,attempts=0,0
+    local settings={spacing=20,growthDirection=1}
+    local a={WoW={Frame={ContainerType={EnemyArena=1},LayoutType={Hard=1}},Events={},Api={InCombatLockdown=function() return false end}},
+        Providers={All={}},Language={LuaEx={SafeGet=function(_,v,keys) for _,k in ipairs(keys) do if type(v)~='table' then return end;v=v[k] end;return v end}},
+        Logging={Log={Error=function() errors=errors+1 end,Bug=function() end}}}
+    local container
+    sArena={db={profile={currentLayout='BlizzArena',layoutSettings={BlizzArena=settings}}},
+        UpdateFrameSettings=function(self,s) attempts=attempts+1;eq(s,settings);eq(container.RestoreSort(),false);if attempts==1 then error('injected restore failure') end end}
+    load('FrameSort/Providers/sArena.lua','FrameSort',a)
+    container=a.Providers.sArena:Containers()[1];container.PostSort()
+    eq(container.RestoreSort(),false);eq(errors,1);eq(attempts,1)
+    eq(container.RestoreSort(),true);eq(attempts,2);eq(container.RestoreSort(),false)
+    sArena=previous
+end)
+
 print('Integration contracts: '..count..' passed')

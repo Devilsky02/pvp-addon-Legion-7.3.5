@@ -10,9 +10,9 @@ local sortCallbacks = {}
 local wow = addon.WoW.Api
 local restoring, sortedOwner
 local hooks = setmetatable({}, { __mode = "k" })
-local function LayoutSettings()
-    local layout = fsLuaEx:SafeGet(sArena, { "db", "profile", "currentLayout" }) or "BlizzArena"
-    return fsLuaEx:SafeGet(sArena, { "db", "profile", "layoutSettings", layout })
+local function LayoutSettings(owner)
+    local layout = fsLuaEx:SafeGet(owner, { "db", "profile", "currentLayout" }) or "BlizzArena"
+    return fsLuaEx:SafeGet(owner, { "db", "profile", "layoutSettings", layout })
 end
 
 fsProviders.sArena = M
@@ -68,34 +68,40 @@ function M:Containers()
         return {}
     end
 
+    local owner = sArena
+    if sortedOwner and sortedOwner ~= owner then sortedOwner = nil end
     ---@type FrameContainer
     local arena = {
-        Frame = sArena,
+        Frame = owner,
         Type = fsFrame.ContainerType.EnemyArena,
         LayoutType = fsFrame.LayoutType.Hard,
         AnchorPoint = "CENTER",
         Spacing = function()
-            local settings = LayoutSettings()
+            local settings = LayoutSettings(owner)
             local gap = settings and tonumber(settings.spacing) or 20
             return { Horizontal = gap, Vertical = gap }
         end,
         -- This port uses four growth directions and a center anchor.
         GrowthDirection = function()
-            local settings = LayoutSettings()
+            local settings = LayoutSettings(owner)
             return settings and tonumber(settings.growthDirection) or 1
         end,
-        PostSort = function() sortedOwner = sArena end,
+        PostSort = function()
+            if sArena == owner then sortedOwner = owner end
+        end,
         RestoreSort = function()
-            if sortedOwner ~= sArena then return false end
-            local settings = LayoutSettings()
-            if not settings or type(sArena.UpdateFrameSettings) ~= "function" then return false end
+            if sArena ~= owner or sortedOwner ~= owner then return false end
+            local settings = LayoutSettings(owner)
+            if not settings or type(owner.UpdateFrameSettings) ~= "function" then return false end
             if wow.InCombatLockdown() then return false end
-            restoring = true
-            local ok, err = pcall(sArena.UpdateFrameSettings, sArena, settings)
-            restoring = false
+            if restoring == owner then return false end
+            local previousRestoring = restoring
+            restoring = owner
+            local ok, err = pcall(owner.UpdateFrameSettings, owner, settings)
+            restoring = previousRestoring
             if not ok then fsLog:Error("sArena layout restore failed: %s", tostring(err)); return false end
-            sortedOwner = nil
-            return true
+            if sortedOwner == owner then sortedOwner = nil end
+            return sArena == owner
         end,
     }
 
@@ -112,7 +118,7 @@ function M:Init()
     if previous and previous.method == owner.UpdateFrameSettings then return end
     local record = {}
     local ok, err = pcall(wow.hooksecurefunc, owner, "UpdateFrameSettings", function()
-        if restoring or sArena ~= owner or hooks[owner] ~= record or owner.UpdateFrameSettings ~= record.method then return end
+        if restoring == owner or sArena ~= owner or hooks[owner] ~= record or owner.UpdateFrameSettings ~= record.method then return end
         sortedOwner = nil
         RequestSort("sArena layout changed")
     end)
