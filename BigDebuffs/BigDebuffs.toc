@@ -1,7 +1,7 @@
 ## Interface: 70300
 ## Title: BigDebuffs
 ## Notes: Increases the debuff size of crowd control effects on the Blizzard raid frames
-## Version: v7.9-7.3.5-UWoW-RC60-PlateBinding
+## Version: v7.9-7.3.5-UWoW-RC61-SwipeOmniCC
 ## Notes-ruRU: Увеличивает значки важных эффектов контроля на стандартных рамках и портретах
 ## Author: Jordon
 ## DefaultState: Enabled

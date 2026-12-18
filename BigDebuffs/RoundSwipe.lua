@@ -2,12 +2,16 @@
 local addonName, ns = ...
 local R = {}; ns.RoundSwipe = R
 local active = {}
+local elapsed = 0
 local driver = CreateFrame("Frame", nil, UIParent); driver:Hide()
 local prefix = "Interface\\AddOns\\"..addonName.."\\Media\\RoundSwipe"
 local function stop(frame)
     active[frame] = nil
-    if frame.roundSwipe then frame.roundSwipe:Hide() end
-    if not next(active) then driver:Hide() end
+    if frame.roundSwipe and frame.roundSwipe:IsShown() then frame.roundSwipe:Hide() end
+    if not next(active) then
+        elapsed = 0
+        if driver:IsShown() then driver:Hide() end
+    end
 end
 local function paint(frame, now)
     local expires, duration = frame.cdExpires, frame.cdDuration
@@ -23,7 +27,8 @@ local function paint(frame, now)
         tex:SetTexCoord((x+1.5)/512,(x+62.5)/512,(y+1.5)/512,(y+62.5)/512)
         frame.bdRoundStep = step
     end
-    tex:Show(); active[frame] = true
+    if not tex:IsShown() then tex:Show() end
+    active[frame] = true
 end
 function R.SetMode(frame, round)
     frame.roundPortrait = not not round
@@ -64,10 +69,10 @@ function R.SetMode(frame, round)
 end
 function R.Update(frame)
     if not frame.roundPortrait or not frame.roundSwipe then stop(frame); return end
-    paint(frame,GetTime()); if active[frame] then driver:Show() end
+    paint(frame,GetTime())
+    if active[frame] and not driver:IsShown() then elapsed = 0; driver:Show() end
 end
 R.Stop = stop
-local elapsed = 0
 driver:SetScript("OnUpdate",function(_,dt)
     elapsed = elapsed + dt; if elapsed < 1/30 then return end; elapsed=0
     local now = GetTime(); for frame in pairs(active) do paint(frame,now) end
