@@ -140,6 +140,13 @@ function sArenaFrameMixin:FindRacial(event, spellID, isSource)
         local isAdaptation = spellID == 195901 or spellID == 214027
         local observed = self.trinketObservedCast
         local elapsed = now - (self.trinketObservedAt or -math.huge)
+        -- Match OmniBar's conservative observation policy: a repeated
+        -- Adaptation lockout aura is not another activation, and cannot
+        -- replace a separately observed longer Gladiator's Medallion.
+        if isAdaptation and elapsed >= 0 then
+            if observed == 208683 and (self.trinketFallbackEnd or 0) > now + 60 then return end
+            if adaptation[observed] and elapsed < 60 then return end
+        end
         -- A lockout aura and its accompanying Honorable Medallion cast are
         -- one event. The aura is stronger evidence than an ambiguous cast ID.
         if isAdaptation and observed == 195710 and elapsed < 1 then
