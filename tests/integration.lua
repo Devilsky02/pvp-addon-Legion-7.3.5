@@ -4903,4 +4903,74 @@ test('BigDebuffs extra buffs reuse visibility decisions without merging identica
     eq(frame.bdBuffVisibilityCache[20],true)
 end)
 
+test('BigDebuffs roster refresh shares aura rows across aliases and respects combat attachment rules',function()
+    local reads,version=0,1
+    local identities={player="P",target="A",party1="A",raid1="A",raid2="P"}
+    local function guid(unit) return identities[unit] end
+    local function reader(unit,index)
+        reads=reads+1
+        if index==1 then return identities[unit]..version end
+    end
+    local batch,buff,depth=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local RawUnitDebuff, RawUnitBuff = UnitDebuff, UnitBuff","local unitKeys, unitSlots",
+        "local UnitDebuff,UnitBuff,UnitGUID=...;local wipe=function(t) for k in pairs(t) do t[k]=nil end end",
+        "return WithAuraBatch,UnitBuff,function() return auraDepth end",reader,reader,guid)
+    local combat,show=false,true
+    local attaches,hides,refreshes=0,0,0
+    local observed={}
+    local bd={active=true,lastShowInRaids=true,UnitFrames={party1={}},frames={}}
+    function bd:ShowInRaids() return show end
+    function bd:Refresh() refreshes=refreshes+1 end
+    function bd:AttachUnitFrame(unit) eq(unit,"party1");attaches=attaches+1 end
+    function bd:UNIT_AURA(unit)
+        batch(function() observed[unit]=buff(unit,1) end)
+    end
+    for _,unit in ipairs({"raid1","raid2"}) do
+        bd.frames[{displayedUnit=unit,optionTable={},debuffFrames={},IsVisible=function() return true end}]=true
+    end
+    bd.frames[{displayedUnit="raid3",optionTable={},debuffFrames={},IsVisible=function() return false end}]=true
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:UNIT_AURA_ALL_UNITS()","function BigDebuffs:OnDisable()",
+        "local BigDebuffs,WithAuraBatch,InCombatLockdown,HideUnitFrame,CompactUnitFrame_UpdateDebuffs=...;local units={'player','target','party1'};local unitKeys={player='player',target='target',party1='party'};local SafeFrame=function() return true end",
+        "",bd,batch,function() return combat end,function(frame) eq(frame,bd.UnitFrames.party1);hides=hides+1 end,
+        function(frame) batch(function() observed[frame.displayedUnit]=buff(frame.displayedUnit,1) end) end)
+    bd:UNIT_AURA_ALL_UNITS()
+    eq(reads,2);eq(depth(),0);eq(hides,1);eq(attaches,1)
+    eq(observed.target,"A1");eq(observed.party1,"A1");eq(observed.raid1,"A1");eq(observed.raid2,"P1");eq(observed.raid3,nil)
+    combat=true;version=2;bd:UNIT_AURA_ALL_UNITS()
+    eq(reads,4);eq(depth(),0);eq(hides,1);eq(attaches,2);eq(observed.raid1,"A2")
+    show=false;bd:UNIT_AURA_ALL_UNITS();eq(refreshes,1);eq(reads,4)
+    eq(bd.lastShowInRaids,false)
+    bd.active=false;bd:UNIT_AURA_ALL_UNITS();eq(reads,4);eq(attaches,2)
+end)
+
+test('BigDebuffs UNIT_AURA queue coalesces GUID aliases and ignores recycled tokens and stale callbacks',function()
+    local identities={target="A",focus="A",party1="B",nameplate1="A",raid1="A",raid2="B"}
+    local pending,calls={},{}
+    local function hit(unit) calls[unit]=(calls[unit] or 0)+1 end
+    local bd={active=true,Nameplates={nameplate1={}},nameplateTokens={nameplate1=true},frames={}}
+    function bd:UNIT_AURA(unit) hit(unit) end
+    function bd:UNIT_AURA_NAMEPLATE(unit) hit(unit) end
+    for _,unit in ipairs({"raid1","raid2"}) do
+        bd.frames[{displayedUnit=unit,unit=unit,BigDebuffs={},optionTable={},debuffFrames={},buffFrames={},IsVisible=function() return true end}]=true
+    end
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:FlushAuraEvents(queue)","-- Keep individual school lockouts.",
+        "local BigDebuffs,UnitGUID,C_Timer,CompactUnitFrame_UpdateDebuffs,CompactUnitFrame_UpdateBuffs=...;local units={'target','focus','party1'};local unitKeys={target=true,focus=true,party1=true};local SafeFrame=function() return true end;local WithAuraBatch=function(fn) fn() end",
+        "",bd,function(unit) return identities[unit] end,{After=function(delay,fn) eq(delay,0);pending[#pending+1]=fn end},
+        function(frame) hit(frame.displayedUnit) end,function(frame) hit(frame.displayedUnit..'buff') end)
+    bd:AuraEvent(nil,"target");bd:AuraEvent(nil,"focus");bd:AuraEvent(nil,"target")
+    eq(#pending,1)
+    identities.nameplate1="C"
+    table.remove(pending,1)()
+    eq(calls.target,1);eq(calls.focus,1);eq(calls.raid1,1);eq(calls.raid1buff,1)
+    eq(calls.nameplate1,nil);eq(calls.party1,nil);eq(calls.raid2,nil)
+    calls={}
+    bd:AuraEvent(nil,"raid2");table.remove(pending,1)()
+    eq(calls.party1,1);eq(calls.raid2,nil);eq(calls.raid2buff,nil)
+    calls={}
+    bd:AuraEvent(nil,"target");local old=table.remove(pending,1)
+    bd.pendingAuraGUIDs=nil
+    bd:AuraEvent(nil,"party1");local current=table.remove(pending,1)
+    old();eq(next(calls),nil);current();eq(calls.party1,1);eq(calls.raid2,1)
+end)
+
 print('Integration contracts: '..count..' passed')
