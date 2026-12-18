@@ -96,7 +96,7 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID, timestamp)
             end
         end
         -- BROKEN events may carry the breaker rather than the original caster.
-        if not active[key] and (combatEvent ~= "SPELL_AURA_REMOVED" or not sourceGUID) then
+        if combatEvent ~= "SPELL_AURA_REMOVED" or not sourceGUID then
             local prefix, match = tostring(spellID) .. ":", nil
             for k in pairs(active) do
                 if k:sub(1, #prefix) == prefix then
@@ -132,19 +132,31 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID, timestamp)
     if not frame.drEnd then wipe(active); frame.severity = 1; frame.lastApplied = nil; frame.lastControlEnd = nil; frame.applicationStamps = nil end
     local appliedStamp = frame.applicationStamps and frame.applicationStamps[key]
     if active[key] and type(timestamp) == "number" and appliedStamp and timestamp <= appliedStamp then return end
-    local auraRemaining = 0
+    local auraRemaining, matches, fallback, exactMatches, exact = 0, 0, 0, 0, 0
     for i = 1, (UnitExists(self.unit) and 40 or 0) do
         local _, _, _, _, _, duration, expires, caster, _, _, auraSpellID = UnitAura(self.unit, i, "HARMFUL")
         if not auraSpellID then break end
-        if auraSpellID == spellID and (not sourceGUID or not caster or UnitGUID(caster) == sourceGUID) then
+        if auraSpellID == spellID then
+            matches = matches + 1
+            local guid = caster and UnitGUID(caster)
+            local remaining = 0
             if type(expires) == "number" and expires > currTime and expires < math.huge then
-                auraRemaining = expires - currTime
+                remaining = expires - currTime
             elseif (expires == nil or expires == 0) and type(duration) == "number" and duration > 0 and duration < math.huge then
-                auraRemaining = duration
+                remaining = duration
             end
-            break
+            if sourceGUID and guid == sourceGUID then
+                exactMatches = exactMatches + 1
+                exact = remaining
+            elseif not sourceGUID or not guid then
+                fallback = remaining
+            end
         end
     end
+    -- A positively identified caster wins over an earlier ambiguous aura.
+    -- A duration without source attribution is usable only for a unique aura.
+    if exactMatches == 1 then auraRemaining = exact
+    elseif exactMatches == 0 and matches == 1 then auraRemaining = fallback end
     local previous = active[key]
     local last = frame.lastApplied and frame.lastApplied[key]
     if previous and previous <= currTime and combatEvent == "SPELL_AURA_APPLIED" and (not last or currTime - last > 0.1) then previous = nil end
