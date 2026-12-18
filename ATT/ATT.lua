@@ -1978,7 +1978,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.reverseIcons end,
         'getCurrent', function() return db.reverseIcons end,
         'setFunc', function(value) db.reverseIcons = value; self:ApplyAnchorSettings() end)
-    reverseIcons:ClearAllPoints(); reverseIcons:SetPoint("TOPLEFT",canvas,"TOPLEFT",15,-114)
 
     local growLeft = panel:MakeToggle(
         'name', A.L('Крепление слева','Anchor Left'),
@@ -1987,7 +1986,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.growLeft end,
         'getCurrent', function() return db.growLeft end,
         'setFunc', function(value) db.growLeft = value; self:ApplyAnchorSettings(); end)
-    growLeft:ClearAllPoints(); growLeft:SetPoint("TOPLEFT",canvas,"TOPLEFT",15,-144)
 
     local growDown = panel:MakeToggle(
         'name', A.L('Крепление снизу','Anchor Down'),
@@ -1996,7 +1994,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.horizontal end,
         'getCurrent', function() return db.horizontal end,
         'setFunc', function(value) db.horizontal = value; self:ApplyAnchorSettings();  end)
-    growDown:ClearAllPoints(); growDown:SetPoint("TOPLEFT",canvas,"TOPLEFT",15,-174)
 
     local scale = panel:MakeSlider(
         'name', A.L('Масштаб','Scale'),
@@ -2011,7 +2008,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.scale) or 1 end,
         'setFunc', function(value) if value ~= db.scale then db.scale = tonumber(string.format("%.2f",value)); ATTIcons:SetScale(db.scale or 1) end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.2f",value)) end)
-    scale:ClearAllPoints(); scale:SetPoint("TOPLEFT",canvas,"TOPLEFT",20,-268)
 
     local iconRows = panel:MakeSlider(
         'name', A.L('Иконок в ряду','Icon Rows'),
@@ -2026,7 +2022,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.IconRows) or 1 end,
         'setFunc', function(value) if value ~= db.IconRows then db.IconRows = tonumber(string.format("%.1d",value)); self:UpdateIcons(); end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    iconRows:ClearAllPoints(); iconRows:SetPoint("TOPLEFT",canvas,"TOPLEFT",210,-268)
 
     local raidGroupSize = panel:MakeSlider(
         'name', A.L('Размер группы','Raid Group Size'),
@@ -2041,7 +2036,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.raidGroupSize) or 5 end,
         'setFunc', function(value) if value ~= db.raidGroupSize then db.raidGroupSize = tonumber(string.format("%.1d",value)); self:EnqueueInspect(true) self:UpdateIcons(); end  end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    raidGroupSize:ClearAllPoints(); raidGroupSize:SetPoint("TOPLEFT",canvas,"TOPLEFT",400,-268)
 
     local offsetX = panel:MakeSlider(
         'name', A.L('Смещение X','Anchor Offset X'),
@@ -2056,7 +2050,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.offsetX) or 0 end,
         'setFunc', function(value) if value ~= db.offsetX then db.offsetX = tonumber(value); self:UpdatePositions() end end,
         'currentTextFunc', function(value) return tonumber(value); end)
-    offsetX:ClearAllPoints(); offsetX:SetPoint("TOPLEFT",canvas,"TOPLEFT",20,-328)
 
     local offsetY = panel:MakeSlider(
         'name', A.L('Смещение Y','Anchor Offset Y'),
@@ -2071,7 +2064,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.offsetY) or 0 end,
         'setFunc', function(value) if value ~= db.offsetY then db.offsetY = tonumber(value); self:UpdatePositions() end end,
         'currentTextFunc', function(value) return tonumber(value); end)
-    offsetY:ClearAllPoints(); offsetY:SetPoint("TOPLEFT",canvas,"TOPLEFT",210,-328)
 
     local iconOffsetX = panel:MakeSlider(
         'name', A.L('Между рядами','Rows spacing'),
@@ -2086,7 +2078,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.iconOffsetX) or 5 end,
         'setFunc', function(value) if value ~= db.iconOffsetX then db.iconOffsetX = tonumber(string.format("%.1d",value)); self:UpdateIcons(); end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    iconOffsetX:ClearAllPoints(); iconOffsetX:SetPoint("TOPLEFT",canvas,"TOPLEFT",400,-328)
 
     local iconOffsetY = panel:MakeSlider(
         'name', A.L('Между иконками','Icons spacing'),
@@ -2101,7 +2092,6 @@ function ATT:CreateOptions()
         'getCurrent', function() return tonumber(db.iconOffsetY) or 2 end,
         'setFunc', function(value) if value ~= db.iconOffsetY then db.iconOffsetY = tonumber(string.format("%.1d",value)); self:UpdateIcons(); end end,
         'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)); end)
-    iconOffsetY:ClearAllPoints(); iconOffsetY:SetPoint("TOPLEFT",canvas,"TOPLEFT",20,-388)
 
     local lock = panel:MakeToggle(
         'name', A.L('Скрыть якоря','Hide Anchors'),
@@ -2110,7 +2100,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.lock end,
         'getCurrent', function() return db.lock end,
         'setFunc', function(value) db.lock = value; self:ApplyAnchorSettings() end)
-    lock:ClearAllPoints(); lock:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-114)
 
     local glow = panel:MakeToggle(
         'name', A.L('Свечение','Glow Icons'),
@@ -2119,7 +2108,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.glow end,
         'getCurrent', function() return db.glow end,
         'setFunc', function(value) db.glow = value;  self:UpdateIcons(); end)
-    glow:ClearAllPoints(); glow:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-144)
 
     local showIconBorders = panel:MakeToggle(
         'name', A.L('Рамки иконок','Draw Borders'),
@@ -2128,7 +2116,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.showIconBorders end,
         'getCurrent', function() return db.showIconBorders end,
         'setFunc', function(value) db.showIconBorders = value;  self:UpdateIcons(); end)
-    showIconBorders:ClearAllPoints(); showIconBorders:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-174)
 
     local castFlash = panel:MakeToggle(
         'name', GetLocale()=='ruRU' and 'Вспышка при касте' or 'Cast Flash',
@@ -2140,7 +2127,6 @@ function ATT:CreateOptions()
             db.castFlash = value
             if not value then for _,anchor in ipairs(anchors) do for _,icon in ipairs(anchor.icons) do stopCastFlash(icon) end end end
         end)
-    castFlash:ClearAllPoints(); castFlash:SetPoint("TOPLEFT",canvas,"TOPLEFT",200,-204)
 
     local showSelf = panel:MakeToggle(
         'name', A.L('Свои иконки','Show Self'),
@@ -2149,7 +2135,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.showSelf end,
         'getCurrent', function() return db.showSelf end,
         'setFunc', function(value) db.showSelf = value; self:InspectPlayer() self:UpdateIcons() end)
-    showSelf:ClearAllPoints(); showSelf:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-114)
 
     local showTooltip = panel:MakeToggle(
         'name', A.L('Подсказки','Show Tooltip'),
@@ -2158,7 +2143,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.showTooltip end,
         'getCurrent', function() return db.showTooltip end,
         'setFunc', function(value) db.showTooltip = value; self:UpdateIcons(); end)
-    showTooltip:ClearAllPoints(); showTooltip:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-144)
 
     local hidden = panel:MakeToggle(
         'name', A.L('Только кулдауны','Hidden Mode'),
@@ -2167,7 +2151,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.hidden end,
         'getCurrent', function() return db.hidden end,
         'setFunc', function(value) db.hidden = value;  self:UpdateIcons(); end)
-    hidden:ClearAllPoints(); hidden:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-174)
 
     local dampening = panel:MakeToggle(
         'name', A.L('Ослабление','Show Dampening'),
@@ -2176,7 +2159,6 @@ function ATT:CreateOptions()
         'getFunc', function() return db.dampening end,
         'getCurrent', function() return db.dampening end,
         'setFunc', function(value) db.dampening = value; ATT:UNIT_AURA("player"); self:Dampening(); end)
-    dampening:ClearAllPoints(); dampening:SetPoint("TOPLEFT",canvas,"TOPLEFT",385,-204)
 
     panel.editorOffset = LayoutMainOptions(canvas, {
         {reverseIcons, lock, showSelf},
