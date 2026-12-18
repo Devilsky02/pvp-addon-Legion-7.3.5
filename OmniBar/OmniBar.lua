@@ -293,7 +293,7 @@ end
 
 -- Shared honor lockout, only for an observed racial or an identified opponent race.
 -- Never infer all three racial abilities on an unknown opponent.
-local function ResolvePetOwner(bar, guid, name, flags)
+local function ResolvePetOwner(bar, guid, name, flags, now)
     if bit.band(flags, (COMBATLOG_OBJECT_TYPE_PET or 4096) + (COMBATLOG_OBJECT_TYPE_GUARDIAN or 8192)) == 0 and not guid:match("^Pet%-") then return guid, name end
     for i = 1, 5 do
         if UnitGUID("arenapet"..i) == guid then
@@ -309,7 +309,7 @@ local function ResolvePetOwner(bar, guid, name, flags)
         end
     end
     local record = bar.petOwners and bar.petOwners[guid]
-    if record and record.expires > GetTime() then return record.guid, record.name or name end
+    if record and record.expires > now then return record.guid, record.name or name end
     if record then bar.petOwners[guid] = nil end
     return guid, name -- not enough information to identify an owner
 end
@@ -531,7 +531,11 @@ function OmniBar_OnUpdate(self, elapsed)
 end
 
 local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sourceFlags, _, destGUID, destName, destFlags, _, spellID, spellName, spellSchool, a,b,c,d,e,f,critical)
-        if type(event) ~= "string" or (self.disabled and not self.testing) or not Engine:Relevant(event,spellID) then return end
+        if type(event) ~= "string" or (self.disabled and not self.testing) then return end
+        -- Only Guardian Spirit dispels are consumed by the cooldown model.
+        if (event == "SPELL_DISPEL" or event == "SPELL_STOLEN") and a ~= Rules.guardian then return end
+        if not Engine:Relevant(event,spellID) then return end
+        local now
         -- A pet may be out of range of arena/target unit tokens. Remember only
         -- actual hostile player summons; never guess ownership from pet names.
         if event == "SPELL_SUMMON" then
@@ -545,10 +549,11 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
         end
         if (event=="UNIT_DIED" or event=="UNIT_DESTROYED") and self.petOwners and destGUID then self.petOwners[destGUID]=nil end
         if event == "SPELL_CAST_SUCCESS" and type(timestamp)=="number" and timestamp==timestamp and type(spellID)=="number" and type(sourceGUID)=="string" and type(sourceFlags)=="number" and IsPlayerSource(sourceFlags) then
-            local now = GetTime()
+            now = GetTime()
             local seen = self.castPackets
-            if not seen or not self.castPacketAt or now - self.castPacketAt >= 0.25 or now < self.castPacketAt then
-                seen = {}; self.castPackets, self.castPacketAt = seen, now
+            if not seen then seen = {}; self.castPackets = seen end
+            if not self.castPacketAt or now - self.castPacketAt >= 0.25 or now < self.castPacketAt then
+                wipe(seen); self.castPacketAt = now
             end
             local key = tostring(timestamp)..":"..sourceGUID..":"..spellID..":"..tostring(destGUID)
             if seen[key] then return end
@@ -567,7 +572,7 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
             if watched or (not death and (hostile or hostileDest)) then StopTest(self) else return end
         end
         if self.disabled then return end
-        local now=GetTime()
+        now=now or GetTime()
         if event=="UNIT_DIED" or event=="UNIT_DESTROYED" then
             if type(destGUID)=="string" and destGUID~="" then
                 Engine:Death(self,destGUID,now,function(state,record) SyncEnemyCooldown(self,state,record) end)
@@ -616,10 +621,9 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
         end
         if self.disabled or type(sourceGUID) ~= "string" or sourceGUID == "" or type(sourceFlags) ~= "number" then return end
         if (event == "SPELL_CAST_SUCCESS" or (event == "SPELL_AURA_APPLIED" and auraOnly[spellID])) and IsPlayerSource(sourceFlags) then
-            if not Engine:Relevant(event,spellID) then return end
             -- Demonic can grant the same aura without casting Metamorphosis.
             if spellID == 162264 or spellID == 86949 or (auraOnly[spellID] and event ~= "SPELL_AURA_APPLIED") then return end
-            sourceGUID, sourceName = ResolvePetOwner(self, sourceGUID, sourceName, sourceFlags)
+            sourceGUID, sourceName = ResolvePetOwner(self, sourceGUID, sourceName, sourceFlags, now)
             local state=Engine:Get(self,sourceGUID,now,sourceName)
             if not state then return end
             local specID
@@ -634,9 +638,9 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
                     end
                 end
             else specID=nil end
-            local adaptation = self.adaptationSeen or {}; self.adaptationSeen = adaptation
             if spellID == 195901 or spellID == 195710 then
-                local now, prior = GetTime(), adaptation[sourceGUID]
+                local adaptation = self.adaptationSeen or {}; self.adaptationSeen = adaptation
+                local prior = adaptation[sourceGUID]
                 -- A repeated proc aura is not a new use; a separately observed manual
                 -- medallion must not be suppressed for an entire minute.
                 if prior and now-prior < (spellID==195901 and 60 or 1) then return end
