@@ -3715,4 +3715,45 @@ test('FrameSort role comparator matches restricted keys and order for all Legion
     end
 end)
 
+test('Suite AceGUI checkbox and slider heights follow wrapped labels and shrink on reuse',function()
+    local function region(value)
+        local t={text=value,width=200,height=0}
+        function t:ClearAllPoints() end
+        function t:SetPoint(_,_,_,x,y) self.x=x;self.y=y end
+        function t:SetWidth(w) self.width=w end
+        function t:SetHeight(h) self.height=h end
+        function t:GetText() return self.text end
+        function t:SetText(v) self.text=v end
+        function t:GetStringHeight() return math.ceil(#(self.text or "")*7/math.max(1,self.width))*14 end
+        return t
+    end
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceGUI-3.0/widgets/"
+        local align=aceSlice(path.."AceGUIWidget-CheckBox.lua","local function AlignImage","--[[-----------------------------------------------------------------------------\nScripts",
+            "","return AlignImage")
+        local check={frame={width=170},text=region(string.rep("Localized checkbox ",8)),desc=region(string.rep("Description ",6)),
+            checkbg={GetWidth=function() return 24 end,GetHeight=function() return 24 end},
+            image={GetTexture=function() return nil end,GetWidth=function() return 16 end},
+            SetHeight=function(self,h) self.height=h end}
+        align(check)
+        eq(check.text.width,144);assert(check.text.height>18)
+        assert(check.desc.y < -check.text.height)
+        assert(check.height>=-check.desc.y+check.desc.height)
+        local narrow=check.height
+        align(check,500);assert(check.height<narrow)
+        check.image.GetTexture=function() return 1 end
+        align(check,170);eq(check.text.width,126)
+        check.text.text="Short";check.desc.text=""
+        align(check,500);eq(check.height,24)
+        local methods=aceSlice(path.."AceGUIWidget-Slider.lua","local function Finite(value)","local SliderBackdrop",
+            "local min,max,floor=math.min,math.max,math.floor","return methods")
+        local slider={frame={width=170},label=region(""),SetHeight=function(self,h) self.height=h end}
+        methods.SetLabel(slider,string.rep("Localized slider ",8))
+        assert(slider.height>48);eq(slider.alignoffset,slider.label.height+10)
+        local tall=slider.height
+        methods.OnWidthSet(slider,500);assert(slider.height<tall)
+        methods.SetLabel(slider,"Short");eq(slider.height,48);eq(slider.alignoffset,26)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
