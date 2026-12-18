@@ -1436,22 +1436,28 @@ function BigDebuffs:UpdateCombatLogRegistration()
     end
 end
 function BigDebuffs:ConnectFrameSort()
-    if self.frameSortConnected then return end
     local api = _G.FrameSortApi
-    if type(api) ~= "table" then return end
-    self.frameSortCallback = self.frameSortCallback or function()
-        if not self.active then return end
-        if InCombatLockdown() then self.pendingUnitFrameRefresh = true; return end
-        self:UNIT_AURA_ALL_UNITS()
-    end
-    for _, key in ipairs({"v3", "v2", "v1"}) do
-        local version = api[key]
-        local sorting = type(version) == "table" and version.Sorting
-        if type(sorting) == "table" and type(sorting.RegisterPostSortCallback) == "function" then
-            local ok, result = pcall(sorting.RegisterPostSortCallback, sorting, self.frameSortCallback)
-            if ok and result ~= false then self.frameSortConnected = true; return end
+    if type(api) == "table" then
+        for _, key in ipairs({"v3", "v2", "v1"}) do
+            local version = api[key]
+            local sorting = type(version) == "table" and version.Sorting
+            if type(sorting) == "table" and type(sorting.RegisterPostSortCallback) == "function" then
+                if self.frameSortConnected and self.frameSortSorting == sorting then return end
+                local callback
+                callback = function()
+                    if not self.active or self.frameSortSorting ~= sorting or self.frameSortCallback ~= callback then return end
+                    if InCombatLockdown() then self.pendingUnitFrameRefresh = true; return end
+                    self:UNIT_AURA_ALL_UNITS()
+                end
+                local ok, result = pcall(sorting.RegisterPostSortCallback, sorting, callback)
+                if ok and result ~= false then
+                    self.frameSortConnected, self.frameSortSorting, self.frameSortCallback = true, sorting, callback
+                    return
+                end
+            end
         end
     end
+    self.frameSortConnected, self.frameSortSorting, self.frameSortCallback = nil, nil, nil
 end
 function BigDebuffs:ConnectOmniCC()
     local addon = OmniCC
