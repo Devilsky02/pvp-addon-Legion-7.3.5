@@ -4864,4 +4864,43 @@ test('BigDebuffs raid post-hook shares one aura snapshot with selection and icon
     eq(frame.BigDebuffs[1].texture,1002);eq(frame.debuffFrames[3].shown,true)
 end)
 
+test('BigDebuffs extra buffs reuse visibility decisions without merging identical spell instances',function()
+    local combat=false
+    local combatReads,visibilityReads,selfReads,resolves=0,0,0,0
+    local ids={1,2,3,20,20,30,30,40}
+    local bd={active=true,db={profile={raidFrames={enabled=true,showAllClassBuffs=true},priority={defensive=4}}}}
+    function bd:ShowInRaids() return true end
+    function bd:ResolveSpell(id)
+        resolves=resolves+1
+        if id==40 then return 40,{type="defensive"},{priority=7} end
+    end
+    local assigned={}
+    local function readBuff(unit,i)
+        if not ids[i] then return end
+        return "Buff",nil,1,nil,nil,20,30+i,"caster"..i,nil,nil,ids[i],true
+    end
+    local hook=aceSlice("BigDebuffs/BigDebuffs.lua",
+        'HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)',"-- Legion nameplates",
+        "local BigDebuffs,UnitBuff,UnitAffectingCombat,SpellGetVisibilityInfo,SpellIsSelfBuff,assigned=...;local hook;local HookIfAvailable=function(_,fn) hook=fn end;local SafeFrame=function() return true end;local UnitIsPlayer=function() return true end;local UnitIsConnected=function() return true end;local UnitIsDeadOrGhost=function() return false end;local HideExtraBuffs=function() end;local UnitGUID=function() return 'G' end;local GetTime=function() return 10 end;local CompactUnitFrame_UtilShouldDisplayBuff=function(_,i) return i<=3 end;local CompactUnitFrame_UtilIsBossAura=function() return false end;local CompactUnitFrame_UtilSetBuff=function(_,_,i) assigned[#assigned+1]=i end;local AuraTime=function(v) return type(v)=='number' and v>=0 end;local IsNonAura=function() return false end;local wipe=function(t) for k in pairs(t) do t[k]=nil end end;local MAX_BUFFS=6",
+        "return hook",bd,readBuff,function(unit) eq(unit,"player");combatReads=combatReads+1;return combat end,
+        function(id,context)
+            visibilityReads=visibilityReads+1
+            eq(context,combat and "RAID_INCOMBAT" or "RAID_OUTOFCOMBAT")
+            if id==20 then return true,combat,false end
+            return false,false,false
+        end,
+        function(id) eq(id,30);selfReads=selfReads+1;return false end,assigned)
+    local function button() return {Hide=function() end} end
+    local frame={displayedUnit="party1",buffFrames={},bdExtraBuffs={[4]=button(),[5]=button(),[6]=button()},optionTable={displayBuffs=true},maxBuffs=3}
+    hook(frame)
+    eq(combatReads,1);eq(visibilityReads,2);eq(selfReads,1);eq(resolves,5)
+    eq(#assigned,3);eq(assigned[1],8);eq(assigned[2],7);eq(assigned[3],6)
+    for k in pairs(assigned) do assigned[k]=nil end
+    combat=true;hook(frame)
+    eq(combatReads,2);eq(visibilityReads,4);eq(selfReads,2);eq(resolves,10)
+    eq(assigned[1],8);eq(assigned[2],7);eq(assigned[3],6)
+    eq(#frame.bdBuffCandidates,5)
+    eq(frame.bdBuffVisibilityCache[20],true)
+end)
+
 print('Integration contracts: '..count..' passed')
