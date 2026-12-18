@@ -2402,6 +2402,8 @@ local function LayoutDialogOption(button, child, offset)
     label:SetJustifyH("LEFT")
     label:SetJustifyV("MIDDLE")
     label:SetFont(GameFontNormal:GetFont(),12)
+    label:SetWordWrap(true)
+    label:SetNonSpaceWrap(true)
     return offset + LayoutAbilityRow(button,child:GetWidth())
 end
 
