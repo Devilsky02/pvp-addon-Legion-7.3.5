@@ -182,7 +182,7 @@ local function CheckOnlyUsingBlizzard()
     end
 
     local enabledNonBlizzardNames = fsEnumerable
-        :From(fsProviders:EnabledNotSelfManaged())
+        :From(fsProviders:Enabled())
         :Where(function(p)
             return p ~= fsProviders.Blizzard
         end)
@@ -205,15 +205,24 @@ local function CheckUsingSpacing()
     local options = addon.DB.Options
     local spacings = {}
 
-    if options.Sorting.World.Enabled then
+    local sorting = options.Sorting
+    local arena = sorting.Arena or {}
+    local function Enabled(zone)
+        return zone and zone.Enabled
+    end
+
+    -- Party containers are also used in arenas, dungeons and non-raid
+    -- battleground groups. Open-world raids use the World sorting rules.
+    if Enabled(sorting.World) or Enabled(sorting.Dungeon) or Enabled(sorting.Raid)
+        or Enabled(arena.Twos) or Enabled(arena.Default) then
         spacings[#spacings + 1] = options.Spacing.Party
     end
 
-    if options.Sorting.Raid.Enabled then
+    if Enabled(sorting.World) or Enabled(sorting.Raid) then
         spacings[#spacings + 1] = options.Spacing.Raid
     end
 
-    if options.Sorting.EnemyArena.Enabled then
+    if Enabled(sorting.EnemyArena) then
         spacings[#spacings + 1] = options.Spacing.EnemyArena
     end
 

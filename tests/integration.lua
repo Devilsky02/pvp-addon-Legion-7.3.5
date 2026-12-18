@@ -1692,6 +1692,22 @@ test('FrameSort health checks isolate broken providers and detect SortGroup with
     eq(results[1].Passed,true);eq(results[6].Passed,false);eq(healthy,false);eq(failures,1)
     active=false;healthy,results=a.Health.HealthCheck:IsHealthy()
     eq(results[6].Passed,true);eq(healthy,true)
+    local o=a.DB.Options
+    o.Sorting.Method=1
+    o.Spacing.Party={Vertical=8,Horizontal=0}
+    o.Sorting.Arena={Twos={Enabled=true},Default={Enabled=false}}
+    _,results=a.Health.HealthCheck:IsHealthy();eq(results[4].Passed,false)
+    o.Sorting.Arena.Twos.Enabled=false
+    o.Sorting.Dungeon={Enabled=true}
+    _,results=a.Health.HealthCheck:IsHealthy();eq(results[4].Passed,false)
+    o.Sorting.Dungeon.Enabled=false
+    _,results=a.Health.HealthCheck:IsHealthy();eq(results[4].Passed,true)
+    o.Sorting.World.Enabled=true
+    o.Spacing.Party.Vertical=0
+    o.Spacing.Raid={Vertical=0,Horizontal=8}
+    _,results=a.Health.HealthCheck:IsHealthy();eq(results[4].Passed,false)
+    o.Sorting.Method=2
+    _,results=a.Health.HealthCheck:IsHealthy();eq(results[4].Passed,true)
 end)
 
 test('FrameSort log recovers malformed saved buffers and deduplicates callbacks',function()
@@ -3471,6 +3487,60 @@ test('FrameSort restricted role keys respect assigned role and DPS-only fallback
     eq(key("party1").Category,4);eq(key("party2").Category,1)
     specs.party1=73;eq(key("party1").Category,4);eq(key("party1").Priority,999)
     roles.party2=nil;eq(key("party2").Category,1);eq(key("party2").HasRole,0)
+end)
+
+
+test('FrameSort health panel wraps translated diagnostics, scrolls, and clears stale rows',function()
+    local frames,texts={},{}
+    local function frame(kind)
+        local f={kind=kind,width=0,height=0,shown=true,scripts={}}
+        function f:SetPoint(_,_,_,x,y) self.x=x;self.y=y end
+        function f:ClearAllPoints() end
+        function f:SetSize(w,h) self.width=w;self.height=h end
+        function f:SetWidth(w) self.width=w end
+        function f:SetHeight(h) self.height=h end
+        function f:GetWidth() return self.width end
+        function f:SetScrollChild(child) self.child=child end
+        function f:UpdateScrollChildRect() self.updated=true end
+        function f:SetVerticalScroll(v) self.offset=v end
+        function f:SetScript(k,v) self.scripts[k]=v end
+        function f:SetJustifyH() end
+        function f:SetJustifyV() end
+        function f:SetWordWrap() end
+        function f:SetFontObject(v) self.font=v end
+        function f:SetText(v) self.text=v end
+        function f:GetStringWidth() return #(self.text or "")*7 end
+        function f:GetStringHeight() return math.max(1,math.ceil(self:GetStringWidth()/math.max(1,self.width)))*14 end
+        function f:SetShown(v) self.shown=v end
+        function f:Hide() self.shown=false end
+        function f:CreateFontString() local t=frame("FontString");texts[#texts+1]=t;return t end
+        frames[#frames+1]=f
+        return f
+    end
+    local results={{Description=string.rep("Long localized diagnosis ",8),Applicable=true,Passed=false,Help=string.rep("Long help text ",20)},
+        {Description="Second check",Applicable=false,Passed=false}}
+    local healthy=false
+    local a={WoW={Api={CreateFrame=frame}},Health={HealthCheck={IsHealthy=function() return healthy,results end}},
+        Configuration={VerticalSpacing=12,Panels={},SettingsSize=function() return 300,200 end},
+        Logging={Log={Error=function() end,Debug=function() end}},
+        Locale={Current=setmetatable({},{__index=function(_,k) return k end})}}
+    load("FrameSort/Configuration/Panels/HealthCheck.lua","FrameSort",a)
+    local panel=a.Configuration.Panels.Health:Build({name="FrameSort"})
+    local scroll,content=frames[2],frames[3]
+    scroll.width=240
+    panel.scripts.OnShow()
+    eq(scroll.child,content);eq(scroll.offset,0);eq(scroll.updated,true)
+    local description,status,help,second,na=texts[4],texts[5],texts[6],texts[7],texts[8]
+    eq(status.text,"Failed");eq(na.text,"N/A");eq(na.font,"GameFontWhite")
+    eq(description.y,status.y);eq(description.width+12,status.x)
+    eq(second.y<description.y-description:GetStringHeight(),true)
+    eq(help.shown,true);eq(content.height>200,true)
+    local tall=content.height
+    scroll.width=480;scroll.scripts.OnSizeChanged()
+    eq(content.height<tall,true)
+    healthy=true;results={{Description="Short",Applicable=true,Passed=true}}
+    panel.scripts.OnShow()
+    eq(status.text,"Passed!");eq(help.shown,false);eq(second.shown,false);eq(na.shown,false)
 end)
 
 print('Integration contracts: '..count..' passed')
