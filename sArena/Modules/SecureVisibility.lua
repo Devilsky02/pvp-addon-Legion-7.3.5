@@ -1,7 +1,7 @@
 -- Legion: show a late arena opponent via secure conditional, never hide a
 -- previously shown opponent on temporary loss of unit (stealth/range).
 local driver
-local registered = {}
+local registered, bound = {}, {}
 function sArenaMixin:PrepareSecureVisibility()
     if InCombatLockdown() then return false end
     local inArena=select(2,IsInInstance())=="arena"
@@ -12,18 +12,21 @@ function sArenaMixin:PrepareSecureVisibility()
     end
     -- Keep the partial driver inactive until every opponent has a handler.
     -- A later world entry or combat end may complete a failed registration.
-    driver:SetAttribute("ArenaActive",false)
     local complete=true
+    -- Disable the handler before changing any frame references. A registered
+    -- condition belongs to its slot, but the referenced frame may be replaced.
+    driver:SetAttribute("ArenaActive",false)
     for i=1,3 do
         local frame=self["arena"..i]
         if not frame then
-            registered[i]=nil
             complete=false
-        elseif registered[i]~=frame then
-            registered[i]=nil
-            if frame then
-                local ok, err=pcall(function()
+        elseif not registered[i] or bound[i]~=frame then
+            local ok, err=pcall(function()
+                if bound[i]~=frame then
                     SecureHandlerSetFrameRef(driver,"Arena"..i,frame)
+                    bound[i]=frame
+                end
+                if not registered[i] then
                     driver:SetAttribute("_onstate-opponent"..i,[[
                         if newstate=="show" and self:GetAttribute("ArenaActive") then
                             local f=self:GetFrameRef("Arena]]..i..[[")
@@ -31,13 +34,13 @@ function sArenaMixin:PrepareSecureVisibility()
                         end
                     ]])
                     RegisterStateDriver(driver,"opponent"..i,"[combat,@arena"..i..",exists] show; hold")
-                end)
-                if ok then registered[i]=frame
-                else
-                    complete=false
-                    local handler=type(geterrorhandler)=="function" and geterrorhandler()
-                    if type(handler)=="function" then pcall(handler,err) end
+                    registered[i]=true
                 end
+            end)
+            if not ok then
+                complete=false
+                local handler=type(geterrorhandler)=="function" and geterrorhandler()
+                if type(handler)=="function" then pcall(handler,err) end
             end
         end
     end

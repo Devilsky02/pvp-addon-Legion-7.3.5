@@ -3242,13 +3242,18 @@ test('sArena secure visibility retries incomplete drivers and stays inactive unt
     local locked=true
     local instance="arena"
     local creates,errors=0,0
-    local counts,refs={},{}
+    local counts,refs,binds={},{},{}
+    local failRef
     local driver={attrs={},SetAttribute=function(self,k,v) assert(not locked);self.attrs[k]=v end}
     sArenaMixin={}
     InCombatLockdown=function() return locked end
     IsInInstance=function() return true,instance end
     CreateFrame=function() assert(not locked);creates=creates+1;return driver end
-    SecureHandlerSetFrameRef=function(_,key,frame) assert(not locked);refs[key]=frame end
+    SecureHandlerSetFrameRef=function(d,key,frame)
+        assert(not locked);eq(d.attrs.ArenaActive,false)
+        if failRef==key then error("frame reference unavailable") end
+        refs[key]=frame;binds[key]=(binds[key] or 0)+1
+    end
     RegisterStateDriver=function(_,state,condition)
         assert(not locked)
         counts[state]=(counts[state] or 0)+1
@@ -3264,16 +3269,23 @@ test('sArena secure visibility retries incomplete drivers and stays inactive unt
     eq(counts.opponent1,1);eq(counts.opponent2,1);eq(counts.opponent3,1)
     eq(owner:PrepareSecureVisibility(),true);eq(driver.attrs.ArenaActive,true)
     eq(creates,1);eq(counts.opponent1,1);eq(counts.opponent2,2);eq(counts.opponent3,1)
-    instance="none";eq(owner:PrepareSecureVisibility(),true);eq(driver.attrs.ArenaActive,false)
-    instance="arena";owner.arena2=nil
-    eq(owner:PrepareSecureVisibility(),false);eq(driver.attrs.ArenaActive,false)
+    eq(refs.Arena2,owner.arena2);eq(binds.Arena2,1)
+    local previous=owner.arena2
     owner.arena2={}
-    locked=true;eq(owner:PrepareSecureVisibility(),false);eq(creates,1)
-    assert(refs.Arena2~=owner.arena2)
-    locked=false;eq(owner:PrepareSecureVisibility(),true);eq(refs.Arena2,owner.arena2)
-    eq(counts.opponent2,3);eq(counts.opponent1,1);eq(counts.opponent3,1)
+    locked=true;eq(owner:PrepareSecureVisibility(),false);eq(refs.Arena2,previous)
+    locked=false;failRef="Arena2"
+    eq(owner:PrepareSecureVisibility(),false);eq(driver.attrs.ArenaActive,false);eq(refs.Arena2,previous);eq(errors,2)
+    failRef=nil;eq(owner:PrepareSecureVisibility(),true);eq(refs.Arena2,owner.arena2);eq(binds.Arena2,2)
+    eq(counts.opponent2,2);eq(driver.attrs.ArenaActive,true)
+    local third=owner.arena3;owner.arena3=nil
+    eq(owner:PrepareSecureVisibility(),false);eq(driver.attrs.ArenaActive,false)
+    owner.arena3=third;eq(owner:PrepareSecureVisibility(),true);eq(binds.Arena3,1)
+    eq(counts.opponent3,1)
     owner.arena1={};eq(owner:PrepareSecureVisibility(),true);eq(refs.Arena1,owner.arena1)
-    eq(counts.opponent1,2);eq(driver.attrs.ArenaActive,true)
+    eq(counts.opponent1,1);eq(binds.Arena1,2)
+    eq(owner:PrepareSecureVisibility(),true);eq(binds.Arena1,2);eq(binds.Arena2,2);eq(binds.Arena3,1)
+    instance="none";eq(owner:PrepareSecureVisibility(),true);eq(driver.attrs.ArenaActive,false)
+    locked=true;eq(owner:PrepareSecureVisibility(),false);eq(creates,1)
     for _,key in ipairs(keys) do _G[key]=old[key] end
 end)
 
