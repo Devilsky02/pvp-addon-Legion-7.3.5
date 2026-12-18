@@ -4500,4 +4500,43 @@ test('AceHook inactive secure wrappers release captured handlers and failed unho
     UwowCompatLibStub,issecurevariable,hooksecurefunc=oldStub,oldSecure,oldHook
 end)
 
+test('AceAddon stops superseded enable and disable transitions after embedded callbacks',function()
+    local oldCreate,oldLogin,oldError=CreateFrame,IsLoggedIn,geterrorhandler
+    for _,entry in ipairs({{"BigDebuffs/libs","UwowCompatLibStub"},{"OmniBar/libs","OmniBarCompatLibStub"}}) do
+        local old=_G[entry[2]];_G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        local frame={RegisterEvent=function() end,SetScript=function(self,_,fn) self.handler=fn end}
+        CreateFrame=function() return frame end
+        IsLoggedIn=function() return true end
+        local errors=0;geterrorhandler=function() return function() errors=errors+1 end end
+        load(entry[1].."/AceAddon-3.0/AceAddon-3.0.lua")
+        local stub=_G[entry[2]]
+        local ace=stub("AceAddon-3.0")
+        local first=stub:NewLibrary("CI-First",1)
+        local second=stub:NewLibrary("CI-Second",1)
+        function first:Embed() end
+        function second:Embed() end
+        local a=ace:NewAddon("CI-Transition","CI-First","CI-Second")
+        local stop=true
+        local en,dis=0,0
+        function first:OnEmbedEnable(owner)
+            if stop then owner:Disable() end
+        end
+        function second:OnEmbedEnable() en=en+1 end
+        function second:OnEmbedDisable() dis=dis+1 end
+        frame.handler(frame,"ADDON_LOADED","CI-Transition")
+        eq(ace.statuses[a.name],false);eq(en,0);eq(dis,1)
+        stop=false;a:Enable();eq(ace.statuses[a.name],true);eq(en,1)
+        local resume=true
+        function first:OnEmbedDisable(owner)
+            if resume then resume=false;owner:Enable() end
+        end
+        a:Disable();eq(ace.statuses[a.name],true);eq(en,2);eq(dis,1)
+        a:Disable();eq(ace.statuses[a.name],false);eq(dis,2)
+        eq(errors,0)
+        _G[entry[2]]=old
+    end
+    CreateFrame,IsLoggedIn,geterrorhandler=oldCreate,oldLogin,oldError
+end)
+
 print('Integration contracts: '..count..' passed')
