@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 ColorPicker Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "ColorPicker", 28
+local Type, Version = "ColorPicker", 29
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -125,6 +125,15 @@ end
 --[[-----------------------------------------------------------------------------
 Methods
 -------------------------------------------------------------------------------]]
+local function LayoutLabel(self, width)
+    local label = self.text
+    label:SetWidth(math.max(1, (width or self.frame.width or 200) - 23))
+    label:SetHeight(0)
+    local height = math.max(18, math.ceil(label:GetStringHeight() or 0))
+    label:SetHeight(height)
+    self:SetHeight(math.max(24, height + 6))
+end
+
 local methods = {
 	["OnAcquire"] = function(self)
 		self:SetHeight(24)
@@ -137,8 +146,13 @@ local methods = {
 
 	-- ["OnRelease"] = nil,
 
+	["OnWidthSet"] = function(self, width)
+        LayoutLabel(self, width)
+	end,
+
 	["SetLabel"] = function(self, text)
-		self.text:SetText(text)
+		self.text:SetText(text or "")
+        LayoutLabel(self)
 	end,
 
 	["SetColor"] = function(self, r, g, b, a)
@@ -181,7 +195,7 @@ local function Constructor()
 	colorSwatch:SetWidth(19)
 	colorSwatch:SetHeight(19)
 	colorSwatch:SetTexture(130939) -- Interface\\ChatFrame\\ChatFrameColorSwatch
-	colorSwatch:SetPoint("LEFT")
+	colorSwatch:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, -2)
 
 	local texture = frame:CreateTexture(nil, "BACKGROUND")
 	colorSwatch.background = texture
@@ -203,11 +217,12 @@ local function Constructor()
 	checkers:Show()
 
 	local text = frame:CreateFontString(nil,"OVERLAY","GameFontHighlight")
-	text:SetHeight(24)
 	text:SetJustifyH("LEFT")
+    text:SetJustifyV("TOP")
+    text:SetWordWrap(true)
+    text:SetNonSpaceWrap(true)
 	text:SetTextColor(1, 1, 1)
-	text:SetPoint("LEFT", colorSwatch, "RIGHT", 2, 0)
-	text:SetPoint("RIGHT")
+	text:SetPoint("TOPLEFT", frame, "TOPLEFT", 21, -3)
 
 	--local highlight = frame:CreateTexture(nil, "HIGHLIGHT")
 	--highlight:SetTexture(136810) -- Interface\\QuestFrame\\UI-QuestTitleHighlight
