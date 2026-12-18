@@ -651,16 +651,22 @@ end
 local function frameSortChanged() A.frameSortChanged=true end
 function A.registerFrameSort()
  local api=FrameSortApi
- if type(api)~="table" then return end
- for _,key in ipairs({"v3","v2","v1"}) do
-  local version=api[key]
-  local sorting=type(version)=="table" and version.Sorting
-  if type(sorting)=="table" and type(sorting.RegisterPostSortCallback)=="function" then
-   if sorting==A.frameSortRegistered then return end
-   local ok,result=pcall(sorting.RegisterPostSortCallback,sorting,frameSortChanged)
-   if ok and result~=false then A.frameSortRegistered=sorting;return end
+ if type(api)=="table" then
+  for _,key in ipairs({"v3","v2","v1"}) do
+   local version=api[key]
+   local sorting=type(version)=="table" and version.Sorting
+   if type(sorting)=="table" and type(sorting.RegisterPostSortCallback)=="function" then
+    if sorting==A.frameSortRegistered then return end
+    local callback
+    callback=function()
+     if A.frameSortRegistered==sorting and A.frameSortCallback==callback then frameSortChanged() end
+    end
+    local ok,result=pcall(sorting.RegisterPostSortCallback,sorting,callback)
+    if ok and result~=false then A.frameSortRegistered=sorting;A.frameSortCallback=callback;return end
+   end
   end
  end
+ A.frameSortRegistered,A.frameSortCallback=nil,nil
 end
 function A.inspectTick(t)
  if InCombatLockdown() or InspectFrame and InspectFrame:IsShown() then A.pendingInspect=nil;return end
