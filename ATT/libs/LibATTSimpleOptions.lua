@@ -1,6 +1,6 @@
 
 local MAJOR_VERSION = "LibATTSimpleOptions"
-local MINOR_VERSION = 90006
+local MINOR_VERSION = 90007
 
 if not ATTPrivateLibStub then error(MAJOR_VERSION .. " requires ATTPrivateLibStub") end
 -- #AUTODOC_NAMESPACE LibSimpleOptions
@@ -68,23 +68,22 @@ for funcName in pairs(panelMeta) do
 	panelMeta[funcName] = nil
 end
 
-do
-	local function update(control, ...)
+local function RefreshControl(control)
+    local getter = control.getCurrent or control.getFunc
+    if getter and control.SyncValue then
+        control:SyncValue(getter())
+    end
+end
 
-		if (...) ~= control.value then
-			control:SetValue(...)
-		end
-	end
-	function panelMeta:Refresh()
-		for control in pairs(self.controls) do
-			if control.getFunc then
-				update(control, control.getFunc())
-			end
-		end
-		if self.refreshFunc then
-			self:refreshFunc()
-		end
-	end
+do
+    function panelMeta:Refresh()
+        for control in pairs(self.controls) do
+            RefreshControl(control)
+        end
+        if self.refreshFunc then
+            self:refreshFunc()
+        end
+    end
 	local function panel_okay(self)
 		for control in pairs(self.controls) do
 			control.oldValue = control.value
@@ -122,7 +121,7 @@ do
 		InterfaceOptions_AddCategory(panel)
 
 		panel.controlCreationFunc = controlCreationFunc
-		panel:SetScript("OnShow", panel_OnShow)
+		panel:SetScript("OnShow", function(self) self:Refresh() end)
 		for k, v in pairs(panelMeta) do
 			panel[k] = v
 		end
@@ -190,35 +189,43 @@ do
 end
 
 do
-	local function slider_OnValueChanged(self)
+    local function Finite(value)
+        return type(value) == "number" and value == value and math.abs(value) < math.huge
+    end
+
+    local function NormalizeSlider(self, value)
+        if not Finite(value) then return nil end
+        local minimum, maximum = self:GetMinMaxValues()
+        local step = self.attStep
+        value = math.max(minimum, math.min(maximum, value))
+        if step and step > 0 then
+            value = minimum + math.floor((value - minimum) / step + 0.5) * step
+        end
+        return math.max(minimum, math.min(maximum, tonumber(string.format("%.10g", value))))
+    end
+
+    local function slider_SyncValue(self, value)
+        value = NormalizeSlider(self, value)
+        if value == nil then return false end
+        self.attUpdating = true
+        getmetatable(self).__index.SetValue(self, value)
+        self.attUpdating = nil
+        self.value = self:GetValue()
+        if self.currentText then self.currentText:SetText(self.currentTextFunc(self.value)) end
+        return true
+    end
+
+    local function slider_SetValue(self, value)
+        local old = self.value
+        if slider_SyncValue(self, value) and self.value ~= old then
+            self.changeFunc(self.value)
+        end
+    end
+
+    local function slider_OnValueChanged(self, value)
         if self.attUpdating then return end
-		self.value = self:GetValue()
-		self:SetValue(self.value)
-	end
-	
-	local function slider_SetValue(self, value)
-	    local value = floor(value)
-		self.attUpdating=true
-        getmetatable(self).__index.SetValue(self, value)
-        self.attUpdating=nil
-		self.value = value
-		self.changeFunc(value)
-		if self.currentText then
-			self.currentText:SetText(self.currentTextFunc(value))
-		end
-	end
-	
-	local function slider_SetValueLow(self, value)
-	local value = tonumber(string.format("%.2f",value))
-		self.attUpdating=true
-        getmetatable(self).__index.SetValue(self, value)
-        self.attUpdating=nil
-		self.value = value
-		self.changeFunc(value)
-		if self.currentText then
-			self.currentText:SetText(self.currentTextFunc(value))
-		end
-	end
+        self:SetValue(value or self:GetValue())
+    end
 
 	function panelMeta:MakeSlider(...)
 		local args = getArgs(...)
@@ -300,13 +307,15 @@ do
 		end
 	    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
 
-		slider.oldValue = current
-		slider.value = current
-		slider:SetValue(current)
+		-- Initialize through the same silent, validated path as profile refresh.
 				
 		slider.changeFunc = args.setFunc
 		slider.getCurrent = args.getCurrent
-        slider.SetValue = (args.step and args.step >= 1 and slider_SetValue) or slider_SetValueLow
+        slider.attStep = args.step
+        slider.SyncValue = slider_SyncValue
+        slider.SetValue = slider_SetValue
+        if not slider:SyncValue(current) then slider:SyncValue(args.default) end
+        slider.oldValue = slider.value
 		slider:SetScript("OnValueChanged",slider_OnValueChanged)
 		slider:SetScript('OnEnter', function() GameTooltip:ClearLines(); GameTooltip:SetOwner(slider, "ANCHOR_TOP")
 		GameTooltip:SetText(slider.tooltipText, nil, nil, nil, nil, 1) GameTooltip:Show() end)
@@ -329,11 +338,16 @@ local function generic_OnLeave(self)
 end
 
 do
-	local function dropDown_SetValue(self, value)
-		self.value = value
-		MSA_DropDownMenu_SetSelectedValue(self, value)
-		self.changeFunc(value)
-	end
+    local function dropDown_SyncValue(self, value)
+        self.value = value
+        MSA_DropDownMenu_SetSelectedValue(self, value)
+    end
+    local function dropDown_SetValue(self, value)
+        dropDown_SyncValue(self, value)
+        self.changeFunc(value)
+        -- A class/profile setter may normalize or reject the chosen value.
+        RefreshControl(self)
+    end
 	local helper__num, helper__values
 	local function helper()
 		local value, text = helper__values[helper__num], helper__values[helper__num+1]
@@ -469,6 +483,7 @@ do
 		dropDown.value = current
 		dropDown.oldValue = current
 		dropDown.changeFunc = args.setFunc
+		dropDown.SyncValue = dropDown_SyncValue
 		dropDown.SetValue = dropDown_SetValue
 		dropDown:EnableMouse(true)
 		dropDown:SetScript("OnEnter", generic_OnEnter)
@@ -522,12 +537,15 @@ do
 end
 
 do
-	local function toggle_SetValue(self, value)
-		value = not not value
-		self.changeFunc(value)
-		self.value = value
-		self:SetChecked(value)
-	end
+    local function toggle_SyncValue(self, value)
+        self.value = not not value
+        self:SetChecked(self.value)
+    end
+    local function toggle_SetValue(self, value)
+        toggle_SyncValue(self, value)
+        self.changeFunc(self.value)
+        RefreshControl(self)
+    end
 	
 	local function toggle_OnClick(self)
 		self:SetValue(not not self:GetChecked())
@@ -580,6 +598,7 @@ do
 		toggle.value = current
 		toggle.oldValue = current
 		toggle.changeFunc = args.setFunc
+		toggle.SyncValue = toggle_SyncValue
 		toggle.SetValue = toggle_SetValue
 		toggle:SetScript("OnClick", toggle_OnClick)
 		
@@ -794,44 +813,9 @@ do
 	end
 end
 
-do
-    function panelMeta:UpdateToggle()
-        local toggleName
-        local y = 0
-        repeat
-            y = y + 1
-            toggleName = self:GetName() .. "_Toggle" .. y
-            local toggleFrame = _G[toggleName]
-            if toggleFrame and toggleFrame:IsShown() and toggleFrame.getCurrent then
-                local value=not not toggleFrame:getCurrent();toggleFrame.value=value;toggleFrame:SetChecked(value)
-            end
-        until not _G[toggleName]
-
-        local sliderName
-        local x = 0
-        repeat
-            x = x + 1
-            sliderName = self:GetName() .. "_Slider" .. x
-            local sliderFrame = _G[sliderName]
-            if sliderFrame and sliderFrame:IsShown() and sliderFrame.getCurrent then
-                local value=sliderFrame:getCurrent();sliderFrame.attUpdating=true
-                getmetatable(sliderFrame).__index.SetValue(sliderFrame,value);sliderFrame.attUpdating=nil;sliderFrame.value=value
-                if sliderFrame.currentText then sliderFrame.currentText:SetText(sliderFrame.currentTextFunc(value)) end
-            end
-        until not _G[sliderName]
-
-        local dropdownName
-        local z = 0
-        repeat
-            z = z + 1
-            dropdownName = "ATT_DropDown" .. z
-            local dropdownFrame = _G[dropdownName]
-            if dropdownFrame and dropdownFrame:IsShown() and dropdownFrame.getCurrent then
-                local value=dropdownFrame.getCurrent();dropdownFrame.value=value
-                MSA_DropDownMenu_SetSelectedValue(dropdownFrame, value);dropdownFrame.doRefresh()
-            end
-        until not _G[dropdownName]
-    end
+function panelMeta:UpdateToggle()
+    -- Only this panel's live controls. Dialog teardown removes registrations.
+    self:Refresh()
 end
 
 function LibSimpleOptions.AddSlashCommand(name, ...)

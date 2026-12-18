@@ -3926,4 +3926,58 @@ test('ATT preserves a valid selected specialization when reselecting class and n
     db.classSelected="UNKNOWN";normalize(a,db);eq(db.classSelected,"WARRIOR");eq(db.specSelected,"71")
 end)
 
+test('ATT slider sync is silent and user changes clamp and snap to step',function()
+    local path="ATT/libs/LibATTSimpleOptions.lua"
+    local sync,set,changed=aceSlice(path,"local function Finite(value)","function panelMeta:MakeSlider(...)","","return slider_SyncValue,slider_SetValue,slider_OnValueChanged")
+    local o={attStep=.05,native=1,value=1,callbacks=0,min=.05,max=2,currentTextFunc=tostring}
+    o.currentText={SetText=function(self,v) self.text=v end}
+    local native={SetValue=function(self,v) self.native=v;changed(self,v) end}
+    setmetatable(o,{__index=native})
+    function o:GetMinMaxValues() return self.min,self.max end
+    function o:GetValue() return self.native end
+    function o.changeFunc(v) o.callbacks=o.callbacks+1;o.applied=v end
+    o.SetValue=set
+    eq(sync(o,1.237),true);eq(o.value,1.25);eq(o.currentText.text,"1.25");eq(o.callbacks,0)
+    changed(o,1.25);eq(o.callbacks,0)
+    changed(o,99);eq(o.value,2);eq(o.applied,2);eq(o.callbacks,1)
+    set(o,0/0);set(o,math.huge);eq(o.value,2);eq(o.callbacks,1)
+    set(o,-1);eq(o.value,.05);eq(o.callbacks,2)
+    o.min=-140;o.max=140;o.attStep=1
+    sync(o,-2.6);eq(o.value,-3);eq(o.callbacks,2)
+    changed(o,3.7);eq(o.value,4);eq(o.callbacks,3)
+end)
+
+test('ATT panel refresh reads registered controls without writing profile values',function()
+    local path="ATT/libs/LibATTSimpleOptions.lua"
+    local refresh=aceSlice(path,"local function RefreshControl(control)","local function panel_okay(self)",
+        "local panelMeta={}","end; return panelMeta.Refresh,RefreshControl")
+    local selected="FIRE"
+    local control={getCurrent=function() return selected end,getFunc=function() error("must prefer getCurrent") end,
+        SyncValue=function(self,v) self.value=v end,SetValue=function() error("must not write") end}
+    local other={getFunc=function() return false end,SyncValue=function(self,v) self.value=v end}
+    local ignored={getFunc=function() error("unmanaged control") end,SetValue=function() error("must not write") end}
+    local panel={controls={[control]=true,[other]=true,[ignored]=true},refreshFunc=function(self) self.refreshed=true end}
+    refresh(panel);eq(control.value,"FIRE");eq(other.value,false);eq(panel.refreshed,true)
+    panel.controls[control]=nil;selected="ARCANE";refresh(panel);eq(control.value,"FIRE")
+    local src=read(path)
+    assert(src:find("function panelMeta:UpdateToggle()\n    -- Only this panel",1,true))
+end)
+
+test('ATT dropdown and toggle reconcile normalized settings after user callbacks',function()
+    local path="ATT/libs/LibATTSimpleOptions.lua"
+    local src=read(path)
+    local f=assert(src:find("local function RefreshControl(control)",1,true))
+    local e=assert(src:find("\ndo\n",f,true))
+    local prefix=src:sub(f,e-1)
+    local sync,set=aceSlice(path,"local function dropDown_SyncValue(self, value)","local helper__num",
+        "local MSA_DropDownMenu_SetSelectedValue=function(self,v) self.label=v end\n"..prefix,"return dropDown_SyncValue,dropDown_SetValue")
+    local selected="FIRE";local o={getCurrent=function() return selected end}
+    o.SyncValue=sync;o.changeFunc=function(v) if v=="ARCANE" then selected=v end end
+    set(o,"INVALID");eq(o.value,"FIRE");eq(o.label,"FIRE")
+    set(o,"ARCANE");eq(o.value,"ARCANE");eq(o.label,"ARCANE")
+    local toggleSync,toggleSet=aceSlice(path,"local function toggle_SyncValue(self, value)","local function toggle_OnClick(self)",prefix,"return toggle_SyncValue,toggle_SetValue")
+    local t={getFunc=function() return false end,SetChecked=function(self,v) self.checked=v end,changeFunc=function() end}
+    t.SyncValue=toggleSync;toggleSet(t,true);eq(t.value,false);eq(t.checked,false)
+end)
+
 print('Integration contracts: '..count..' passed')

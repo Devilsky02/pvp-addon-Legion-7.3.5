@@ -2114,7 +2114,7 @@ function ATT:CreateOptions()
         toggle:SetHitRectInsets(0,-150,0,0)
     end
     local version=canvas:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r21 · Legion 7.3.5")
+    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r22 · Legion 7.3.5")
     self:CreateAbilityEditor();fit()
 end
 
