@@ -5296,4 +5296,48 @@ test('OmniBar combat dispatch filters unused dispels and shares one clock across
     eq(casts,4);eq(effects[4][2],700);eq(bar.castPackets,packets)
 end)
 
+test('OmniBar enemy state capacity prefers idle records and remains bounded when all timers are active',function()
+    local rules={durationEvidence={},chargeTalents={},talents={},pvpTalents={},replacements={},artifacts={},priorityArtifact={},priorityAuras={},aliasPairs={},equivalent={},deathReset={}}
+    local addon={enemyRules=rules,cooldowns={[1]={}},GetDuration=function() return 600 end,GetMaxCharges=function() return 1 end}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Evidence(s,id,now)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local bar={zone="pvp"}
+    local first=e:Get(bar,"active",100)
+    first.spells[1]={key=1,id=1,duration=600,max=1,spent=1,finish=700}
+    for i=1,255 do e:Get(bar,"idle"..i,100+i) end
+    eq(bar.enemyCount,256)
+    e:Get(bar,"new",356)
+    eq(bar.enemyCount,256);eq(bar.enemyState.active,first);eq(bar.enemyState.idle1,nil)
+    eq(bar.enemyState.idle2.guid,"idle2")
+    for _,state in pairs(bar.enemyState) do
+        state.spells[1]={key=1,id=1,duration=600,max=1,spent=1,finish=1000}
+    end
+    e:Get(bar,"allActive",357)
+    eq(bar.enemyCount,256);eq(bar.enemyState.active,nil)
+    local n=0;for _ in pairs(bar.enemyState) do n=n+1 end;eq(n,256)
+    e:Prune(bar,2500,false);eq(bar.enemyCount,0)
+end)
+
+test('OmniBar spec reconciliation preserves active recharge progress and shared lockout duration',function()
+    local addon={enemyRules={durationEvidence={},chargeTalents={}},cooldowns={[1]={}},
+        GetDuration=function(_,id,spec) eq(id,1);return spec==261 and 30 or 60 end,
+        GetMaxCharges=function(_,id,spec) return spec==261 and 2 or 1 end}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Evidence(s,id,now)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local s=e:Get({zone="arena"},"rogue",100)
+    local c={key=1,id=1,duration=60,max=1,spent=1,finish=160}
+    local shared={key=2,id=2,duration=30,max=1,spent=1,finish=140,sharedOnly=true}
+    s.spells[1],s.spells[2]=c,shared
+    e:SetSpec(s,261,110)
+    eq(c.duration,30);eq(c.finish,130);eq(c.max,2);eq(c.spent,1);eq(c.spec,261)
+    eq(shared.finish,140);eq(shared.duration,30);eq(shared.spec,261)
+    c.spent=2;e:SetSpec(s,259,115)
+    eq(c.duration,60);eq(c.finish,160);eq(c.max,1);eq(c.spent,1);eq(c.spec,259)
+    eq(shared.finish,140);eq(shared.spec,259)
+    e:Advance(c,160);eq(c.finish,nil);eq(c.spent,0)
+    e:SetSpec(s,261,161);eq(c.finish,nil);eq(c.spent,0)
+end)
+
 print('Integration contracts: '..count..' passed')
