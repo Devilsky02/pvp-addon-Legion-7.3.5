@@ -867,6 +867,51 @@ test('sArena interrupt aliases preserve independent casts and unknown-source pac
     eq(f.currentInterruptSpellID,93985)
 end)
 
+test('sArena hidden portrait removal prefers confirmed caster and preserves ambiguous break events',function()
+    portraitClock=2400;portraitExists=false;portraitAuras={};portraitTimers={}
+    BigDebuffs=nil
+    local f=portraitFrame()
+    f.visibleAuras={
+        {id=853,texture=853,duration=6,expiration=2406},
+        {id=853,texture=853,duration=3,expiration=2403,source="paladin"},
+        {id=118,texture=118,duration=8,expiration=2408,source="mage"},
+    }
+    f:FindAura()
+    f:HandleAuraRemoval("SPELL_AURA_BROKEN",853,"paladin")
+    eq(#f.visibleAuras,3)
+    f:HandleAuraRemoval("SPELL_AURA_REMOVED",853,"paladin")
+    eq(#f.visibleAuras,2);eq(f.visibleAuras[1].source,nil);eq(f.visibleAuras[2].id,118)
+    f:HandleAuraRemoval("SPELL_AURA_REMOVED",853,"other")
+    eq(#f.visibleAuras,1);eq(f.currentAuraSpellID,118)
+    f:HandleAuraRemoval("SPELL_AURA_REMOVED",118,"other")
+    eq(#f.visibleAuras,1)
+    f:HandleAuraRemoval("SPELL_AURA_BROKEN_SPELL",118,"breaker")
+    eq(#f.visibleAuras,0);eq(f.currentAuraSpellID,nil);eq(f.ClassIcon:GetTexture(),135150)
+    portraitExists=true
+end)
+
+test('sArena portrait commits timer state before synchronous native callbacks',function()
+    portraitClock=2500;portraitExists=true;portraitAuras={};portraitTimers={}
+    BigDebuffs=nil
+    local f=portraitFrame()
+    local calls,clears=0,0
+    f.ClassIconCooldown.SetCooldown=function(self,start,duration)
+        calls=calls+1
+        eq(f.currentClassIconSpell,853);eq(f.currentClassIconStartTime,start)
+        f.currentAuraSpellID=nil;f.currentAuraDuration=0
+        f:UpdateClassIcon()
+    end
+    f.ClassIconCooldown.Clear=function()
+        clears=clears+1
+        eq(f.currentClassIconSpell,nil)
+        f:UpdateClassIcon()
+    end
+    f.currentAuraSpellID=853;f.currentAuraTexture=853;f.currentAuraDuration=6;f.currentAuraStartTime=2500
+    f:UpdateClassIcon()
+    eq(calls,1);eq(clears,1);eq(f.currentClassIconSpell,nil)
+    eq(f.currentClassIconDuration,nil);eq(f.ClassIcon:GetTexture(),135150)
+end)
+
 test('sArena portrait restores class and notifies BigDebuffs after control expires or mode changes',function()
     portraitClock=2100;portraitExists=true;portraitAuras={};portraitTimers={}
     local observed={}
