@@ -17,6 +17,15 @@ local auraOnly = { [87023]=true, [87024]=true, [195901]=true }
 local Engine, Rules = OmniBar.enemyEngine, OmniBar.enemyRules
 local alternateCast = Rules.aliasPairs
 local RestoreEnemyCooldowns
+-- A completed cooldown must not advertise an unconfirmed replacement after a spec change.
+local function RefreshReadyReplacement(state,icon)
+    local display=icon.displaySpellID
+    if not display or not Rules.replacements[display] then return end
+    local desired=state.replacements[icon.spellID] or icon.spellID
+    if desired==display or not cooldowns[desired] then return end
+    icon.displaySpellID,icon.lastSpellID=desired,desired
+    icon.icon:SetTexture(cooldowns[desired].icon)
+end
 -- Model changes update only visible timers belonging to the same GUID.
 local function SyncEnemyCooldown(bar, state, record, icon)
     if not record then return end
@@ -25,18 +34,20 @@ local function SyncEnemyCooldown(bar, state, record, icon)
         if not candidate.active or candidate.spellID~=record.key or candidate.sourceGUID~=state.guid then return end
         if not record.finish then
             if candidate.cooldown.finish then OmniBar_CooldownFinish(candidate.cooldown,true) end
+            if candidate.active and not candidate.cooldown.finish then RefreshReadyReplacement(state,candidate) end
             return
         end
-        if math.abs((candidate.cooldown.finish or 0)-record.finish)<0.0001 and candidate.duration==record.duration and candidate.lastSpellID==record.id and candidate.charges==(record.max>1 and record.spent or nil) and candidate.maxCharges==(record.max>1 and record.max or nil) and candidate.specID==(record.spec or state.spec) and not not candidate.sharedLockout==not not record.sharedOnly then return end
+        local display = state.replacements[record.key] or record.key
+        -- Keep the actual observed replacement while its historical cast is cooling down.
+        if not state.replacements[record.key] and cooldowns[record.id] and record.id~=record.key and
+            (cooldowns[record.id].duration or Rules.replacements[record.id]) then display=record.id end
+        if math.abs((candidate.cooldown.finish or 0)-record.finish)<0.0001 and candidate.duration==record.duration and candidate.lastSpellID==record.id and candidate.charges==(record.max>1 and record.spent or nil) and candidate.maxCharges==(record.max>1 and record.max or nil) and candidate.specID==(record.spec or state.spec) and candidate.displaySpellID==display and not not candidate.sharedLockout==not not record.sharedOnly then return end
         candidate.duration, candidate.specID = record.duration, record.spec or state.spec
         candidate.sharedLockout = record.sharedOnly or nil
         candidate.maxCharges = record.max>1 and record.max or nil
         candidate.charges = candidate.maxCharges and record.spent or nil
         candidate.Count:SetText(candidate.charges)
         candidate.lastSpellID = record.id
-        local display = state.replacements[record.key] or record.key
-        -- Explicit spec/cast variants with different durations keep their original icon.
-        if not state.replacements[record.key] and cooldowns[record.id] and cooldowns[record.id].duration and record.id~=record.key then display=record.id end
         candidate.displaySpellID=display
         candidate.icon:SetTexture((cooldowns[display] or cooldowns[record.key]).icon)
         OmniBar_StartCooldown(bar,candidate,record.finish-record.duration)
@@ -369,16 +380,17 @@ function OmniBar_UpdateBorders(self)
 end
 
 local function ReconcileKnownSpec(bar, icon, spec)
-    if bar.testing or not spec or spec <= 0 or not icon.cooldown.finish or icon.sharedLockout then return end
+    if bar.testing or not spec or spec <= 0 or icon.sharedLockout then return end
     local guid=icon.sourceGUID
     local slot=ArenaSlot(guid); if slot then guid=UnitGUID("arena"..slot) end
     local state=bar.enemyState and bar.enemyState[guid]
     if state then
         Engine:SetSpec(state,spec,GetTime())
+        if not icon.cooldown.finish then RefreshReadyReplacement(state,icon); return end
         local record=state.spells[icon.spellID]
         if record then icon.sourceGUID=state.guid; SyncEnemyCooldown(bar,state,record,icon); return end
     end
-    if icon.specID then return end
+    if not icon.cooldown.finish or icon.specID then return end
     local id = icon.lastSpellID or icon.displaySpellID or icon.spellID
     local duration = OmniBar:GetDuration(id, spec)
     if not duration then return end
@@ -1017,6 +1029,7 @@ function OmniBar_CooldownFinish(self, force)
     if not bar.testing then bar.restorePending=true end
     if bar.testing or not bar.settings.showUnused then HideIcon(bar, icon) else
         icon:SetAlpha(bar.settings.unusedAlpha)
+        if state then RefreshReadyReplacement(state,icon) end
         if bar.zone ~= "arena" and not bar.settings.multiple then icon.sourceGUID = nil end
     end
     if bar.testing and #bar.active == 0 then
