@@ -2,7 +2,7 @@
 -- @class file
 -- @name AceDBOptions-3.0
 -- @release $Id: AceDBOptions-3.0.lua 1304 2023-05-19 19:50:10Z nevcairiel $
-local ACEDBO_MAJOR, ACEDBO_MINOR = "AceDBOptions-3.0", 16
+local ACEDBO_MAJOR, ACEDBO_MINOR = "AceDBOptions-3.0", 17
 local AceDBOptions = sArenaLegionLibStub:NewLibrary(ACEDBO_MAJOR, ACEDBO_MINOR)
 
 if not AceDBOptions then return end -- No upgrade needed
@@ -317,13 +317,21 @@ function OptionsHandlerPrototype:HasNoProfiles(info)
 end
 
 --[[ Copy a profile ]]
+local function IsInactiveProfile(db, value)
+    if type(value) ~= "string" or value == db:GetCurrentProfile() then return false end
+    for _, name in ipairs(db:GetProfiles()) do
+        if name == value then return true end
+    end
+    return false
+end
+
 function OptionsHandlerPrototype:CopyProfile(info, value)
-	self.db:CopyProfile(value)
+    if IsInactiveProfile(self.db, value) then self.db:CopyProfile(value) end
 end
 
 --[[ Delete a profile from the db ]]
 function OptionsHandlerPrototype:DeleteProfile(info, value)
-	self.db:DeleteProfile(value)
+    if IsInactiveProfile(self.db, value) then self.db:DeleteProfile(value) end
 end
 
 --[[ create and return a handler object for the db, or upgrade it if it already existed ]]

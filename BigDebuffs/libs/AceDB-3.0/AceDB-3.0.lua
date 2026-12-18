@@ -41,7 +41,7 @@
 -- @class file
 -- @name AceDB-3.0.lua
 -- @release $Id: AceDB-3.0.lua 1364 2025-07-05 16:01:08Z nevcairiel $
-local ACEDB_MAJOR, ACEDB_MINOR = "AceDB-3.0", 35 -- Legion suite adaptation
+local ACEDB_MAJOR, ACEDB_MINOR = "AceDB-3.0", 36 -- Legion suite adaptation
 local AceDB = UwowCompatLibStub:NewLibrary(ACEDB_MAJOR, ACEDB_MINOR)
 
 if not AceDB then return end -- No upgrade needed
@@ -623,7 +623,9 @@ function DBObjectLib:CopyProfile(name, silent)
 	end
 
 	-- Reset the profile before copying
-	DBObjectLib.ResetProfile(self, nil, true)
+	-- Each loaded and unloaded namespace is copied separately below.
+	-- Reset only this object, otherwise child profiles are reset twice.
+	DBObjectLib.ResetProfile(self, true, true)
 
 	local profile = self.profile
 	local source = self.profiles[name]
