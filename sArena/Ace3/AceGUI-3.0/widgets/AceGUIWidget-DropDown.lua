@@ -342,7 +342,7 @@ end
 
 do
 	local widgetType = "Dropdown"
-	local widgetVersion = 41
+	local widgetVersion = 42
 
 	--[[ Static data ]]--
 
@@ -499,33 +499,44 @@ do
 	end
 
 	-- exported
-	local function SetText(self, text)
-		self.text:SetText(text or "")
-	end
-
-	-- exported
-	local function SetLabel(self, text, width)
+    local function LayoutDropdown(self, width)
+        width = max(1, width or self.frame.width or self.frame:GetWidth() or 200)
         local label = self.label
-        label:SetText(text or "")
-        if text and text ~= "" then
+        local text = self.text
+        local labelHeight = 0
+        if label:GetText() and label:GetText() ~= "" then
             label:Show()
-            label:SetWidth(max(1, width or self.frame.width or self.frame:GetWidth() or 200))
+            label:SetWidth(width)
             label:SetHeight(0)
-            local height = max(16, math.ceil(label:GetStringHeight() or 0))
-            label:SetHeight(height)
-            self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,-height-2)
-            self:SetHeight(height+28)
-            self.alignoffset = height+10
+            labelHeight = max(16, math.ceil(label:GetStringHeight() or 0))
+            label:SetHeight(labelHeight)
         else
             label:Hide()
-            self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,0)
-            self:SetHeight(26)
-            self.alignoffset = 12
         end
-	end
+        text:SetWidth(max(1, width - 34))
+        text:SetHeight(0)
+        local valueHeight = max(14, math.ceil(text:GetStringHeight() or 0))
+        text:SetHeight(valueHeight)
+        local boxHeight = max(26, valueHeight + 10)
+        local offset = labelHeight > 0 and labelHeight + 2 or 0
+        self.dropdown:SetPoint("TOPLEFT",self.frame,"TOPLEFT",0,-offset)
+        self:SetHeight(offset + boxHeight)
+        self.alignoffset = (labelHeight > 0 and labelHeight + 10 or 12) + math.floor((boxHeight - 26)/2)
+    end
+
+    local function SetText(self, text)
+        self.text:SetText(text or "")
+        LayoutDropdown(self)
+    end
+
+    -- exported
+    local function SetLabel(self, text, width)
+        self.label:SetText(text or "")
+        LayoutDropdown(self, width)
+    end
 
     local function OnWidthSet(self, width)
-        SetLabel(self, self.label:GetText(), width)
+        LayoutDropdown(self, width)
     end
 
 	-- exported
@@ -668,7 +679,9 @@ do
         dropdown.Button:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
         dropdown.Text = dropdown:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         dropdown.Text:SetJustifyH("LEFT")
-        if dropdown.Text.SetWordWrap then dropdown.Text:SetWordWrap(false) end
+        dropdown.Text:SetWordWrap(true)
+        dropdown.Text:SetNonSpaceWrap(true)
+        dropdown.Text:SetJustifyV("MIDDLE")
 
 		local self = {}
 		self.type = widgetType
@@ -726,7 +739,6 @@ do
 		self.text = text
 		text.obj = self
 		text:ClearAllPoints()
-		text:SetPoint("RIGHT", dropdown, "RIGHT", -26, 0)
 		text:SetPoint("LEFT", dropdown, "LEFT", 8, 0)
 
 		local label = frame:CreateFontString(nil,"OVERLAY","GameFontNormal")

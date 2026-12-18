@@ -2,7 +2,7 @@
 InlineGroup Container
 Simple container widget that creates a visible "box" with an optional title.
 -------------------------------------------------------------------------------]]
-local Type, Version = "InlineGroup", 22
+local Type, Version = "InlineGroup", 23
 local AceGUI = sArenaLegionLibStub and sArenaLegionLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -15,27 +15,43 @@ local CreateFrame, UIParent = CreateFrame, UIParent
 --[[-----------------------------------------------------------------------------
 Methods
 -------------------------------------------------------------------------------]]
+local function LayoutTitle(self, width)
+    local title = self.titletext
+    title:SetWidth(math.max(1, (width or self.frame.width or 300) - 28))
+    title:SetHeight(0)
+    local height = math.max(18, math.ceil(title:GetStringHeight() or 0))
+    title:SetHeight(height)
+    local previous = self.titleHeight or 18
+    self.titleHeight = height
+    self.border:SetPoint("TOPLEFT", self.frame, "TOPLEFT", 0, 1-height)
+    if height ~= previous and not self.noAutoHeight and self.frame.height then
+        self:SetHeight(math.max(height + 22, self.frame.height + height - previous))
+    end
+end
+
 local methods = {
 	["OnAcquire"] = function(self)
+		self:SetTitle("")
 		self:SetWidth(300)
 		self:SetHeight(100)
-		self:SetTitle("")
 	end,
 
 	-- ["OnRelease"] = nil,
 
 	["SetTitle"] = function(self,title)
-		self.titletext:SetText(title)
+		self.titletext:SetText(title or "")
+        LayoutTitle(self)
 	end,
 
 
 	["LayoutFinished"] = function(self, width, height)
 		if self.noAutoHeight then return end
-		self:SetHeight((height or 0) + 40)
+		self:SetHeight((height or 0) + (self.titleHeight or 18) + 22)
 	end,
 
 	["OnWidthSet"] = function(self, width)
 		local content = self.content
+        LayoutTitle(self, width)
 		local contentwidth = width - 20
 		if contentwidth < 0 then
 			contentwidth = 0
@@ -46,7 +62,7 @@ local methods = {
 
 	["OnHeightSet"] = function(self, height)
 		local content = self.content
-		local contentheight = height - 20
+		local contentheight = height - (self.titleHeight or 18) - 22
 		if contentheight < 0 then
 			contentheight = 0
 		end
@@ -71,9 +87,10 @@ local function Constructor()
 
 	local titletext = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 	titletext:SetPoint("TOPLEFT", 14, 0)
-	titletext:SetPoint("TOPRIGHT", -14, 0)
 	titletext:SetJustifyH("LEFT")
-	titletext:SetHeight(18)
+    titletext:SetJustifyV("TOP")
+    titletext:SetWordWrap(true)
+    titletext:SetNonSpaceWrap(true)
 
 	local border = CreateFrame("Frame", nil, frame)
 	border:SetPoint("TOPLEFT", 0, -17)
@@ -90,6 +107,8 @@ local function Constructor()
 	local widget = {
 		frame     = frame,
 		content   = content,
+        border    = border,
+        titleHeight = 18,
 		titletext = titletext,
 		type      = Type
 	}

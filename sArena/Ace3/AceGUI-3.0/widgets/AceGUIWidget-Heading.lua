@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 Heading Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "Heading", 20
+local Type, Version = "Heading", 21
 local AceGUI = sArenaLegionLibStub and sArenaLegionLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -14,6 +14,26 @@ local CreateFrame, UIParent = CreateFrame, UIParent
 --[[-----------------------------------------------------------------------------
 Methods
 -------------------------------------------------------------------------------]]
+local function LayoutHeading(self, width)
+    local label = self.label
+    local text = label:GetText()
+    if text and text ~= "" then
+        local available = math.max(1, (width or self.frame.width or 200) - 32)
+        label:SetWidth(0)
+        label:SetHeight(0)
+        label:SetWidth(math.min(available, math.max(1, math.ceil(label:GetStringWidth() or 0))))
+        local height = math.max(14, math.ceil(label:GetStringHeight() or 0))
+        label:SetHeight(height)
+        self.left:SetPoint("RIGHT", label, "LEFT", -5, 0)
+        self.right:Show()
+        self:SetHeight(math.max(18, height + 4))
+    else
+        self.left:SetPoint("RIGHT", -3, 0)
+        self.right:Hide()
+        self:SetHeight(18)
+    end
+end
+
 local methods = {
 	["OnAcquire"] = function(self)
 		self:SetText()
@@ -23,16 +43,14 @@ local methods = {
 
 	-- ["OnRelease"] = nil,
 
-	["SetText"] = function(self, text)
-		self.label:SetText(text or "")
-		if text and text ~= "" then
-			self.left:SetPoint("RIGHT", self.label, "LEFT", -5, 0)
-			self.right:Show()
-		else
-			self.left:SetPoint("RIGHT", -3, 0)
-			self.right:Hide()
-		end
-	end
+	["OnWidthSet"] = function(self, width)
+        LayoutHeading(self, width)
+    end,
+
+    ["SetText"] = function(self, text)
+        self.label:SetText(text or "")
+        LayoutHeading(self)
+    end
 }
 
 --[[-----------------------------------------------------------------------------
@@ -43,9 +61,11 @@ local function Constructor()
 	frame:Hide()
 
 	local label = frame:CreateFontString(nil, "BACKGROUND", "GameFontNormal")
-	label:SetPoint("TOP")
-	label:SetPoint("BOTTOM")
+	label:SetPoint("CENTER")
 	label:SetJustifyH("CENTER")
+    label:SetJustifyV("MIDDLE")
+    label:SetWordWrap(true)
+    label:SetNonSpaceWrap(true)
 
 	local left = frame:CreateTexture(nil, "BACKGROUND")
 	left:SetHeight(8)
