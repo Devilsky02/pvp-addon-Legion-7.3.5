@@ -5242,4 +5242,58 @@ test('BigDebuffs clears transient combat state even without a registered combat 
     bd:UpdateCombatLogRegistration();bd:TotemUpdate();eq(refreshes,1)
 end)
 
+test('OmniBar combat dispatch filters unused dispels and shares one clock across pet casts',function()
+    local clock,reads,relevant,cancels=100,0,0,0
+    local player,pet=64+1024,64+256+4096
+    local function now() reads=reads+1;return clock end
+    local bitMock={band=function(a,b)
+        local v,p=0,1
+        while a>0 and b>0 do
+            if a%2==1 and b%2==1 then v=v+p end
+            a=math.floor(a/2);b=math.floor(b/2);p=p*2
+        end
+        return v
+    end}
+    local resolve=aceSlice("OmniBar/OmniBar.lua","local function ResolvePetOwner(","local sharedRacialID",
+        "local bit=...;local UnitGUID=function() end;local UnitIsPlayer=function() return false end;local GetTime=function() error('unexpected additional clock read') end",
+        "return ResolvePetOwner",bitMock)
+    local rules={guardian=47788,guardianHeal=48153,vulnerable=9002,modeAuras={},auraEvidence={},priorityAuras={}}
+    local effects,casts={},0
+    local engine={}
+    function engine:Relevant(event,id) relevant=relevant+1;return id==9001 or event=="SPELL_SUMMON" or event=="SPELL_DISPEL" or event=="SPELL_STOLEN" end
+    function engine:CancelGuardian(bar,guid) cancels=cancels+1;eq(guid,"target") end
+    function engine:Get(bar,guid,t,name) return {guid=guid,name=name,spells={}} end
+    function engine:Cast(state,id,t) casts=casts+1;eq(t,clock) end
+    function engine:Evidence(state,id,t) eq(t,clock) end
+    function engine:Effects(state,id,t) effects[#effects+1]={state.guid,t} end
+    local handle=aceSlice("OmniBar/OmniBar.lua","local function HandleLog(","local function ObserveVisibleAuras",
+        "local Engine,Rules,GetTime,bit,ResolvePetOwner,IsPlayerSource=...;local auraOnly={};local cooldowns={};local sharedRacialID={};local wipe=function(t) for k in pairs(t) do t[k]=nil end end",
+        "return HandleLog",engine,rules,now,bitMock,resolve,function(flags) return flags==player or flags==pet end)
+    local bar={specs={},active={}}
+    local function fire(event,stamp,guid,flags,dest,destFlags,id,extra)
+        handle(bar,stamp,event,false,guid,"caster",flags,0,dest,"destination",destFlags,0,id,nil,nil,extra)
+    end
+    fire("SPELL_DISPEL",1,"owner",player,"target",player,9001,123)
+    eq(relevant,0);eq(reads,0);eq(cancels,0)
+    fire("SPELL_STOLEN",2,"owner",player,"target",player,9001,47788)
+    eq(relevant,1);eq(cancels,1);eq(reads,0)
+    fire("SPELL_SUMMON",3,"owner",player,"Pet-1",pet,9001)
+    eq(bar.petOwners["Pet-1"].guid,"owner");eq(reads,1)
+    fire("SPELL_CAST_SUCCESS",4,"Pet-1",pet,"target",player,9001)
+    eq(reads,2);eq(casts,1);eq(effects[1][1],"owner");eq(effects[1][2],100)
+    eq(bar.adaptationSeen,nil)
+    local packets=bar.castPackets
+    fire("SPELL_CAST_SUCCESS",4,"Pet-1",pet,"target",player,9001)
+    eq(reads,3);eq(casts,1);eq(relevant,4)
+    clock=100.5
+    fire("SPELL_CAST_SUCCESS",5,"Pet-1",pet,"target",player,9001)
+    eq(bar.castPackets,packets);eq(reads,4);eq(casts,2);eq(effects[2][1],"owner")
+    clock=701
+    fire("SPELL_CAST_SUCCESS",6,"Pet-1",pet,"target",player,9001)
+    eq(bar.petOwners["Pet-1"],nil);eq(effects[3][1],"Pet-1");eq(reads,5)
+    clock=700
+    fire("SPELL_CAST_SUCCESS",6,"Pet-1",pet,"target",player,9001)
+    eq(casts,4);eq(effects[4][2],700);eq(bar.castPackets,packets)
+end)
+
 print('Integration contracts: '..count..' passed')
