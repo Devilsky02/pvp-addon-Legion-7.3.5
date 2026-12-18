@@ -358,8 +358,9 @@ local function SharedRacialForGUID(bar, guid)
 end
 local function ApplySharedLockout(bar, id, guid, name)
     if not id or not cooldowns[id] then return end
-    local state=Engine:Get(bar,guid,GetTime(),name); if not state then return end
-    local record=Engine:Lockout(state,id,GetTime())
+    local now=GetTime()
+    local state=Engine:Get(bar,guid,now,name); if not state then return end
+    local record=Engine:Lockout(state,id,now)
     local icon=OmniBar_AddIcon(bar,record.id,guid,name,nil,nil,state.spec,nil,nil,record,true)
     if icon then SyncEnemyCooldown(bar,state,record,icon) end
 end
@@ -551,9 +552,9 @@ function OmniBar_OnUpdate(self, elapsed)
             OmniBar_CooldownFinish(icon.cooldown)
         end
     end
-    self.expiryBatch = nil
     self.restorePending = nil
     if not self.testing then RestoreEnemyCooldowns(self) end
+    self.expiryBatch = nil
     OmniBar_Position(self); OmniBar_UpdateBorders(self)
 end
 
@@ -1353,7 +1354,7 @@ function OmniBar_AddIcon(self, spellID, sourceGUID, sourceName, init, test, spec
     else
         icon:SetAlpha(self.settings.unusedAlpha)
     end
-    if not self.refreshingIcons then OmniBar_Position(self); OmniBar_UpdateBorders(self) end
+    if not self.refreshingIcons and not self.expiryBatch then OmniBar_Position(self); OmniBar_UpdateBorders(self) end
     return icon
 end
 
@@ -1367,17 +1368,30 @@ RestoreEnemyCooldowns = function(bar)
     for guid,state in pairs(bar.enemyState or {}) do
         for id,c in pairs(state.spells) do
             Engine:Advance(c,now)
-            local key=(single and "*" or guid)..":"..id
-            if c.finish and not shown[key] and OmniBar_IsSpellEnabled(bar,id) then candidates[#candidates+1]={state=state,record=c,key=key} end
+            if c.finish and OmniBar_IsSpellEnabled(bar,id) then
+                local key=(single and "*" or guid)..":"..id
+                if not shown[key] then candidates[#candidates+1]={state=state,record=c,key=key} end
+            end
         end
     end
+    if #candidates==0 then return end
     table.sort(candidates,function(a,b) return a.record.finish>b.record.finish end)
+    -- Restore several timers without sorting and reanchoring the whole bar
+    -- for each individual frame. Preserve the caller's existing batch.
+    local wasBatch,changed=bar.expiryBatch,false
+    bar.expiryBatch=true
     for _,item in ipairs(candidates) do
         if not shown[item.key] then
             local c,state=item.record,item.state
             local icon=OmniBar_AddIcon(bar,c.id,state.guid,state.name,nil,nil,state.spec,nil,nil,c,true)
-            if icon then SyncEnemyCooldown(bar,state,c,icon); shown[item.key]=true end
+            if icon then
+                SyncEnemyCooldown(bar,state,c,icon); shown[item.key]=true; changed=true
+            end
         end
+    end
+    bar.expiryBatch=wasBatch
+    if changed and not wasBatch and not bar.refreshingIcons then
+        OmniBar_Position(bar); OmniBar_UpdateBorders(bar)
     end
 end
 
@@ -1526,6 +1540,8 @@ function OmniBar_Position(self)
     local count, rows = 0, 1
     local grow = self.settings.growUpward and 1 or -1
     local padding = self.settings.padding and self.settings.padding or 0
+    local columns = self.settings.columns and self.settings.columns > 0 and self.settings.columns < numActive and
+        self.settings.columns or numActive
     for i = 1, numActive do
         if self.settings.locked then
             self.active[i]:EnableMouse(false)
@@ -1533,8 +1549,6 @@ function OmniBar_Position(self)
             self.active[i]:EnableMouse(true)
         end
         self.active[i]:ClearAllPoints()
-        local columns = self.settings.columns and self.settings.columns > 0 and self.settings.columns < numActive and
-            self.settings.columns or numActive
         if i > 1 then
             count = count + 1
             if count >= columns then
