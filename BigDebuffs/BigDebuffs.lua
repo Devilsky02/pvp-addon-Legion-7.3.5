@@ -1545,24 +1545,42 @@ end
 -- school must not erase an existing longer lockout. The public record remains
 -- the longest active interrupt for existing unit/raid/nameplate renderers.
 local function SelectInterrupt(data, now)
-	local best, removed
-	for school, lock in pairs(data.locks) do
-		if lock.expires <= now then data.locks[school] = nil; removed = true
-		elseif not best or lock.expires > best.expires or (lock.expires == best.expires and lock.spellId < best.spellId) then best = lock end
-	end
-	if best then
-		local changed = data.expires ~= best.expires or data.spellId ~= best.spellId or data.duration ~= best.duration
-		data.expires, data.spellId, data.duration = best.expires, best.spellId, best.duration
-		return true, changed or removed
-	end
+    local best, removed, earliest
+    for school, lock in pairs(data.locks) do
+        if lock.expires <= now then
+            data.locks[school] = nil
+            removed = true
+        else
+            if not earliest or lock.expires < earliest then earliest = lock.expires end
+            if not best or lock.expires > best.expires or (lock.expires == best.expires and lock.spellId < best.spellId) then best = lock end
+        end
+    end
+    if best then
+        local changed = data.expires ~= best.expires or data.spellId ~= best.spellId or data.duration ~= best.duration
+        data.expires, data.spellId, data.duration = best.expires, best.spellId, best.duration
+        return true, changed or removed, earliest
+    end
 end
 function BigDebuffs:ExpireInterrupts(now)
-	for guid, data in pairs(self.units) do
-		local active, changed = SelectInterrupt(data, now)
-		if not active then self.units[guid] = nil; self:UpdateGUID(guid)
-		elseif changed then self:UpdateGUID(guid) end
-	end
-	if not next(self.units) and self.interruptDriver then self.interruptDriver:Hide() end
+    local earliest, changedGUIDs
+    for guid, data in pairs(self.units) do
+        local active, changed, deadline = SelectInterrupt(data, now)
+        if not active then self.units[guid] = nil end
+        if not active or changed then
+            changedGUIDs = changedGUIDs or {}
+            changedGUIDs[#changedGUIDs+1] = guid
+        end
+        if deadline and (not earliest or deadline < earliest) then earliest = deadline end
+    end
+    local driver = self.interruptDriver
+    if driver then
+        driver.nextExpiry = earliest
+        if not earliest then driver:Hide() end
+    end
+    -- Publish the new deadline before render callbacks, which may reenter tracking.
+    if changedGUIDs then
+        for i = 1, #changedGUIDs do self:UpdateGUID(changedGUIDs[i]) end
+    end
 end
 
 function BigDebuffs:TrackInterrupt(guid, spellId, duration, school, started)
@@ -1575,7 +1593,10 @@ function BigDebuffs:TrackInterrupt(guid, spellId, duration, school, started)
 			frame.elapsed = (frame.elapsed or 0) + elapsed
 			if frame.elapsed >= 0.10 then
 				frame.elapsed = 0
-				self:ExpireInterrupts(GetTime())
+                local now = GetTime()
+                if not frame.nextExpiry or now >= frame.nextExpiry then
+                    self:ExpireInterrupts(now)
+                end
 			end
 		end)
 	end
@@ -1602,9 +1623,15 @@ function BigDebuffs:TrackInterrupt(guid, spellId, duration, school, started)
 			mask = mask * 2
 		end
 	end
-	SelectInterrupt(data, now)
-	if not self.interruptDriver:IsShown() then self.interruptDriver.elapsed = 0 end
-	self.interruptDriver:Show()
+	local _, _, deadline = SelectInterrupt(data, now)
+    local driver = self.interruptDriver
+    if not driver:IsShown() then
+        driver.elapsed = 0
+        driver.nextExpiry = deadline
+    elseif deadline and (not driver.nextExpiry or deadline < driver.nextExpiry) then
+        driver.nextExpiry = deadline
+    end
+    driver:Show()
 	self:UpdateGUID(guid)
 end
 
