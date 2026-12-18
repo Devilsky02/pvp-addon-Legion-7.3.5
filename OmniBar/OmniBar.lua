@@ -172,7 +172,7 @@ function OmniBar:Initialize(key, name)
     f:RegisterEvent("PLAYER_TARGET_CHANGED")
     f:RegisterEvent("PLAYER_FOCUS_CHANGED")
     f:RegisterEvent("PLAYER_REGEN_DISABLED")
-    f:RegisterEvent("UNIT_AURA")
+    -- UNIT_AURA is dispatched centrally to share one synchronous snapshot.
     f:RegisterEvent("ARENA_OPPONENT_UPDATE")
     f:RegisterEvent("ARENA_PREP_OPPONENT_SPECIALIZATIONS")
     f:RegisterEvent("UPDATE_BATTLEFIELD_SCORE")
@@ -729,26 +729,40 @@ local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sour
         end
 end
 
-local function ObserveVisibleAuras(bar,unit)
+-- Read the Legion aura list once per UNIT_AURA dispatch, regardless of the
+-- number of bars. Never keep a snapshot across separate events.
+local function ReadVisibleAuras(unit)
     if type(unit)~="string" or not UnitAura then return end
     if unit~="target" and unit~="focus" and not unit:match("^arena[1-5]$") then return end
     if not IsHostilePlayer(unit) then return end
     local guid=UnitGUID(unit); if not guid then return end
-    local now=GetTime()
-    -- UNIT_AURA can report removal immediately after application; do not drop the final snapshot.
-    local state=bar.enemyState and bar.enemyState[guid]
-    local visibleMode, visibleEvidence={},{}
-    local observed, notify
-    -- Legion UnitAura returns spellID at position 11 (rank is still present).
+    local snapshot={guid=guid,now=GetTime(),count=0,visible=UnitIsVisible and UnitIsVisible(unit)}
     for i=1,40 do
         local name,_,_,_,_,_,expiration,caster,_,_,id=UnitAura(unit,i,"HELPFUL")
         if not name then break end
         if Rules.modeAuras[id] or (Rules.auraEvidence[id] and (not Rules.priorityAuras[id] or (caster and UnitGUID(caster)==guid))) then
-            if not observed then
-                state=Engine:Get(bar,guid,now,GetUnitName(unit,true))
-                if not state then return end
-                observed=true
-            end
+            local n=snapshot.count
+            snapshot[n+1],snapshot[n+2]=id,expiration
+            snapshot.count=n+2
+        end
+    end
+    if snapshot.count>0 then snapshot.name=GetUnitName(unit,true) end
+    return snapshot
+end
+
+local function ObserveVisibleAuras(bar,unit,snapshot)
+    snapshot=snapshot or ReadVisibleAuras(unit)
+    if not snapshot then return end
+    local guid,now=snapshot.guid,snapshot.now
+    local state=bar.enemyState and bar.enemyState[guid]
+    if snapshot.count==0 and not state then return end
+    local visibleMode,visibleEvidence={},{}
+    local notify
+    if snapshot.count>0 then
+        state=Engine:Get(bar,guid,now,snapshot.name)
+        if not state then return end
+        for i=1,snapshot.count,2 do
+            local id,expiration=snapshot[i],snapshot[i+1]
             if Rules.modeAuras[id] then visibleMode[id]=true else visibleEvidence[id]=true end
             if Rules.modeAuras[id] or not Engine:HasAura(state,id,now) then
                 notify=notify or function(changed) SyncEnemyCooldown(bar,state,changed) end
@@ -757,21 +771,31 @@ local function ObserveVisibleAuras(bar,unit)
             if Rules.auraEvidence[id] and type(expiration)=="number" and expiration>now then state.auras[id]=expiration end
         end
     end
-    if state then
-        -- Clear only a mode aura previously seen in the visible aura list. Hidden
-        -- auras can only be removed by an explicit combat-log removal event.
-        if UnitIsVisible and UnitIsVisible(unit) then
-            for id in pairs(state.visibleMode or {}) do
-                if not visibleMode[id] then Engine:Aura(state,id,false,now) end
+    -- A visible empty list is authoritative; an invisible unit is not.
+    if snapshot.visible then
+        for id in pairs(state.visibleMode or {}) do
+            if not visibleMode[id] then Engine:Aura(state,id,false,now) end
+        end
+        state.visibleMode=visibleMode
+        for id in pairs(state.visibleEvidence or {}) do
+            if not visibleEvidence[id] then
+                notify=notify or function(changed) SyncEnemyCooldown(bar,state,changed) end
+                Engine:Aura(state,id,false,now,notify)
             end
-            state.visibleMode=visibleMode
-            for id in pairs(state.visibleEvidence or {}) do
-                if not visibleEvidence[id] then
-                    notify=notify or function(changed) SyncEnemyCooldown(bar,state,changed) end
-                    Engine:Aura(state,id,false,now,notify)
-                end
+        end
+        state.visibleEvidence=visibleEvidence
+    end
+end
+
+local function DispatchVisibleAuras(unit)
+    local snapshot
+    for _,bar in ipairs(OmniBar.bars) do
+        if bar.settings and not bar.disabled and not bar.testing then
+            if not snapshot then
+                snapshot=ReadVisibleAuras(unit)
+                if not snapshot then return end
             end
-            state.visibleEvidence=visibleEvidence
+            ObserveVisibleAuras(bar,unit,snapshot)
         end
     end
 end
@@ -1155,7 +1179,12 @@ end
 local masqueDriver=CreateFrame("Frame")
 masqueDriver:RegisterEvent("ADDON_LOADED")
 masqueDriver:RegisterEvent("PLAYER_LOGIN")
+masqueDriver:RegisterEvent("UNIT_AURA")
 masqueDriver:SetScript("OnEvent",function(_,event,name)
+    if event=="UNIT_AURA" then
+        if OmniBar.running then DispatchVisibleAuras(name) end
+        return
+    end
     if event=="PLAYER_LOGIN" or name=="Masque" or name=="Masque_Caith" then
         C_Timer.After(0,function() if OmniBar.running then OmniBar:RefreshMasque() end end)
     end
