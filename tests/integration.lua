@@ -4209,4 +4209,49 @@ test('AceGUI dropdown item types are anonymous and discard stale pooled state ac
     CreateFrame=previousCreate
 end)
 
+test('AceGUI scroll containers clamp offsets, agree on wheel direction and cancel pooled updates',function()
+    for _,dir in ipairs(aceDirectories) do
+        local methods=aceSlice(dir.."/AceGUI-3.0/widgets/AceGUIContainer-ScrollFrame.lua",
+            "local function Finite(value)","--[[-----------------------------------------------------------------------------\nConstructor",
+            "local min,max,floor=math.min,math.max,math.floor;local FixScrollOnUpdate=function() end","return methods")
+        local function region(height)
+            local o={height=height,points={},scripts={}}
+            function o:GetHeight() return self.height end
+            function o:SetHeight(h) self.height=h end
+            function o:ClearAllPoints() self.points={} end
+            function o:SetPoint(p,x,y) self.points[p]={x=x,y=y} end
+            function o:SetScript(event,fn) self.scripts[event]=fn end
+            function o:Hide() self.shown=false end
+            function o:Show() self.shown=true end
+            return o
+        end
+        local o={localstatus={},scrollframe=region(100),content=region(300),scrollbar=region(0),layouts=0}
+        for k,v in pairs(methods) do o[k]=v end
+        o.content.original_width=200
+        function o:DoLayout() self.layouts=self.layouts+1 end
+        function o.scrollbar:SetValue(v) self.value=v;o:SetScroll(v) end
+        o:OnAcquire();o:FixScroll()
+        eq(o.scrollBarShown,true);eq(o.content.width,180)
+        o:MoveScroll(-1);eq(o.localstatus.offset,45)
+        o:MoveScroll(-1);eq(o.localstatus.offset,90)
+        o:MoveScroll(1);eq(o.localstatus.offset,45)
+        o:MoveScroll(0);eq(o.localstatus.offset,45)
+        o:SetScroll(1500);eq(o.localstatus.offset,200);eq(o.localstatus.scrollvalue,1000)
+        o:SetScroll(0/0);eq(o.localstatus.offset,0)
+        o:SetScroll(math.huge);eq(o.localstatus.offset,0)
+        o:SetScroll(1000);o.content.height=150;o:FixScroll();eq(o.localstatus.offset,50)
+        o.content.height=101;o:FixScroll();eq(o.localstatus.offset,0);eq(o.scrollBarShown,nil);eq(o.content.width,200)
+        o:LayoutFinished(nil,300);eq(o.content.height,320);assert(o.scrollframe.scripts.OnUpdate)
+        local external={offset=77,scrollvalue=350};o:SetStatusTable(external)
+        o:OnRelease();eq(o.scrollframe.scripts.OnUpdate,nil);eq(o.status,nil);eq(o.released,true)
+        eq(external.offset,77);eq(external.scrollvalue,350)
+        local layouts=o.layouts;o:FixScroll();o:MoveScroll(-1);o:LayoutFinished(nil,999)
+        eq(o.layouts,layouts);eq(o.content.height,nil)
+        -- A reused frame receives fresh content geometry from the layout.
+        o.content.height=300;o:OnAcquire();eq(o.released,nil);eq(o.localstatus.offset,0)
+        o.content.height=nil;o:FixScroll();eq(o.localstatus.offset,0);eq(o.scrollBarShown,nil)
+        o.content.height=300;o.scrollframe.height=0/0;o:SetScroll(500);eq(o.localstatus.offset,0)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
