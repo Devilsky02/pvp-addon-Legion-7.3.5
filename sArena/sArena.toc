@@ -2,7 +2,7 @@
 ## Title: sArena
 ## Notes: Enhanced arena frames
 ## Author: Stako
-## Version: 3.1.14 (Legion)-UWoW-Iterative22-SectionValues
+## Version: 3.1.14 (Legion)-UWoW-Iterative23-ItemIsolation
 ## OptionalDeps: Uwow_AIO_Fix, ElvUI
 ## X-Category: PvP/Arena
 ## X-Credits: Tekkub, Starship, Kouri, Kollektiv, Lyn, haste, evl, Zork, jturel, wardz

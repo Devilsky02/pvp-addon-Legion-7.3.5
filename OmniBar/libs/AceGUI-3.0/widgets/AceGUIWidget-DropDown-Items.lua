@@ -41,7 +41,7 @@ local ItemBase = {
 	-- NOTE: The ItemBase version is added to each item's version number
 	--       to ensure proper updates on ItemBase changes.
 	--       Use at least 1000er steps.
-	version = 2000,
+	version = 3000,
 	counter = 0,
 }
 
@@ -79,6 +79,9 @@ end
 function ItemBase.OnRelease(self)
 	self:SetDisabled(false)
 	self.pullout = nil
+	self.parent = nil
+	self.specialOnEnter = nil
+	self.specialOnLeave = nil
 	self.frame:SetParent(nil)
 	self.frame:ClearAllPoints()
 	self.frame:Hide()
@@ -149,8 +152,9 @@ end
 
 function ItemBase.Create(type)
 	-- NOTE: Most of the following code is copied from AceGUI-3.0/Dropdown widget
-	local count = AceGUI:GetNextWidgetNum(type)
-	local frame = CreateFrame("Button", "OmniBarCompat_AceGUI30DropDownItem"..count)
+	-- No template or global lookup requires an item name. Per-type counters
+	-- previously produced the same global name for different item types.
+	local frame = CreateFrame("Button")
 	local self = {}
 	self.frame = frame
 	frame.obj = self
@@ -395,7 +399,7 @@ do
 
 		self.highlight:Show()
 
-		if not self.disabled and self.submenu then
+		if not self.disabled and self.submenu and self.pullout then
 			self.submenu:Open("TOPLEFT", self.frame, "TOPRIGHT", self.pullout:GetRightBorderWidth(), 0, self.frame:GetFrameLevel() + 100)
 		end
 	end
@@ -415,7 +419,13 @@ do
 
 	-- exported
 	local function CloseMenu(self)
-		self.submenu:Close()
+		if self.submenu then self.submenu:Close() end
+	end
+
+	local function OnRelease(self)
+		CloseMenu(self)
+		self.submenu = nil
+		ItemBase.OnRelease(self)
 	end
 
 	local function Constructor()
@@ -428,6 +438,7 @@ do
 
 		self.SetMenu   = SetMenu
 		self.CloseMenu = CloseMenu
+		self.OnRelease = OnRelease
 
 		AceGUI:RegisterAsWidget(self)
 		return self

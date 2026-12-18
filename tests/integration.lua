@@ -4162,4 +4162,51 @@ test('ATT footer action rows reserve wrapped captions and maintain column bounds
     eq(fit(b,116,30),30);eq(b.width,116)
 end)
 
+test('AceGUI dropdown item types are anonymous and discard stale pooled state across three libraries',function()
+    local previousCreate=CreateFrame
+    local function noop() end
+    local function region()
+        return setmetatable({scripts={},SetScript=function(self,event,fn) self.scripts[event]=fn end,
+            CreateFontString=function() return region() end,CreateTexture=function() return region() end,
+            SetParent=function(self,p) self.parent=p end,
+            Hide=function(self) self.hidden=true end,Show=function(self) self.hidden=false end},
+            {__index=function(_,k) if k:match("^Set") or k=="ClearAllPoints" then return noop end end})
+    end
+    local created={}
+    CreateFrame=function(kind,name)
+        eq(kind,"Button");eq(name,nil)
+        local f=region();created[#created+1]=f;return f
+    end
+    for _,entry in ipairs(dropdownPaths) do
+        local previous=_G[entry[2]]
+        local constructors,registry={},{}
+        local ace={RegisterWidgetType=function(_,kind,ctor) constructors[kind]=ctor end,RegisterAsWidget=noop,
+            GetNextWidgetNum=function() return 1 end}
+        _G[entry[2]]=setmetatable({NewLibrary=function() return registry end},{__call=function() return ace end})
+        local path=entry[1]:gsub("DropDown.lua$","DropDown-Items.lua")
+        load(path)
+        eq(registry.GetItemBase().version,3000)
+        local seen={}
+        for _,kind in ipairs({"Header","Execute","Toggle","Menu","Separator"}) do
+            local item=assert(constructors["Dropdown-Item-"..kind])()
+            assert(not seen[item.frame]);seen[item.frame]=true
+            item.pullout={};item.parent={};item.specialOnEnter=noop;item.specialOnLeave=noop
+            local closed=0
+            if kind=="Menu" then
+                item:CloseMenu()
+                item:SetMenu({type="Dropdown-Pullout",Close=function() closed=closed+1 end})
+            end
+            item:OnRelease()
+            eq(item.pullout,nil);eq(item.parent,nil);eq(item.specialOnEnter,nil);eq(item.specialOnLeave,nil)
+            eq(item.frame.parent,nil);eq(item.frame.hidden,true)
+            if kind=="Menu" then
+                eq(closed,1);eq(item.submenu,nil);item:CloseMenu();eq(closed,1)
+            end
+        end
+        _G[entry[2]]=previous
+    end
+    eq(#created,15)
+    CreateFrame=previousCreate
+end)
+
 print('Integration contracts: '..count..' passed')
