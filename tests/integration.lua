@@ -6160,4 +6160,35 @@ test('sArena constructs all layout frames before shared geometry and portrait up
     eq(ready,3);eq(applied,6);eq(updates,3)
 end)
 
+test('sArena disabled portrait preview clears state and invalidates pending samples',function()
+    local mixin={}
+    local texCalls,updates=0,0
+    aceSlice("sArena/Modules/Test.lua","local testControls","-- Representative level-110 mana user",
+        "local sArenaFrameMixin,GetSpellTexture=...;local GetTime=function() return 100 end",
+        "",mixin,function(id) texCalls=texCalls+1;return id end)
+    local mode="off"
+    local f=setmetatable({testControlIndex=2,testControlGeneration=4,currentAuraSpellID=853,
+        currentAuraTexture=853,currentAuraSourceGUID="old",currentAuraDuration=6,currentAuraStartTime=90,
+        GetEffectivePortraitAuraMode=function() return mode end,UpdateClassIcon=function() updates=updates+1 end},{__index=mixin})
+    f:PlayTestControl(2,100)
+    eq(f.testControlIndex,nil);eq(f.testControlGeneration,5);eq(f.currentAuraSpellID,nil)
+    eq(f.currentAuraSourceGUID,nil);eq(f.currentAuraDuration,0);eq(texCalls,0);eq(updates,1)
+    mode="cc";f:PlayTestControl(1,100)
+    eq(f.testControlIndex,1);eq(f.currentAuraSpellID,118);eq(f.testControlGeneration,6)
+    eq(f.currentAuraDuration,8);eq(texCalls,1);eq(updates,2)
+end)
+
+test('sArena restarting preview cancels queued dismissal outside combat only',function()
+    local mixin={}
+    local locked=true
+    local zone="none"
+    aceSlice("sArena/Modules/Test.lua","local testHealth","function sArenaMixin:HideTest()",
+        "local sArenaMixin,InCombatLockdown,IsInInstance=...;local GetTime=function() return 100 end",
+        "",mixin,function() return locked end,function() return true,zone end)
+    local o=setmetatable({db={},pendingHideTest=true,testing=true},{__index=mixin})
+    o:Test();eq(o.pendingHideTest,true)
+    locked=false;zone="arena";o:Test();eq(o.pendingHideTest,true)
+    zone="none";o:Test();eq(o.pendingHideTest,nil);eq(o.testing,true)
+end)
+
 print('Integration contracts: '..count..' passed')
