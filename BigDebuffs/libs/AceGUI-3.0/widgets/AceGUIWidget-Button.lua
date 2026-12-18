@@ -2,7 +2,7 @@
 Button Widget
 Graphical Button.
 -------------------------------------------------------------------------------]]
-local Type, Version = "Button", 24
+local Type, Version = "Button", 25
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -33,30 +33,44 @@ end
 --[[-----------------------------------------------------------------------------
 Methods
 -------------------------------------------------------------------------------]]
+local function LayoutText(self, width)
+    local text = self.text
+    text:SetWidth(math.max(1, (width or self.frame.width or 200) - 30))
+    text:SetHeight(0)
+    local height = math.max(16, math.ceil(text:GetStringHeight() or 0))
+    text:SetHeight(height)
+    self:SetHeight(math.max(24, height + 8))
+end
+
+local function FitAutoWidth(self)
+    self.text:SetWidth(0)
+    self.text:SetHeight(0)
+    self:SetWidth(math.max(30, math.ceil(self.text:GetStringWidth() or 0) + 30))
+end
+
 local methods = {
 	["OnAcquire"] = function(self)
 		-- restore default values
-		self:SetHeight(24)
-		self:SetWidth(200)
-		self:SetDisabled(false)
 		self:SetAutoWidth(false)
 		self:SetText()
+		self:SetWidth(200)
+		self:SetDisabled(false)
 	end,
 
 	-- ["OnRelease"] = nil,
 
+	["OnWidthSet"] = function(self, width)
+        LayoutText(self, width)
+	end,
+
 	["SetText"] = function(self, text)
-		self.text:SetText(text)
-		if self.autoWidth then
-			self:SetWidth(self.text:GetStringWidth() + 30)
-		end
+		self.text:SetText(text or "")
+		if self.autoWidth then FitAutoWidth(self) else LayoutText(self) end
 	end,
 
 	["SetAutoWidth"] = function(self, autoWidth)
 		self.autoWidth = autoWidth
-		if self.autoWidth then
-			self:SetWidth(self.text:GetStringWidth() + 30)
-		end
+		if self.autoWidth then FitAutoWidth(self) end
 	end,
 
 	["SetDisabled"] = function(self, disabled)
@@ -84,9 +98,11 @@ local function Constructor()
 
 	local text = frame:GetFontString()
 	text:ClearAllPoints()
-	text:SetPoint("TOPLEFT", 15, -1)
-	text:SetPoint("BOTTOMRIGHT", -15, 1)
+	text:SetPoint("CENTER", frame, "CENTER", 0, 0)
 	text:SetJustifyV("MIDDLE")
+    text:SetJustifyH("CENTER")
+    text:SetWordWrap(true)
+    text:SetNonSpaceWrap(true)
 
 	local widget = {
 		text  = text,
