@@ -4130,4 +4130,36 @@ test('ATT priority dialog measures title, slider and alerts before positioning f
     assert(dialog.height>=-text.points.TOPLEFT.y+24+42);eq(dialog.fitted,true)
 end)
 
+test('ATT footer action rows reserve wrapped captions and maintain column bounds',function()
+    local path="ATT/ATT.lua"
+    local src=read(path)
+    local a=assert(src:find("local function MeasureOptionLabel",1,true))
+    local b=assert(src:find("local function LayoutMainOptions",a,true))
+    local layout,fit=aceSlice(path,"local function FitActionButton(","function ATT:CreateAbilityEditor()",src:sub(a,b-1),"return LayoutActionRows,FitActionButton")
+    local function button(text)
+        local label={text=text}
+        function label:SetWidth(w) self.width=w end
+        function label:SetHeight(h) self.height=h end
+        function label:SetWordWrap() end
+        function label:SetNonSpaceWrap() end
+        function label:GetStringHeight() return math.ceil(#self.text*7/self.width)*14 end
+        function label:ClearAllPoints() end
+        function label:SetPoint() end
+        function label:SetJustifyH() end
+        function label:SetJustifyV() end
+        local o={}
+        function o:GetFontString() return label end
+        function o:SetSize(w,h) self.width=w;self.height=h end
+        function o:ClearAllPoints() end
+        function o:SetPoint(p,rel,rp,x,y) self.x=x;self.y=y end
+        return o
+    end
+    local a,b,c,d,e=button(string.rep("Localized action ",6)),button("Test"),button("Profile"),button("Custom"),button("Visibility")
+    local bottom=layout({},{{a,b,c,d},{e}},734)
+    assert(a.height>30);eq(b.height,30);eq(a.y,b.y)
+    eq(d.x,444);assert(d.x+d.width<=580)
+    eq(e.y,a.y-a.height-11);eq(bottom,-e.y+e.height+11)
+    eq(fit(b,116,30),30);eq(b.width,116)
+end)
+
 print('Integration contracts: '..count..' passed')
