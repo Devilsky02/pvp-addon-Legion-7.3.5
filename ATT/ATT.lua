@@ -1604,7 +1604,8 @@ function ATT:CheckProfile()
     db = selectedDB[selectedDB.ProfileSelected] or selectedDB.DEFAULT
     A.db=db
     if not A.specs[db.classSelected] then db.classSelected="WARRIOR" end
-    if A.specOwner[tonumber(db.specSelected)]~=db.classSelected then db.specSelected=tostring(A.specs[db.classSelected][1]) end
+    if A.specOwner[tonumber(db.specSelected)]~=db.classSelected then db.specSelected=tostring(A.specs[db.classSelected][1])
+    else db.specSelected=tostring(db.specSelected) end
 end
 
 function ATT:LoadProfiles()
@@ -1806,6 +1807,25 @@ end
 
 local SO = ATTPrivateLibStub("LibATTSimpleOptions")
 
+-- The list uses a fixed-width canvas, but individual localized spell names
+-- may wrap to more than two lines. Keep the order column outside the label.
+local function LayoutAbilityRow(button, width, orderbtn)
+    local label = button.Text
+    local labelWidth = math.max(1, width - 32 - (orderbtn and 66 or 0))
+    label:SetWidth(labelWidth)
+    label:SetHeight(0)
+    local textHeight = math.max(16, math.ceil(label:GetStringHeight() or 0))
+    local height = math.max(32, textHeight + 6)
+    label:SetHeight(textHeight)
+    button:SetHeight(height)
+    button:SetHitRectInsets(0, -labelWidth-2, 0, 0)
+    if orderbtn then
+        orderbtn:ClearAllPoints()
+        orderbtn:SetPoint("LEFT", button, "RIGHT", labelWidth + 6, 0)
+    end
+    return height
+end
+
 local function CreateListButton(parent,index)
     local button = CreateFrame("CheckButton",parent:GetName()..index,parent,"InterfaceOptionsCheckButtonTemplate")
     button:SetSize(24,32)
@@ -1813,6 +1833,7 @@ local function CreateListButton(parent,index)
     button.Text:ClearAllPoints();button.Text:SetPoint("LEFT",button,"RIGHT",2,0)
     button.Text:SetWidth(parent:GetWidth()-32);button.Text:SetHeight(30)
     button.Text:SetJustifyH("LEFT");button.Text:SetJustifyV("MIDDLE")
+    button.Text:SetWordWrap(true);button.Text:SetNonSpaceWrap(true)
     return button
 end
 
@@ -2093,7 +2114,7 @@ function ATT:CreateOptions()
         toggle:SetHitRectInsets(0,-150,0,0)
     end
     local version=canvas:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r20 · Legion 7.3.5")
+    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r21 · Legion 7.3.5")
     self:CreateAbilityEditor();fit()
 end
 
@@ -2127,7 +2148,7 @@ function ATT:UpdateScrollBar()
     end
     local btns , btns2 = self.btns, self.btns2
     local scrollframe = self.scrollframe
-    local line = 1
+    local line, contentHeight = 1, 0
 
     for abilityIndex, abilityTable in ipairs(self:MergeTable(db.classSelected ,db.specSelected)) do
         if (not abilityTable.pvp or abilityTable.custom) and GetSpellInfo(abilityTable.ability) then
@@ -2159,11 +2180,8 @@ function ATT:UpdateScrollBar()
             GameTooltip:ClearLines()
             GameTooltip:Hide()
         end)
-        button:SetHitRectInsets(0, -math.min(button.Text:GetStringWidth()+2,button.Text:GetWidth()+2), 0, 0)
-
         local orderbtn = btns2[line]
-        button.Text:SetWidth(154);button:SetHitRectInsets(0,-156,0,0)
-        orderbtn:ClearAllPoints();orderbtn:SetPoint("LEFT", button, "RIGHT", 160, 0)
+        contentHeight = contentHeight + LayoutAbilityRow(button, scrollframe:GetWidth(), orderbtn)
         orderbtn:SetText(A.L("Порядок","Order"))
         local panel = self.panel
         orderbtn:SetScript("OnClick", function(self)
@@ -2227,14 +2245,15 @@ function ATT:UpdateScrollBar()
 
     for i=line,#btns do btns[i]:Hide(); btns2[i]:Hide(); end
     
-    scrollframe:SetHeight(math.max(1,(line-1)*32))
+    scrollframe:SetHeight(math.max(1,contentHeight))
+    scrollframe:GetParent():UpdateScrollChildRect()
     self:UpdatePvpScrollBar()
 end
 
 function ATT:UpdatePvpScrollBar()
     local convbtns = self.convbtns
     local scrollframe2 = self.scrollframe2
-    local line = 1
+    local line, contentHeight = 1, 0
 
     for abilityIndex, abilityTable in ipairs(self:MergeTable(db.classSelected, db.specSelected)) do
         if abilityTable.pvp and GetSpellInfo(abilityTable.ability) then
@@ -2247,7 +2266,6 @@ function ATT:UpdatePvpScrollBar()
         local abilitytexture = spellTexture(id)
         button.Text:SetText(" |T"..abilitytexture..":18|t " ..ability)
         button:SetChecked(db.isEnabledSpell[db.specSelected][id])
-        button:SetHitRectInsets(0, -math.min(button.Text:GetStringWidth()+2,button.Text:GetWidth()+2), 0, 0)
         button:SetScript("OnClick",function(self) db.isEnabledSpell[db.specSelected][id] = (A.truth(button:GetChecked())) or nil; ATT:UpdateIcons(); end)
         button:SetScript('OnEnter', function() GameTooltip:ClearLines(); GameTooltip:SetOwner(scrollframe2, "ANCHOR_CURSOR")
             GameTooltip:SetSpellByID(id); GameTooltip:AddLine(A.L("PvP-талант","PvP talent"),.8,.8,.8);GameTooltip:AddLine("ID: "..id , 1, 1, 1); tooltipPadding()
@@ -2256,14 +2274,15 @@ function ATT:UpdatePvpScrollBar()
             GameTooltip:ClearLines()
             GameTooltip:Hide()
         end)
-        button:SetHitRectInsets(0, -math.min(button.Text:GetStringWidth()+2,button.Text:GetWidth()+2), 0, 0)
+        contentHeight = contentHeight + LayoutAbilityRow(button, scrollframe2:GetWidth())
 
         button:Show()
         line = line + 1
         end
     end
 
-    scrollframe2:SetHeight(math.max(1,(line-1)*32))
+    scrollframe2:SetHeight(math.max(1,contentHeight))
+    scrollframe2:GetParent():UpdateScrollChildRect()
     for i=line,#convbtns do convbtns[i]:Hide();end
 end
 
@@ -2359,8 +2378,10 @@ function ATT:CreateAbilityEditor()
         'setFunc', function(value)
             local specs = A.specs[value]
             if not specs or not specs[1] then return end
+            if db.classSelected ~= value or A.specOwner[tonumber(db.specSelected)] ~= value then
+                db.specSelected = tostring(specs[1])
+            end
             db.classSelected = value
-            db.specSelected = tostring(specs[1])
             ATT:UpdateScrollBar()
         end)
     dropdown:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-433)
