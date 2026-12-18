@@ -467,6 +467,7 @@ local function ApplyCountdownFont(config, ...)
 end
 local function SetCountdown(cooldown, config)
 	if not cooldown or not config then return end
+    cooldown.bdOwnedCooldown = true
 	local enabled = config.cooldownCount
     cooldown.bdCountdownEnabled, cooldown.bdCountdownFont, cooldown.bdCountdownSize, cooldown.bdCountdownEffect = enabled, config.cooldownFont, config.cooldownFontSize, config.cooldownFontEffect
 	if cooldown.SetHideCountdownNumbers then cooldown:SetHideCountdownNumbers(not enabled) end
@@ -1409,6 +1410,14 @@ function BigDebuffs:ConnectFrameSort()
         end
     end
 end
+function BigDebuffs:ConnectOmniCC()
+    local addon = OmniCC
+    if not self.active or not addon or type(addon.TriggerEffect) ~= "function" or self:IsHooked(addon, "TriggerEffect") then return end
+    self:RawHook(addon, "TriggerEffect", function(object, cooldown, ...)
+        if self.active and cooldown and cooldown.bdOwnedCooldown then return end
+        return self.hooks[addon].TriggerEffect(object, cooldown, ...)
+    end, true)
+end
 function BigDebuffs:OnEnable()
 
 	self.active = true
@@ -1440,14 +1449,8 @@ function BigDebuffs:OnEnable()
 	self:RegisterEvent("PLAYER_ENTERING_WORLD")
 	self:PLAYER_TALENT_UPDATE()
 
-	-- Prevent OmniCC finish animations
-	if OmniCC and type(OmniCC.TriggerEffect) == "function" and not self:IsHooked(OmniCC, "TriggerEffect") then
-		self:RawHook(OmniCC, "TriggerEffect", function(object, cooldown, ...)
-			local name = cooldown and cooldown.GetName and cooldown:GetName()
-			if name and name:find("BigDebuffs") then return end
-			return self.hooks[OmniCC].TriggerEffect(object, cooldown, ...)
-		end, true)
-	end
+	-- Prevent finish animations only on our own cooldowns; keep the numbers.
+    self:ConnectOmniCC()
 
 	self:ConnectFrameSort()
 	self:Refresh()
@@ -1473,6 +1476,7 @@ function BigDebuffs:ArenaUILoaded(_, addon)
 	InstallRaidHooks()
 	if addon == "FrameSort" then self:ConnectFrameSort() end
 	if not self.active then return end
+    if addon == "OmniCC" then self:ConnectOmniCC(); return end
     if addon == "Blizzard_CompactRaidFrames" or addon == "ElvUI" or addon == "ShadowedUnitFrames" or addon == "NDui" or addon == "ZPerl" or addon == "GladiusEx" or addon == "bUnitFrames" then
         if InCombatLockdown() then self.pendingUnitFrameRefresh = true; self.pendingRaidRefresh = true else self:Refresh() end
         return
@@ -1929,6 +1933,7 @@ function BigDebuffs:AddBigDebuffs(frame)
 			buffFrame:SetSize(baseBuff:GetWidth(), baseBuff:GetHeight())
 			buffFrame.cooldown:ClearAllPoints()
 			buffFrame.cooldown:SetAllPoints(buffFrame)
+            buffFrame.cooldown.bdOwnedCooldown = true
 			if (i - 1) % 3 == 0 then
 				buffFrame:SetPoint("BOTTOMRIGHT", _G[buffPrefix .. i - 3], "TOPRIGHT")
 			else
