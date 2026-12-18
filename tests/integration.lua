@@ -5007,4 +5007,62 @@ test('BigDebuffs nameplate refresh preserves pending retries and discovers plate
     eq(removed.nameplate4,1);eq(bd.plateRetries.nameplate4,nil)
 end)
 
+test('BigDebuffs nameplate bindings follow recycled GUIDs, reaction and dual-layout changes',function()
+    local guid,hostile="A",true
+    local root={}
+    local plate={GetFrameLevel=function() return 5 end,GetHeight=function() return 20 end}
+    local created,configured,rendered=0,0,0
+    local function create(_,name,parent)
+        created=created+1
+        local f={name=name,actualParent=parent,cooldown={SetFrameLevel=function() end}}
+        function f:GetParent() return self.actualParent end
+        function f:SetParent(p) self.actualParent=p end
+        function f:GetName() return self.name end
+        function f:GetFrameLevel() return self.level end
+        function f:SetFrameLevel(level) self.level=level end
+        function f:ClearAllPoints() self.point=nil end
+        function f:EnableMouse() end
+        function f:SetScript() end
+        function f:UnregisterEvent() end
+        return f
+    end
+    local function hide(f)
+        f.hides=(f.hides or 0)+1
+        f.currentGUID=nil;f.cdExpires=nil
+    end
+    local config={enabled=true,enemy=true,friendly=true,npc=true,dualLayout=true,
+        enemyAnchor={anchor="RIGHT",size=40,x=2,y=0},
+        friendlyAnchor={friendlyAnchorEnabled=true,anchor="TOP",size=20,x=8,y=0}}
+    local bd={active=true,db={profile={nameplates=config}},Nameplates={},nameplateTokens={},nameplatePool={},plateRetries={}}
+    function bd:UpdateAuraIcon(unit,frame,cfg,priority,side)
+        rendered=rendered+1;frame.lastSide=side
+    end
+    aceSlice("BigDebuffs/BigDebuffs.lua","local function ReleaseSecondPlate(frame)","function BigDebuffs:RefreshNameplates()",
+        "local BigDebuffs,UIParent,C_NamePlate,UnitGUID,UnitCanAttack,CreateFrame,HideUnitFrame,PlaceIcon=...;local SafeFrame=function(f) return type(f)=='table' end;local ResolvePlateAnchor=function(p) return p,p end;local SetCountdown=function() end;local IsInInstance=function() return false,'none' end;local UnitIsUnit=function() return false end;local UnitIsPlayer=function() return true end;local SweepyBoopSuppresses=function() return false end;local WithAuraBatch=function(fn,...) fn(...) end",
+        "",bd,root,{GetNamePlateForUnit=function() return plate end},function() return guid end,function() return hostile end,create,hide,
+        function(f,anchor,point,relative,x,y,size) configured=configured+1;f.point=point;f.size=size end)
+    bd:NAME_PLATE_UNIT_ADDED(nil,"nameplate1")
+    local f=bd.Nameplates.nameplate1;local second=f.bdSecond
+    eq(created,2);eq(configured,2);eq(rendered,2);eq(f.bdPlateGUID,"A")
+    eq(f.point,"RIGHT");eq(second.point,"LEFT")
+    bd:UNIT_AURA_NAMEPLATE("nameplate1");eq(configured,2);eq(rendered,4)
+    -- No aura need be visible for the old attachment to be stale.
+    guid="B";second.currentGUID="A";second.cdExpires=99
+    bd:UNIT_AURA_NAMEPLATE("nameplate1")
+    eq(f.bdPlateGUID,"B");eq(f.hides,1);eq(second.hides,1);eq(second.cdExpires,nil)
+    eq(configured,4);eq(created,2)
+    hostile=false;bd:UNIT_AURA_NAMEPLATE("nameplate1")
+    eq(f.bdPlateHostile,false);eq(f.size,20);eq(second.size,20);eq(configured,6)
+    config.dualLayout=false;bd:UNIT_AURA_NAMEPLATE("nameplate1")
+    eq(f.bdPlateDual,false);eq(f.point,"TOP");eq(second.unit,nil);eq(second:GetParent(),root);eq(configured,7)
+    config.dualLayout=true;bd:UNIT_AURA_NAMEPLATE("nameplate1")
+    eq(f.bdSecond,second);eq(second.unit,"nameplate1");eq(configured,9);eq(created,2)
+    bd:NAME_PLATE_UNIT_REMOVED(nil,"nameplate1")
+    eq(f.bdPlateGUID,nil);eq(f.bdPlateHostile,nil);eq(f.bdPlateDual,nil)
+    eq(f.unit,nil);eq(second.unit,nil);eq(#bd.nameplatePool,1)
+    guid="C";bd:NAME_PLATE_UNIT_ADDED(nil,"nameplate2")
+    eq(bd.Nameplates.nameplate2,f);eq(f.bdPlateGUID,"C");eq(second.unit,"nameplate2")
+    eq(created,2);eq(#bd.nameplatePool,0)
+end)
+
 print('Integration contracts: '..count..' passed')
