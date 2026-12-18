@@ -5065,4 +5065,73 @@ test('BigDebuffs nameplate bindings follow recycled GUIDs, reaction and dual-lay
     eq(created,2);eq(#bd.nameplatePool,0)
 end)
 
+test('BigDebuffs RoundSwipe reuses textures, avoids repeated visibility writes and stops idle driver',function()
+    local now=10
+    local function region()
+        local f={shown=true,shows=0,hides=0,coords=0}
+        function f:IsShown() return self.shown end
+        function f:Show() self.shows=self.shows+1;self.shown=true end
+        function f:Hide() self.hides=self.hides+1;self.shown=false end
+        function f:SetScript(_,fn) self.tick=fn end
+        function f:SetAlpha(a) self.alpha=a end
+        function f:SetTexture(t) self.texture=t end
+        function f:SetTexCoord(...) self.coords=self.coords+1 end
+        function f:ClearAllPoints() end
+        function f:SetAllPoints(target) self.target=target end
+        function f:SetDrawLayer() end
+        return f
+    end
+    local driver=region()
+    local ns={}
+    assert(loadstring("local CreateFrame,GetTime=...; return function(...)\n"..read("BigDebuffs/RoundSwipe.lua").."\nend"))(function() return driver end,function() return now end)("BigDebuffs",ns)
+    local R=ns.RoundSwipe
+    local created=0
+    local frame={cdExpires=16,cdDuration=6,cooldown={IsShown=function() return true end,
+        SetDrawSwipe=function(self,v) self.draw=v end,SetSwipeTexture=function(self,v) self.texture=v end,
+        SetSwipeColor=function(self,r,g,b,a) self.alpha=a end}}
+    function frame:IsVisible() return true end
+    function frame:CreateTexture() created=created+1;return region() end
+    R.SetMode(frame,true);local tex=frame.roundSwipe
+    eq(frame.cooldown.draw,false);eq(frame.cooldown.alpha,0);eq(created,1)
+    R.Update(frame);eq(tex.shows,1);eq(driver.shows,1);eq(tex.coords,1)
+    R.Update(frame);eq(tex.shows,1);eq(driver.shows,1);eq(tex.coords,1)
+    now=13;driver.tick(driver,0.04);eq(tex.coords,2);eq(tex.shows,1)
+    R.SetMode(frame,false);eq(frame.cooldown.draw,true);eq(frame.cooldown.alpha,0.6)
+    eq(tex.shown,false);eq(driver.shown,false)
+    local hides=driver.hides;R.Stop(frame);eq(driver.hides,hides)
+    R.SetMode(frame,true);eq(frame.roundSwipe,tex);eq(created,1);R.Update(frame)
+    eq(tex.shown,true);eq(driver.shown,true)
+    now=16;driver.tick(driver,0.04);eq(tex.shown,false);eq(driver.shown,false)
+    frame.cdExpires=0/0;R.Update(frame);eq(driver.shown,false)
+end)
+
+test('BigDebuffs OmniCC hooks late loading once and suppresses only owned finish effects',function()
+    local addon={TriggerEffect=function() end}
+    local bd={active=true,hooks={}}
+    local hook,installs,forwarded= nil,0,0
+    function bd:IsHooked() return hook~=nil end
+    function bd:RawHook(target,method,callback)
+        eq(target,addon);eq(method,"TriggerEffect");installs=installs+1
+        hook=callback
+        self.hooks[target]={TriggerEffect=function(object,cooldown,value)
+            eq(object,addon);forwarded=forwarded+1;return value
+        end}
+    end
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:ConnectOmniCC()","function BigDebuffs:OnEnable()",
+        "local BigDebuffs,OmniCC=...","",bd,addon)
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:ArenaUILoaded(","function BigDebuffs:ArenaUpdate(",
+        "local BigDebuffs=...;local InstallRaidHooks=function() end","",bd)
+    local setCountdown=aceSlice("BigDebuffs/BigDebuffs.lua","local function SetCountdown(cooldown, config)","local function CountdownChanged",
+        "local ApplyCountdownFont=function() end","return SetCountdown")
+    local own={}
+    setCountdown(own,{cooldownCount=true});eq(own.bdOwnedCooldown,true)
+    local foreign={GetName=function() return "OtherBigDebuffsCooldown" end}
+    bd.active=false;bd:ArenaUILoaded(nil,"OmniCC");eq(installs,0)
+    bd.active=true;bd:ArenaUILoaded(nil,"OmniCC");eq(installs,1)
+    bd:ConnectOmniCC();eq(installs,1)
+    eq(hook(addon,own,123),nil);eq(forwarded,0)
+    eq(hook(addon,foreign,456),456);eq(forwarded,1)
+    bd.active=false;eq(hook(addon,own,789),789);eq(forwarded,2)
+end)
+
 print('Integration contracts: '..count..' passed')
