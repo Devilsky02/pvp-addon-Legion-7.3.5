@@ -141,9 +141,24 @@ function E:Cast(s,id,now,stamp,dest,spec)
     if id==235963 and (s.mode=='pve' or (spec and spec~=103)) then return end
     local c=s.spells[key]
     if c then self:Advance(c,now) end
-    -- Adaptation's aura cannot replace a still-running longer manual medallion.
-    if key==208683 and id==195901 and c and c.finish and not c.sharedOnly then
-        if c.id==195901 or c.finish>now+60 then return c,true end
+    -- Honorable Medallion can be the ambiguous cast packet for Adaptation.
+    -- A matching lockout aura identifies the same use, not a second spend.
+    if key==208683 and c and c.finish and not c.sharedOnly then
+        local paired=c.lastAt and now>=c.lastAt and now-c.lastAt<1
+        if id==195901 then
+            if c.id==195710 and paired then
+                if SetVariant(c,id,spec,s,now) then
+                    self:Evidence(s,id,now)
+                    c.uncertain=nil
+                    self:Advance(c,now)
+                end
+                return c,true
+            end
+            -- Never shorten a separately confirmed longer manual medallion.
+            if c.id==195901 or c.finish>now+60 then return c,true end
+        elseif id==195710 and c.id==195901 and paired then
+            return c,true
+        end
     end
     if c and c.sharedOnly then c=nil; s.spells[key]=nil end
     -- Distinct base/alternate packets on the same timestamp or very close together.
