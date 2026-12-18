@@ -384,7 +384,7 @@ function E:Interrupt(s,id,dest,now,notify)
         if not c.solarReduced then c.solarReduced=true; reduce(self,s,78675,15,now,notify) end
     else s.solarPending={dest=dest,at=now} end
 end
-function E:Death(bar,guid,now,notify)
+function E:Death(bar,guid,now,notify,stamp)
     self:CancelGuardian(bar,guid)
     local owner=bar.enemyState and bar.enemyState[guid]
     if owner then
@@ -398,7 +398,13 @@ function E:Death(bar,guid,now,notify)
     for _,s in pairs(bar.enemyState or {}) do
         for id,c in pairs(s.spells) do
             if c.resetTarget==guid and c.resetUntil and now<=c.resetUntil then
-                local changed=self:Reset(s,id,now); if changed then notify(s,changed) end
+                -- A delayed death packet must not reset a cast made after that death.
+                -- Keep its watch indexed for a later, matching death event.
+                if type(stamp)=='number' and type(c.lastStamp)=='number' and stamp<c.lastStamp then
+                    targets[guid]=math.max(targets[guid] or 0,c.resetUntil)
+                else
+                    local changed=self:Reset(s,id,now); if changed then notify(s,changed) end
+                end
             end
         end
     end
