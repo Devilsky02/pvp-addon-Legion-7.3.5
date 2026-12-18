@@ -4456,4 +4456,48 @@ test('CallbackHandler queued registrations remain cancellable and replaceable du
     geterrorhandler,securecallfunction=oldError,oldSecure
 end)
 
+test('AceHook inactive secure wrappers release captured handlers and failed unhooks can retry',function()
+    local oldStub,oldSecure,oldHook=UwowCompatLibStub,issecurevariable,hooksecurefunc
+    UwowCompatLibStub=nil
+    load("BigDebuffs/libs/LibStub/LibStub.lua")
+    issecurevariable=function() return false end
+    hooksecurefunc=function() error("unexpected global hook") end
+    load("BigDebuffs/libs/AceHook-3.0/AceHook-3.0.lua")
+    local ace=UwowCompatLibStub("AceHook-3.0")
+    local owner={};ace:Embed(owner)
+    local original=function() return "original" end
+    local blocked=false
+    local frame={script=original,GetScript=function(self) return self.script end,
+        HasScript=function() return true end,
+        SetScript=function(self,_,fn) if blocked then error("restore blocked") end;self.script=fn end,
+        HookScript=function(self,_,fn) self.secure=fn end}
+    local weak=setmetatable({}, {__mode="v"})
+    local calls=0
+    local function makeHandler()
+        local payload={count=0}
+        weak[1]=payload
+        return function() payload.count=payload.count+1;calls=calls+1 end
+    end
+    owner:SecureHookScript(frame,"OnShow",makeHandler())
+    frame.secure();eq(calls,1);assert(weak[1])
+    eq(owner:Unhook(frame,"OnShow"),true)
+    eq(next(ace.secureDispatch),nil);eq(next(ace.handlers),nil)
+    frame.secure();eq(calls,1)
+    collectgarbage("collect");collectgarbage("collect");eq(weak[1],nil)
+    function owner:OnShow(arg) eq(arg,"argument");calls=calls+1 end
+    owner:SecureHookScript(frame,"OnShow","OnShow")
+    frame.secure("argument");eq(calls,2)
+    owner:UnhookAll();eq(next(ace.secureDispatch),nil)
+    owner:RawHookScript(frame,"OnShow",function() return "hook" end)
+    local wrapper=frame.script
+    blocked=true
+    eq(pcall(owner.Unhook,owner,frame,"OnShow"),false)
+    eq(owner:IsHooked(frame,"OnShow"),true);eq(frame.script,wrapper)
+    eq(owner.hooks[frame].OnShow,original)
+    blocked=false;eq(owner:Unhook(frame,"OnShow"),true)
+    eq(frame.script,original);eq(owner:IsHooked(frame,"OnShow"),false)
+    eq(next(ace.scripts),nil);eq(next(ace.actives),nil);eq(next(ace.handlers),nil)
+    UwowCompatLibStub,issecurevariable,hooksecurefunc=oldStub,oldSecure,oldHook
+end)
+
 print('Integration contracts: '..count..' passed')
