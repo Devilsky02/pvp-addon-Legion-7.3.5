@@ -1226,7 +1226,7 @@ function BigDebuffs:UpdateUnitTooltip(frame, force)
 		return
 	end
     -- A recycled token can change while the cursor stays over the same icon.
-    if not frame.interrupt and not frame.bdTestAura then
+    if not frame.bdTestAura then
         local guid = frame.unit and UnitGUID(frame.unit)
         if not guid or (frame.currentGUID and guid ~= frame.currentGUID) then
             frame.tooltipHover = nil
@@ -1234,25 +1234,34 @@ function BigDebuffs:UpdateUnitTooltip(frame, force)
             return
         end
     end
-	-- Reopen only if the tooltip was taken by another owner or the displayed aura changed.
-	if frame.tooltipHover and GameTooltip:IsOwned(frame) and not force then return end
-	frame.tooltipHover = true
-	GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
-	if frame.interrupt or frame.bdTestAura then
-		local id = frame.interrupt or frame.auraID
-		if not id then GameTooltip:Hide() return end
-		GameTooltip:SetSpellByID(id)
-	else
-		local index = frame:GetID()
-		local read = frame.buff and RawUnitBuff or RawUnitDebuff
-		if select(11, read(frame.unit, index)) ~= frame.auraID then
-			frame.tooltipHover = nil
-			GameTooltip:Hide()
-			return
-		end
-		if frame.buff then GameTooltip:SetUnitBuff(frame.unit, index)
-		else GameTooltip:SetUnitDebuff(frame.unit, index) end
-	end
+    -- The aura slot can change before the batched UNIT_AURA redraw arrives.
+    -- Validate it even while an existing tooltip is owned by this frame.
+    local id, index
+    if frame.interrupt or frame.bdTestAura then
+        id = frame.interrupt or frame.auraID
+    else
+        index = frame:GetID()
+        local read = frame.buff and RawUnitBuff or RawUnitDebuff
+        if frame.auraID and select(11, read(frame.unit, index)) == frame.auraID then
+            id = frame.auraID
+        end
+    end
+    if not id then
+        frame.tooltipHover = nil
+        if GameTooltip:IsOwned(frame) then GameTooltip:Hide() end
+        return
+    end
+    -- Reopen only if the tooltip was taken by another owner or the displayed aura changed.
+    if frame.tooltipHover and GameTooltip:IsOwned(frame) and not force then return end
+    frame.tooltipHover = true
+    GameTooltip:SetOwner(frame, "ANCHOR_RIGHT")
+    if frame.interrupt or frame.bdTestAura then
+        GameTooltip:SetSpellByID(id)
+    elseif frame.buff then
+        GameTooltip:SetUnitBuff(frame.unit, index)
+    else
+        GameTooltip:SetUnitDebuff(frame.unit, index)
+    end
 	GameTooltip:Show()
 end
 

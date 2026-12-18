@@ -1,7 +1,7 @@
 ## Interface: 70300
 ## Title: BigDebuffs
 ## Notes: Increases the debuff size of crowd control effects on the Blizzard raid frames
-## Version: v7.9-7.3.5-UWoW-RC63-TooltipLifecycle
+## Version: v7.9-7.3.5-UWoW-RC64-TooltipIdentity
 ## Notes-ruRU: Увеличивает значки важных эффектов контроля на стандартных рамках и портретах
 ## Author: Jordon
 ## DefaultState: Enabled
