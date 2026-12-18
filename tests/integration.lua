@@ -5579,4 +5579,41 @@ test('OmniBar Guardian Spirit cancellations respect cast order and observed tale
     e:FinalizeGuardian(bar,110.6,notify);eq(c.finish,280);eq(calls,0)
 end)
 
+test('OmniBar Adaptation pairs ambiguous honorable medallion casts in either packet order',function()
+    local addon={enemyRules={durationEvidence={},chargeTalents={},talents={},pvpTalents={[195901]=true},replacements={},artifacts={},priorityArtifact={},priorityAuras={},aliasPairs={},equivalent={},deathReset={}},
+        cooldowns={[208683]={},[195710]={parent=208683},[195901]={parent=208683}},
+        GetDuration=function(_,id) return ({[208683]=120,[195710]=180,[195901]=60})[id] end,
+        GetMaxCharges=function() return 1 end}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:ProcCooldown(s,id,now)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine;local bar={zone='arena'}
+    local a,b,c,d=e:Get(bar,'A',100),e:Get(bar,'B',100),e:Get(bar,'C',100),e:Get(bar,'D',100)
+    local x=e:Cast(a,195710,100,10,'A');eq(x.finish,280)
+    local y,duplicate=e:Cast(a,195901,100.2,11,'A')
+    eq(y,x);eq(duplicate,true);eq(x.id,195901);eq(x.duration,60);eq(x.finish,160);eq(x.spent,1);eq(x.lastAt,100)
+    e:Cast(a,195901,100.4,12,'A');eq(x.finish,160)
+    local reverse=e:Cast(b,195901,100,10,'B')
+    local r,dup=e:Cast(b,195710,100.2,11,'B');eq(r,reverse);eq(dup,true);eq(r.finish,160);eq(r.id,195901)
+    local explicit=e:Cast(c,208683,100,10,'C')
+    e:Cast(c,195901,100.2,11,'C');eq(explicit.finish,220);eq(explicit.id,208683)
+    local honorable=e:Cast(d,195710,100,10,'D')
+    e:Cast(d,195901,102,12,'D');eq(honorable.finish,280);eq(honorable.id,195710)
+    e:Lockout(a,208683,105);eq(x.finish,160)
+    e:Advance(x,160);eq(x.spent,0);eq(x.finish,nil)
+    local fresh=e:Cast(a,195710,161,20,'A');eq(fresh.finish,341);eq(fresh.id,195710)
+end)
+
+test('OmniBar shared racial detection prefers known race over incomplete nonshared cast evidence',function()
+    local token='Scourge';local visible=true
+    local race=aceSlice("OmniBar/OmniBar.lua","local sharedRacialID =","local function ApplySharedLockout(",
+        "local UnitRace,UnitGUID,UnitIsPlayer=...","return SharedRacialForGUID",
+        function() return 'race',token end,function(unit) if visible and unit=='target' then return 'G' end end,function() return true end)
+    local bar={observedRacials={G=20577}}
+    local id,known=race(bar,'G');eq(id,7744);eq(known,true)
+    token='Orc';id,known=race(bar,'G');eq(id,nil);eq(known,true)
+    visible=false;id,known=race(bar,'G');eq(id,nil);eq(known,true)
+    bar.observedRacials.G=nil;id,known=race(bar,'G');eq(id,nil);eq(known,false)
+    bar.observedRacials.G=59752;id,known=race(bar,'G');eq(id,59752);eq(known,true)
+end)
+
 print('Integration contracts: '..count..' passed')
