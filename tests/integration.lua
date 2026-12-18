@@ -4973,4 +4973,38 @@ test('BigDebuffs UNIT_AURA queue coalesces GUID aliases and ignores recycled tok
     old();eq(next(calls),nil);current();eq(calls.party1,1);eq(calls.raid2,1)
 end)
 
+test('BigDebuffs nameplate refresh preserves pending retries and discovers plates before GUID assignment',function()
+    local identities={nameplate3="G3"}
+    local plates={{namePlateUnitToken="nameplate2"},{UnitFrame={unit="nameplate4"}}}
+    local added,removed={},{}
+    local bd={active=true,db={profile={nameplates={enabled=true}}},
+        nameplateTokens={nameplate1=true,nameplate5=true},plateRetries={nameplate1=3}}
+    function bd:NAME_PLATE_UNIT_ADDED(_,unit)
+        added[unit]=(added[unit] or 0)+1
+        self.nameplateTokens[unit]=true
+        if identities[unit] then self.plateRetries[unit]=nil
+        else self.plateRetries[unit]=self.plateRetries[unit] or 8 end
+    end
+    function bd:NAME_PLATE_UNIT_REMOVED(_,unit)
+        removed[unit]=(removed[unit] or 0)+1
+        self.nameplateTokens[unit]=nil;self.plateRetries[unit]=nil
+    end
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:RefreshNameplates()","SLASH_BigDebuffs1",
+        "local BigDebuffs,C_NamePlate,UnitGUID=...;local SafeFrame=function(f) return type(f)=='table' end",
+        "",bd,{GetNamePlateForUnit=function() end,GetNamePlates=function() return plates end},function(unit) return identities[unit] end)
+    bd:RefreshNameplates()
+    eq(bd.plateRetries.nameplate1,3);eq(removed.nameplate1,nil);eq(added.nameplate1,nil)
+    eq(added.nameplate2,1);eq(added.nameplate3,1);eq(added.nameplate4,1);eq(removed.nameplate5,1)
+    eq(bd.plateRetries.nameplate2,8);eq(bd.plateRetries.nameplate4,8)
+    bd.plateRetries.nameplate2=2;bd:RefreshNameplates()
+    eq(bd.plateRetries.nameplate2,2);eq(added.nameplate2,1)
+    identities.nameplate1="G1";identities.nameplate2="G2"
+    bd:RefreshNameplates()
+    eq(added.nameplate1,1);eq(added.nameplate2,2)
+    eq(bd.plateRetries.nameplate1,nil);eq(bd.plateRetries.nameplate2,nil)
+    bd.db.profile.nameplates.enabled=false
+    bd:RefreshNameplates()
+    eq(removed.nameplate4,1);eq(bd.plateRetries.nameplate4,nil)
+end)
+
 print('Integration contracts: '..count..' passed')
