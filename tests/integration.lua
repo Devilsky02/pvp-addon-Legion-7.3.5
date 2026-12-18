@@ -825,6 +825,48 @@ test('sArena portrait interrupt packets cannot extend or replace a longer lockou
     portraitTimers[2].fn()
     eq(f.currentInterruptSpellID,nil)
 end)
+test('sArena interrupt aliases cannot restart one observed lockout',function()
+    portraitClock=2200;portraitExists=true;portraitAuras={};portraitTimers={}
+    BigDebuffs=nil
+    local f=portraitFrame()
+    f:FindInterrupt("SPELL_INTERRUPT",119910,300,"warlock",4)
+    near(f.currentInterruptExpirationTime,2206)
+    eq(f.currentInterruptSpellID,119910)
+    portraitClock=2200.2
+    f:FindInterrupt("SPELL_INTERRUPT",19647,300,"warlock",4)
+    f:FindInterrupt("SPELL_INTERRUPT",132409,300,"warlock",4)
+    near(f.currentInterruptExpirationTime,2206)
+    eq(f.currentInterruptSpellID,119910);eq(#portraitTimers,1)
+    portraitClock=2200.4
+    f:FindInterrupt("SPELL_INTERRUPT",19647,300,"warlock",16)
+    near(f.currentInterruptExpirationTime,2206.4)
+    eq(#portraitTimers,2)
+    portraitClock=2200.6
+    f:FindInterrupt("SPELL_INTERRUPT",119910,300,"other",16)
+    near(f.currentInterruptExpirationTime,2206.6)
+    eq(#portraitTimers,3)
+end)
+
+test('sArena interrupt aliases preserve independent casts and unknown-source packets',function()
+    portraitClock=2300;portraitExists=true;portraitAuras={};portraitTimers={}
+    BigDebuffs=nil
+    local f=portraitFrame()
+    f:FindInterrupt("SPELL_INTERRUPT",91802,400,"ghoul",4)
+    near(f.currentInterruptExpirationTime,2302)
+    portraitClock=2300.2
+    f:FindInterrupt("SPELL_INTERRUPT",91807,400,"ghoul",4)
+    near(f.currentInterruptExpirationTime,2302);eq(#portraitTimers,1)
+    f:FindInterrupt("SPELL_INTERRUPT",91807,401,"ghoul",4)
+    near(f.currentInterruptExpirationTime,2302.2);eq(#portraitTimers,2)
+    portraitClock=2310
+    f:ClearInterrupt()
+    f:FindInterrupt("SPELL_INTERRUPT",106839,500,nil,4)
+    portraitClock=2310.2
+    f:FindInterrupt("SPELL_INTERRUPT",93985,500,nil,4)
+    near(f.currentInterruptExpirationTime,2314.2)
+    eq(f.currentInterruptSpellID,93985)
+end)
+
 test('sArena portrait restores class and notifies BigDebuffs after control expires or mode changes',function()
     portraitClock=2100;portraitExists=true;portraitAuras={};portraitTimers={}
     local observed={}
