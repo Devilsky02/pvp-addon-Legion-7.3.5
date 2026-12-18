@@ -5425,4 +5425,66 @@ test('OmniBar full reset clears all spent charges and ignores repeated trigger a
     e:Effects(s,235219,101.2,notify,78,'mage');eq(c.spent,0);eq(c.finish,nil);eq(calls,2)
 end)
 
+test('OmniBar critical and hunter damage reductions reject interleaved duplicate packets',function()
+    local addon={enemyRules={fireCrit={[133]=true},iceCrit={},hunterHit=19434},cooldowns={}}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:TargetAura(bar,s,id,dest,active,now)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local bar={zone='arena'}
+    local a,b=e:Get(bar,'mageA',100),e:Get(bar,'mageB',100)
+    local function record(s,id)
+        local c={key=id,id=id,spent=1,max=1,duration=60,finish=160}
+        s.spells[id]=c;return c
+    end
+    local c,d=record(a,190319),record(b,190319)
+    a.spec,b.spec=63,63;a.auras[155148]=true;b.auras[155148]=true
+    local calls=0;local notify=function() calls=calls+1 end
+    e:Proc(a,133,100,notify,true,10,'X')
+    e:Proc(a,133,100.1,notify,true,10,'Y')
+    e:Proc(a,133,100.2,notify,true,10,'X')
+    eq(c.finish,158);eq(calls,2)
+    e:Proc(b,133,100.2,notify,true,10,'X');eq(d.finish,159)
+    e:Proc(a,133,100.3,notify,false,11,'X');eq(c.finish,158)
+    e:Proc(a,133,100.3,notify,true,11,'X');eq(c.finish,157)
+    e:Proc(a,133,100.4,notify,true,nil,'X')
+    e:Proc(a,133,100.5,notify,true,nil,'X');eq(c.finish,155)
+    local h=e:Get(bar,'hunter',100);h.spec=254;h.auras[248443]=true;h.vulnerable={X=110,Y=110}
+    local hc=record(h,186257)
+    e:Proc(h,19434,100,notify,false,20,'X')
+    e:Proc(h,19434,100.1,notify,false,20,'Y')
+    e:Proc(h,19434,100.2,notify,false,20,'X');eq(hc.finish,150)
+    h.mode='pve';e:Proc(h,19434,100.3,notify,false,21,'X');eq(hc.finish,150)
+    for i=1,40 do e:Proc(a,133,100.6,notify,true,100+i,'X') end
+    eq(#a.damagePackets,32)
+    e:Proc(a,133,102,notify,true,200,'X');eq(#a.damagePackets,1)
+end)
+
+test('OmniBar soul heal reductions reject exact repeats and preserve sequential recharge',function()
+    local addon={enemyRules={soulHeal={[178963]=true,[228532]=true,[203794]=true,[210042]=true}},cooldowns={}}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:TargetAura(bar,s,id,dest,active,now)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local bar={zone='arena'}
+    local a,b=e:Get(bar,'havoc',100),e:Get(bar,'vengeance',100)
+    a.spec,b.spec=577,581;a.auras[201468]=true;b.auras[218612]=true
+    local c={key=198013,id=198013,spent=1,max=1,duration=60,finish=160}
+    a.spells[198013]=c
+    local d={key=203720,id=203720,spent=2,max=2,duration=15,finish=101}
+    b.spells[203720]=d
+    local calls=0;local notify=function() calls=calls+1 end
+    e:Heal(a,178963,100,notify,10,'havoc')
+    e:Heal(a,228532,100.1,notify,11,'havoc')
+    e:Heal(a,178963,100.2,notify,10,'havoc');eq(c.finish,150);eq(calls,2)
+    e:Heal(b,203794,100,notify,10,'vengeance')
+    eq(d.spent,1);eq(d.finish,115);eq(calls,3)
+    e:Heal(b,210042,100.1,notify,11,'vengeance');eq(d.finish,114)
+    e:Heal(b,203794,100.2,notify,10,'vengeance');eq(d.finish,114);eq(calls,4)
+    b.auras[218612]=nil;e:Heal(b,203794,100.3,notify,12,'vengeance');eq(d.finish,114)
+    b.auras[218612]=true;e:Heal(b,203794,100.4,notify,nil,'vengeance');eq(d.finish,113)
+    e:Heal(b,203794,100.5,notify,nil,'vengeance');eq(d.finish,112)
+    for i=1,40 do e:Heal(b,203794,100.6,notify,100+i,'vengeance') end
+    eq(#b.healPackets,32)
+    e:Heal(b,203794,102,notify,200,'vengeance');eq(#b.healPackets,1)
+end)
+
 print('Integration contracts: '..count..' passed')
