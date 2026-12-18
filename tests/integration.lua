@@ -5166,4 +5166,38 @@ test('BigDebuffs restores the latest sArena cooldown alpha without altering fore
     owner.ClassIconCooldown=cooldown(0);sync(frame);restore(frame);eq(owner.ClassIconCooldown.alpha,0)
 end)
 
+test('BigDebuffs tooltip polling stops immediately and rejects stale hovered GUIDs',function()
+    local driver={shown=false,elapsed=0,Show=function(self) self.shown=true end,
+        Hide=function(self) self.shown=false end,IsShown=function(self) return self.shown end,
+        SetScript=function(self,_,fn) self.tick=fn end}
+    local bd={active=true,db={profile={unitFrames={tooltips=true},nameplates={tooltips=true}}}}
+    local guid="A"
+    local tips={shows=0,hides=0}
+    function tips:IsOwned(f) return self.owner==f end
+    function tips:SetOwner(f) self.owner=f end
+    function tips:Hide() self.hides=self.hides+1;self.owner=nil end
+    function tips:Show() self.shows=self.shows+1 end
+    function tips:SetUnitDebuff() end
+    local mouseChecks=0
+    local prefix="local BigDebuffs,CreateFrame,GameTooltip,UnitGUID,MouseIsOver=...;local SafeFrame=function(f) return type(f)=='table' and not f.forbidden end;local TooltipSafe=function() return true end;local RawUnitDebuff=function() return 'Aura',nil,nil,nil,nil,nil,nil,nil,nil,nil,123 end;local SweepyBoopSuppresses=function() return false end;local tooltipFrames=setmetatable({},{__mode='k'})"
+    local src=read("BigDebuffs/BigDebuffs.lua")
+    local a=assert(src:find("local function RemoveTooltipPolling(frame)",1,true))
+    local b=assert(src:find("local function HideUnitFrame(frame)",a,true))
+    local c=assert(src:find("local function SetTooltipPolling(frame, enabled)",b,true))
+    local d=assert(src:find("local TEST_PERIOD",c,true))
+    local poll=assert(loadstring(prefix.."\n"..src:sub(a,b-1)..src:sub(c,d-1).."\nreturn SetTooltipPolling"))(bd,function() return driver end,tips,function() return guid end,function() mouseChecks=mouseChecks+1;return true end)
+    local f={unit="target",currentGUID="A",auraID=123,visible=true,shown=true}
+    function f:IsShown() return self.shown end
+    function f:IsVisible() return self.visible end
+    function f:GetID() return 1 end
+    poll(f,true);eq(driver.shown,true)
+    driver.tick(driver,0.1);eq(tips.shows,1);eq(f.tooltipHover,true)
+    driver.tick(driver,0.1);eq(tips.shows,1)
+    guid="B";driver.tick(driver,0.1);eq(tips.hides,1);eq(f.tooltipHover,nil)
+    f.visible=false;local checks=mouseChecks;driver.tick(driver,0.1);eq(mouseChecks,checks)
+    f.visible=true;f.currentGUID="B";driver.tick(driver,0.1);eq(tips.shows,2)
+    poll(f,false);eq(driver.shown,false);eq(driver.elapsed,0)
+    poll(f,true);f.forbidden=true;driver.tick(driver,0.1);eq(driver.shown,false)
+end)
+
 print('Integration contracts: '..count..' passed')
