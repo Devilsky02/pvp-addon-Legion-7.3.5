@@ -1846,6 +1846,13 @@ function BigDebuffs:ChannelInterrupted(_, unit)
     row.interrupted = row.interrupted or GetTime()
     self:TryChannelFallback(guid, row)
 end
+-- Same packet aliases as sArena; do not change the actual display spell
+-- or combine casts from different sources or interrupted schools.
+local interruptPacketAliases = {
+    [91807]=91802, [93985]=106839, [231665]=31935,
+    [119910]=19647, [132409]=19647,
+    [119911]=115781, [171139]=171138, [171140]=171138,
+}
 function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     if not self.active or (not self.db.profile.unitFrames.enabled and not self.db.profile.raidFrames.enabled and not self.db.profile.nameplates.enabled) then return end
     local _, sourceGUID, _,_,_, destGUID, _,_,_, spellId, _, _, _, _, extraSchool = ...
@@ -1859,6 +1866,7 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
         end
         return
     end
+    local rawSpellId = spellId
     spellId = InterruptEventSpell(event, spellId)
     local spell = spellId and self.Spells[spellId]
     if not destGUID or not spell or spell.type ~= "interrupts" or not spell.duration then return end
@@ -1890,7 +1898,8 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     self.recentInterrupt = self.recentInterrupt or {}
     for guid, at in pairs(self.recentInterrupt) do if now-at > 2 then self.recentInterrupt[guid] = nil end end
     local data = self.units[destGUID]
-    local eventKey = tostring(sourceGUID)..":"..spellId..":"..tostring(extraSchool)
+    local packetID = sourceGUID and (interruptPacketAliases[rawSpellId] or rawSpellId) or rawSpellId
+    local eventKey = tostring(sourceGUID)..":"..packetID..":"..tostring(extraSchool)
     -- Exact CLEU packets may recur after another school was interrupted.
     -- Keep a bounded history on the existing per-target lockout record.
     local packets = data and data.interruptPackets or {}
