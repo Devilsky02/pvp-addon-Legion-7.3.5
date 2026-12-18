@@ -2306,7 +2306,7 @@ function ATT:UpdateScrollBar()
             local dialog = openDialog(panel,340,250)
             local profile, spec = db, tostring(db.specSelected)
             dialog.attProfile, dialog.attSpec = profile, spec
-            local function active() return DialogScopeMatches(dialog,db,db.specSelected) end
+            local function active() return iFrame == dialog and DialogScopeMatches(dialog,db,db.specSelected) end
             local titleclass = dialog:CreateFontString(nil,"ARTWORK","GameFontNormal")
             titleclass:SetText(("|T"..spectexture..":18|t - |T"..abilitytexture..":17|t " .. ability ))
 
@@ -2666,6 +2666,7 @@ function ATT:CreateAbilityEditor()
                 'description', A.L("Добавить или обновить способность","Add / Update ability"),
                 'extra', isFrame,
                 'func', function()
+                    if iFrame ~= dialog or not DialogScopeMatches(dialog,db,db.specSelected) then return end
                     local id = tonumber(ideditbox:GetText():match("^[0-9]+$"))
                     local spec = db.specSelected
                     local ability = id and GetSpellInfo(id)
@@ -2702,6 +2703,7 @@ function ATT:CreateAbilityEditor()
                 'description', A.L('Удалить способность','Remove ability'),
                 'extra', isFrame,
                 'func', function()
+                    if iFrame ~= dialog or not DialogScopeMatches(dialog,db,db.specSelected) then return end
                     local spec = db.specSelected
                     local _ability, _index = ATT:FindAbilityByName(db.customSpells[spec], tonumber(ideditbox:GetText()))
                     if _ability and _index then db.isEnabledSpell[spec][_ability.ability.."custom"]=nil;table.remove(db.customSpells[spec], _index)
