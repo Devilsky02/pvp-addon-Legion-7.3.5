@@ -927,10 +927,11 @@ function OmniBar_Center(self)
 end
 
 local function DetachMasque(icon)
-    if icon.MasqueGroup then
-        icon.MasqueGroup:RemoveButton(icon)
-        icon.MasqueGroup = nil
+    local group = icon.MasqueGroup
+    if type(group)=="table" and type(group.RemoveButton)=="function" then
+        group:RemoveButton(icon)
     end
+    icon.MasqueGroup = nil
 end
 
 local function StopGlow(icon)
@@ -1111,14 +1112,18 @@ local function GetMasque()
 end
 local function HasMasqueSkin(icon)
     local g=icon.MasqueGroup
-    return g and not g.Deleted and not (g.db and g.db.Disabled)
+    return type(g)=="table" and not g.Deleted and not (type(g.db)=="table" and g.db.Disabled)
 end
 local function ApplyMasque(icon, spell)
     local masque = GetMasque()
-    local group = masque and masque:Group("OmniBar", spell.name)
-    if group and group == icon.MasqueGroup and not group.Deleted and (not group.Buttons or group.Buttons[icon]) then return end
+    local ok, group
+    if masque then ok, group = pcall(masque.Group, masque, "OmniBar", spell.name) end
+    if not ok or type(group)~="table" or group.Deleted or type(group.AddButton)~="function" then
+        DetachMasque(icon)
+        return
+    end
+    if group == icon.MasqueGroup and (type(group.Buttons)~="table" or group.Buttons[icon]) then return end
     DetachMasque(icon)
-    if not group then return end
     group:AddButton(icon, {
         FloatingBG = false, Icon = icon.icon, Cooldown = icon.cooldown,
         Flash = false, Pushed = false, Normal = icon:GetNormalTexture(),
@@ -1134,6 +1139,7 @@ function OmniBar:RefreshMasque()
     if not api then return end
     if self.masqueAPI ~= api and type(api.Register)=="function" then
         api:Register("OmniBar", function()
+            if self.masqueAPI ~= api or GetMasque() ~= api then return end
             for _,bar in ipairs(self.bars) do for _,icon in ipairs(bar.icons) do
                 if icon.MasqueGroup then OmniBar_ConfigureIcon(bar,icon) end
             end end
