@@ -156,7 +156,7 @@
         <Scripts>
             <OnEnter>
                 local bar = self:GetParent():GetParent()
-                if not self.spellID or not bar.settings or bar.settings.locked or not bar.settings.tooltips or self:GetAlpha() == 0 then return end
+                if not self.active or not self.spellID or not bar.settings or bar.settings.locked or not bar.settings.tooltips or self:GetAlpha() == 0 then return end
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:SetSpellByID(self.displaySpellID or self.spellID)
             </OnEnter>
