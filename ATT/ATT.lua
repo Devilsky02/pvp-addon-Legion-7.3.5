@@ -2172,8 +2172,13 @@ function ATT:CreateOptions()
     })
     canvas:SetHeight(862 + panel.editorOffset)
     local version=canvas:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r23 · Legion 7.3.5")
+    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r24 · Legion 7.3.5")
     self:CreateAbilityEditor();fit()
+end
+
+local function DialogScale(width, height, availableWidth, availableHeight)
+    if not availableWidth or not availableHeight or availableWidth <= 24 or availableHeight <= 24 then return 1 end
+    return math.min(1, (availableWidth-24)/width, (availableHeight-24)/height)
 end
 
 local function openDialog(panel,w,h)
@@ -2182,6 +2187,9 @@ local function openDialog(panel,w,h)
  local shade=shield:CreateTexture(nil,"BACKGROUND");shade:SetAllPoints();shade:SetColorTexture(0,0,0,.75)
  local dialog=CreateFrame("Frame",nil,shield,"TooltipBorderedFrameTemplate")
  dialog:SetSize(w,h);dialog:SetPoint("CENTER",shield,"CENTER");dialog:SetFrameLevel(shield:GetFrameLevel()+5);dialog:EnableMouse(true)
+ local function fitDialog() dialog:SetScale(DialogScale(w,h,shield:GetWidth(),shield:GetHeight())) end
+ shield:SetScript("OnSizeChanged",fitDialog)
+ fitDialog()
  dialog:SetScript("OnHide",function(frame)
   GameTooltip:Hide()
   for control in pairs(panel.controls) do
@@ -2344,21 +2352,74 @@ function ATT:UpdatePvpScrollBar()
     for i=line,#convbtns do convbtns[i]:Hide();end
 end
 
-local function CreateListFrame(title ,self)
-    openDialog(self,370,350)
-
-    local titleclass =  iFrame:CreateFontString(nil,"ARTWORK","GameFontNormalLarge")
+local function CreateListFrame(title, panel, subtitle)
+    local dialog = openDialog(panel,370,350)
+    local titleclass = dialog:CreateFontString(nil,"ARTWORK","GameFontNormalLarge")
     titleclass:SetText(title)
     titleclass:SetJustifyH("CENTER")
-    titleclass:SetPoint("TOP", iFrame, "TOP", 0, -12);titleclass:SetWidth(iFrame:GetWidth()-24);titleclass:SetHeight(36);titleclass:SetJustifyH("CENTER")
-
-    local closebtn = CreateFrame("button",nil, iFrame, "UIPanelButtonTemplate")
-    closebtn:SetHeight(24)
-    closebtn:SetWidth(84)
-    closebtn:SetPoint("BOTTOM", iFrame, "BOTTOM", 0, 5)
+    titleclass:SetPoint("TOP", dialog, "TOP", 0, -12)
+    local top = 12 + MeasureOptionLabel(titleclass, dialog:GetWidth()-24)
+    if subtitle and subtitle ~= "" then
+        local desc = dialog:CreateFontString(nil,"ARTWORK","GameFontNormal")
+        desc:SetText(subtitle)
+        desc:SetFont(GameFontNormal:GetFont(),12)
+        desc:SetJustifyH("CENTER")
+        desc:SetPoint("TOP", dialog, "TOP", 0, -top-6)
+        top = top + 6 + MeasureOptionLabel(desc, dialog:GetWidth()-24)
+    end
+    dialog.attBodyTop = top + 12
+    local closebtn = CreateFrame("Button",nil,dialog,"UIPanelButtonTemplate")
+    closebtn:SetSize(84,24)
+    closebtn:SetPoint("BOTTOM",dialog,"BOTTOM",0,8)
     closebtn:SetText(A.L("Закрыть","Close"))
-    closebtn:SetScript("OnClick", function(self) self:GetParent():Hide() end)
-    return iFrame
+    closebtn:SetScript("OnClick",function(button) button:GetParent():Hide() end)
+    return dialog
+end
+
+local function CreateDialogBody(dialog, scroll)
+    local body
+    if scroll then
+        body = CreateFrame("ScrollFrame",nil,dialog,"UIPanelScrollFrameTemplate")
+    else
+        body = CreateFrame("Frame",nil,dialog)
+    end
+    body:SetPoint("TOPLEFT",dialog,"TOPLEFT",12,-dialog.attBodyTop)
+    body:SetPoint("BOTTOMRIGHT",dialog,"BOTTOMRIGHT",scroll and -38 or -12,42)
+    if not scroll then return body end
+    local child = CreateFrame("Frame",nil,body)
+    child:SetSize(dialog:GetWidth()-50,1)
+    body:SetScrollChild(child)
+    return body,child
+end
+
+local function LayoutDialogOption(button, child, offset)
+    button:SetSize(26,32)
+    button:ClearAllPoints()
+    button:SetPoint("TOPLEFT",child,"TOPLEFT",0,-offset)
+    local label = button.Text
+    label:ClearAllPoints()
+    label:SetPoint("LEFT",button,"RIGHT",2,0)
+    label:SetJustifyH("LEFT")
+    label:SetJustifyV("MIDDLE")
+    label:SetFont(GameFontNormal:GetFont(),12)
+    label:SetWordWrap(true)
+    label:SetNonSpaceWrap(true)
+    return offset + LayoutAbilityRow(button,child:GetWidth())
+end
+
+local function LayoutProfileToggle(toggle, dialog, y)
+    local label = _G[toggle:GetName().."Text"]
+    local width = dialog:GetWidth()-64
+    local height = MeasureOptionLabel(label,width)
+    toggle:ClearAllPoints()
+    toggle:SetPoint("TOPLEFT",dialog,"TOPLEFT",18,-y)
+    label:ClearAllPoints()
+    label:SetPoint("TOPLEFT",toggle,"TOPRIGHT",2,-3)
+    label:SetJustifyH("LEFT")
+    label:SetJustifyV("TOP")
+    local buttonHeight = math.max(24,toggle:GetHeight() or 0)
+    toggle:SetHitRectInsets(0,-width-2,0,-math.max(0,height+3-buttonHeight))
+    return y + math.max(buttonHeight,height+3) + 8
 end
 
 function ATT:CreateAbilityEditor()
@@ -2473,28 +2534,16 @@ function ATT:CreateAbilityEditor()
         'newsize', true,
         'func', function()
             local title =  A.L("PvP-медальоны","PVP Trinkets")
-            CreateListFrame(title, panel)
-            local isFrame = CreateFrame("ScrollFrame", nil, iFrame, "UIPanelScrollFrameTemplate");
-            isFrame:SetSize(320, 240);
-            isFrame:SetPoint("TOPLEFT", iFrame, "TOPLEFT", 12, -62)
-
-            local desc =  iFrame:CreateFontString(nil,"ARTWORK","GameFontNormal")
-            desc:SetText(A.L("Все классы и специализации","(all classes / specs)"))
-            desc:SetFont(GameFontNormal:GetFont(),12)
-            desc:SetJustifyH("CENTER")
-            desc:SetPoint("TOP", iFrame, "TOP", 0, -45)
-
-            local childiF = CreateFrame("Frame",nil, isFrame )
-            childiF:SetSize(320,1);
-            isFrame:SetScrollChild(childiF)
+            local dialog = CreateListFrame(title,panel,A.L("Все классы и специализации","All classes and specs"))
+            local isFrame,childiF = CreateDialogBody(dialog,true)
+            local contentHeight = 0
             self.isFrame = childiF
             local btn = {}
             self.btn = btn
             local function option(id,label,checked,set)
                 local button=CreateFrame("CheckButton",nil,childiF,"InterfaceOptionsCheckButtonTemplate")
-                button:SetSize(26,36);button:SetPoint("TOPLEFT",childiF,"TOPLEFT",0,-#btn*36)
-                button.Text:ClearAllPoints();button.Text:SetPoint("LEFT",button,"RIGHT",2,0);button.Text:SetWidth(286);button.Text:SetHeight(34);button.Text:SetJustifyH("LEFT")
-                button.Text:SetText(label);button:SetChecked(checked);button:SetHitRectInsets(0,-288,0,0)
+                button.Text:SetText(label);button:SetChecked(checked)
+                contentHeight = LayoutDialogOption(button,childiF,contentHeight)
                 button:SetScript("OnClick",function(b) set(not not A.truth(b:GetChecked()));ATT:UpdateIcons() end)
                 if id then button:SetScript("OnEnter",function(b) GameTooltip:SetOwner(b,"ANCHOR_CURSOR");GameTooltip:SetSpellByID(id);GameTooltip:Show() end);button:SetScript("OnLeave",function() GameTooltip:Hide() end) end
                 btn[#btn+1]=button
@@ -2505,7 +2554,8 @@ function ATT:CreateAbilityEditor()
                 option(id,"|T"..spellTexture(id)..":18|t "..(GetSpellInfo(id) or tostring(id)).." ("..suffix..")",db.medallionVariants[id]~=false,function(v) db.medallionVariants[id]=v end)
             end
             option(nil,A.L("Показывать готовый медальон","Show ready medallion"),db.showMedallionReady,function(v) db.showMedallionReady=v end)
-            childiF:SetHeight(#btn*36)
+            childiF:SetHeight(math.max(1,contentHeight))
+            isFrame:UpdateScrollChildRect()
         end)
     showTrinkets:ClearAllPoints();showTrinkets:SetSize(124,30);showTrinkets:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-734-editorOffset)
 
@@ -2515,20 +2565,9 @@ function ATT:CreateAbilityEditor()
         'newsize', true,
         'func', function()
             local title =  A.L("Расовые способности","Racials Options")
-            CreateListFrame(title, panel)
-            local isFrame = CreateFrame("ScrollFrame", nil, iFrame, "UIPanelScrollFrameTemplate");
-            isFrame:SetSize(320, 240);
-            isFrame:SetPoint("TOPLEFT", iFrame, "TOPLEFT", 12, -62)
-
-            local desc =  iFrame:CreateFontString(nil,"ARTWORK","GameFontNormal")
-            desc:SetText(A.L("Все классы и специализации","(all classes / specs)"))
-            desc:SetFont(GameFontNormal:GetFont(),12)
-            desc:SetJustifyH("CENTER")
-            desc:SetPoint("TOP", iFrame, "TOP", 0, -45)
-
-            local childiF = CreateFrame("Frame",nil, isFrame )
-            childiF:SetSize(320,1);
-            isFrame:SetScrollChild(childiF)
+            local dialog = CreateListFrame(title,panel,A.L("Все классы и специализации","All classes and specs"))
+            local isFrame,childiF = CreateDialogBody(dialog,true)
+            local contentHeight = 0
             self.isFrame = childiF
             local btn = {}
             self.btn = btn
@@ -2537,13 +2576,10 @@ function ATT:CreateAbilityEditor()
                 local ability = GetSpellInfo(id)
                 if ability then
                 local button = CreateFrame("CheckButton", nil,childiF, "InterfaceOptionsCheckButtonTemplate")
-                button:SetSize(26,32);button.Text:ClearAllPoints();button.Text:SetPoint("LEFT",button,"RIGHT",2,0);button.Text:SetWidth(286);button.Text:SetHeight(30);button.Text:SetJustifyH("LEFT");button.Text:SetFont(GameFontNormal:GetFont(),12)
-                if #btn==0 then button:SetPoint("TOPLEFT",childiF,"TOPLEFT") end
                 local abilitytexture = spellTexture(id)
                 button.Text:SetText(" |T"..abilitytexture..":18|t " ..ability)
-                if #btn>0 then button:SetPoint("TOPLEFT",btn[#btn],"BOTTOMLEFT") end
                 button:SetChecked(db.isEnabledRacial[id])
-                button:SetHitRectInsets(0, -math.min(button.Text:GetStringWidth()+2,button.Text:GetWidth()+2), 0, 0)
+                contentHeight = LayoutDialogOption(button,childiF,contentHeight)
                 button:SetScript("OnClick",function(self) db.isEnabledRacial[id] = (A.truth(button:GetChecked())) or nil;  ATT:UpdateIcons(); end)
                 button:SetScript('OnEnter', function() GameTooltip:ClearLines(); GameTooltip:SetOwner(iFrame, "ANCHOR_TOP")
                     GameTooltip:SetSpellByID(id)
@@ -2555,7 +2591,8 @@ function ATT:CreateAbilityEditor()
                 btn[#btn+1] = button
                 end
             end
-            childiF:SetHeight(math.max(1,#btn*32))
+            childiF:SetHeight(math.max(1,contentHeight))
+            isFrame:UpdateScrollChildRect()
         end)
     selectRacials:ClearAllPoints();selectRacials:SetSize(124,30);selectRacials:SetPoint("TOPLEFT",canvas,"TOPLEFT",156,-734-editorOffset)
 
@@ -2572,16 +2609,8 @@ function ATT:CreateAbilityEditor()
             local _, name, _, icon,_,class = GetSpecializationInfoByID(tonumber(db.specSelected))
             name=name or db.specSelected;icon=icon or 134400;class=(LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[db.classSelected]) or class or db.classSelected
             local title =  A.L("Свои заклинания","Ability Editor")
-            CreateListFrame(title, panel)
-            local isFrame = CreateFrame("Frame", nil, iFrame);
-            isFrame:SetSize(320, 240);
-            isFrame:SetPoint("TOPLEFT", iFrame, "TOPLEFT", 12, -62)
-
-            local desc =  iFrame:CreateFontString(nil,"ARTWORK","GameFontNormal")
-            desc:SetText( "|T"..spectexture..":16|t "..class.." - |T"..icon..":16|t "..name)
-            desc:SetFont(GameFontNormal:GetFont(),12)
-            desc:SetJustifyH("CENTER")
-            desc:SetPoint("TOP", iFrame, "TOP", 0, -45)
+            local dialog = CreateListFrame(title,panel,"|T"..spectexture..":16|t "..class.." - |T"..icon..":16|t "..name)
+            local isFrame = CreateDialogBody(dialog,false)
 
 
             local ideditbox = CreateEditBox(A.L("ID способности","Ability ID"),isFrame,100,30)
@@ -2654,28 +2683,19 @@ function ATT:CreateAbilityEditor()
         'newsize', true,
         'func', function()
             local title =  A.L("Зоны отображения","Visibility Options")
-            CreateListFrame(title, panel)
-            local isFrame = CreateFrame("ScrollFrame", nil, iFrame,"UIPanelScrollFrameTemplate");
-            isFrame:SetSize(320, 240);
-            isFrame:SetPoint("TOPLEFT", iFrame, "TOPLEFT", 12, -62)
-            local childiF = CreateFrame("Frame",nil, isFrame )
-            childiF:SetSize(320,1);
-            isFrame:SetScrollChild(childiF)
+            local dialog = CreateListFrame(title,panel)
+            local isFrame,childiF = CreateDialogBody(dialog,true)
+            local contentHeight = 0
             self.isFrame = childiF
             local btn = {}
             self.btn = btn
             for abilityIndex, abilityTable in pairs(dbVisibility) do
                 local ability, sname = abilityTable.ability, abilityTable.sname
                 local button = CreateFrame("CheckButton", nil,childiF, "InterfaceOptionsCheckButtonTemplate")
-                button:SetSize(26,32);button.Text:ClearAllPoints();button.Text:SetPoint("LEFT",button,"RIGHT",2,0);button.Text:SetWidth(286);button.Text:SetHeight(30);button.Text:SetJustifyH("LEFT");button.Text:SetFont(GameFontNormal:GetFont(),12)
-                button:SetSize(26,32)
-                if #btn==0 then button:SetPoint("TOPLEFT",childiF,"TOPLEFT") end
                 button.Text:SetText(sname)
-                button.Text:SetFont(GameFontHighlight:GetFont(),12)
-                button.Text:SetTextColor(1, 1, 1);
-                if #btn>0 then button:SetPoint("TOPLEFT",btn[#btn],"BOTTOMLEFT") end
+                button.Text:SetTextColor(1,1,1)
                 button:SetChecked(db.isEnabledVisibility[ability])
-                button:SetHitRectInsets(0, -math.min(button.Text:GetStringWidth()+2,button.Text:GetWidth()+2), 0, 0)
+                contentHeight = LayoutDialogOption(button,childiF,contentHeight)
 
                 button:SetScript("OnClick",function(self) db.isEnabledVisibility[ability] = (A.truth(button:GetChecked())) or nil;  ATT:ApplyAnchorSettings(); end)
                 button:SetScript('OnEnter', function() GameTooltip:ClearLines(); GameTooltip:SetOwner(iFrame, "ANCHOR_TOP")
@@ -2688,7 +2708,8 @@ function ATT:CreateAbilityEditor()
                 end)
                 btn[#btn+1] = button
             end
-            childiF:SetHeight(math.max(1,#btn*32))
+            childiF:SetHeight(math.max(1,contentHeight))
+            isFrame:UpdateScrollChildRect()
         end)
     selectVisibility:ClearAllPoints();selectVisibility:SetSize(124,30);selectVisibility:SetPoint("TOPLEFT",canvas,"TOPLEFT",12,-775-editorOffset)
 
@@ -2698,7 +2719,7 @@ function ATT:CreateAbilityEditor()
         'newsize', true,
         'func', function()
             local title =  A.L("Профили","Profile Options")
-            CreateListFrame(title, panel)
+            local dialog = CreateListFrame(title,panel)
             local selectProfile = panel:MakeDropDown(
                 'name', A.L('Выбор профиля',' Select Profile'),
                 'description', A.L('Выбрать профиль','Select Profile'),
@@ -2715,7 +2736,8 @@ function ATT:CreateAbilityEditor()
                 'getFunc', function() return selectedDB.ProfileSelected end,
                 'getCurrent', function() return selectedDB.ProfileSelected end,
                 'setFunc', function(value) selectedDB.ProfileSelected = value; self:CheckProfile(); self:UpdateScrollBar(); self:ApplyAnchorSettings(); panel:UpdateToggle() end) --here
-            selectProfile:SetPoint("TOP", iFrame, "TOP", 0, -85)
+            MSA_DropDownMenu_SetWidth(selectProfile,200)
+            selectProfile:SetPoint("TOP",dialog,"TOP",0,-dialog.attBodyTop-20)
 
             local autoselectprofile = panel:MakeToggle(
                 'name', A.L('Автовыбор профиля','Auto Select Profile'),
@@ -2724,7 +2746,7 @@ function ATT:CreateAbilityEditor()
                 'default', false,
                 'getFunc', function() return selectedDB.autoselectprofile end,
                 'setFunc', function(value) selectedDB.autoselectprofile = value; ATT:CheckProfile(); ATT:UpdateScrollBar(); ATT:ApplyAnchorSettings(); panel:UpdateToggle() end) --here
-            autoselectprofile:SetPoint("TOPLEFT",iFrame,"TOPLEFT",18,-145)
+            local nextY = LayoutProfileToggle(autoselectprofile,dialog,dialog.attBodyTop+76)
 
             local profilebychar = panel:MakeToggle(
                 'name', A.L('Настройки персонажа','Use Characater DB'),
@@ -2733,7 +2755,7 @@ function ATT:CreateAbilityEditor()
                 'default', false,
                 'getFunc', function() return ATTDB.profilebychar end,
                 'setFunc', function(value) ATTDB.profilebychar = value; ATT:CheckProfile(); ATT:UpdateScrollBar(); ATT:ApplyAnchorSettings(); panel:UpdateToggle() ReloadUI(); end)
-            profilebychar:SetPoint("TOPLEFT",iFrame,"TOPLEFT",18,-180)
+            LayoutProfileToggle(profilebychar,dialog,nextY)
 
             local reset = CreateFrame("button",nil, iFrame, "UIPanelButtonTemplate")
             reset:SetHeight(25)

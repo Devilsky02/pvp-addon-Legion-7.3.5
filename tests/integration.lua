@@ -4030,4 +4030,53 @@ test('ATT main options grid reserves translated labels, value row and editor spa
     assert(shortOffset<=offset);eq(a.hit[4],0)
 end)
 
+test('ATT modal scale fits available panel without enlarging native dialog',function()
+    local scale=aceSlice("ATT/ATT.lua","local function DialogScale(","local function openDialog(","","return DialogScale")
+    eq(scale(370,350,580,600),1)
+    eq(scale(370,350,394,374),1)
+    eq(scale(370,350,209,600),.5)
+    eq(scale(370,350,580,199),.5)
+    eq(scale(370,350,0,0),1)
+end)
+
+test('ATT modal list measures variable rows and reserves footer and header space',function()
+    local path="ATT/ATT.lua"
+    local src=read(path)
+    local a=assert(src:find("local function LayoutAbilityRow",1,true))
+    local b=assert(src:find("local function CreateListButton",a,true))
+    local prefix=src:sub(a,b-1)
+    local function region(text)
+        local f={text=text or "",width=1,points={}}
+        function f:SetWidth(w) self.width=w end
+        function f:SetHeight(h) self.height=h end
+        function f:SetSize(w,h) self.width=w;self.height=h end
+        function f:GetWidth() return self.width end
+        function f:GetStringHeight() return math.ceil(#self.text*7/math.max(1,self.width))*14 end
+        function f:SetPoint(p,relative,relativePoint,x,y) self.points[p]={x=x,y=y} end
+        function f:ClearAllPoints() self.points={} end
+        function f:SetJustifyH() end
+        function f:SetJustifyV() end
+        function f:SetFont() end
+        function f:SetWordWrap() end
+        function f:SetNonSpaceWrap() end
+        function f:SetHitRectInsets(l,r,t,b) self.hit={l,r,t,b} end
+        function f:SetScrollChild(c) self.child=c end
+        return f
+    end
+    local body,layout=aceSlice(path,"local function CreateDialogBody(dialog, scroll)","local function LayoutProfileToggle",
+        prefix.."\nlocal CreateFrame=...;local GameFontNormal={GetFont=function() return 'font' end}",
+        "return CreateDialogBody,LayoutDialogOption",function() return region() end)
+    local dialog=region();dialog.width=370;dialog.attBodyTop=87
+    local scroll,child=body(dialog,true)
+    eq(scroll.points.TOPLEFT.y,-87);eq(scroll.points.BOTTOMRIGHT.y,42);eq(scroll.points.BOTTOMRIGHT.x,-38)
+    eq(child.width,320);eq(scroll.child,child)
+    local first=region();first.Text=region(string.rep("Localized medallion ",12))
+    local second=region();second.Text=region("Short")
+    local offset=layout(first,child,0);assert(offset>32);eq(first.Text.width,288)
+    local total=layout(second,child,offset)
+    eq(second.points.TOPLEFT.y,-offset);eq(total,offset+32)
+    eq(first.hit[2],-290)
+    local editor=body(dialog,false);eq(editor.points.TOPLEFT.y,-87);eq(editor.points.BOTTOMRIGHT.y,42)
+end)
+
 print('Integration contracts: '..count..' passed')
