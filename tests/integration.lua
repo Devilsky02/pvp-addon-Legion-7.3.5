@@ -4594,4 +4594,49 @@ test('LibDualSpec isolates option labels and refreshes only changed specializati
     for _,key in ipairs(keys) do _G[key]=saved[key] end
 end)
 
+test('AceConfigRegistry validates replacement and dynamic root tables without repeated checks',function()
+    for _,entry in ipairs({
+        {"BigDebuffs/libs","UwowCompatLibStub"},
+        {"OmniBar/libs","OmniBarCompatLibStub"},
+        {"sArena/Ace3","sArenaLegionLibStub"},
+    }) do
+        local old=_G[entry[2]];_G[entry[2]]=nil
+        load(entry[1].."/LibStub/LibStub.lua")
+        load(entry[1].."/CallbackHandler-1.0/CallbackHandler-1.0.lua")
+        load(entry[1].."/AceConfig-3.0/AceConfigRegistry-3.0/AceConfigRegistry-3.0.lua")
+        local registry=_G[entry[2]]("AceConfigRegistry-3.0")
+        local validate=registry.ValidateOptionsTable
+        local checks=0
+        function registry:ValidateOptionsTable(...) checks=checks+1;return validate(self,...) end
+        local function group() return {type="group",args={}} end
+        local function get(name,ui) return registry:GetOptionsTable(name,ui or "dialog","CI-1.0") end
+        local first=group()
+        registry:RegisterOptionsTable("demo",first)
+        eq(get("demo"),first);eq(get("demo"),first);eq(checks,1)
+        eq(get("demo","cmd"),first);eq(checks,2)
+        first.args.invalid={type="not-a-widget",name="Invalid"}
+        registry:RegisterOptionsTable("demo",first)
+        eq(pcall(get,"demo"),false);eq(checks,3)
+        first.args.invalid=nil
+        eq(get("demo"),first);eq(checks,4)
+        local second=group()
+        registry:RegisterOptionsTable("demo",second)
+        eq(get("demo"),second);eq(checks,5)
+        local current=group()
+        registry:RegisterOptionsTable("dynamic",function(ui,uiName,name)
+            eq(ui,"dialog");eq(uiName,"CI-1.0");eq(name,"dynamic");return current
+        end)
+        eq(get("dynamic"),current);eq(get("dynamic"),current);eq(checks,6)
+        current=group();current.args.bad={name="Bad"}
+        eq(pcall(get,"dynamic"),false);eq(checks,7)
+        current=group();eq(get("dynamic"),current);eq(checks,8)
+        current={type="toggle",name="Not a root"};eq(pcall(get,"dynamic"),false);eq(checks,8)
+        current=nil;eq(pcall(get,"dynamic"),false)
+        registry:RegisterOptionsTable("skip",group(),true);get("skip");eq(checks,8)
+        eq(pcall(registry.RegisterOptionsTable,registry,"",group()),false)
+        eq(pcall(registry.GetOptionsTable,registry,"demo","dialog",nil),false)
+        _G[entry[2]]=old
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
