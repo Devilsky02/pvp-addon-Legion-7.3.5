@@ -1,5 +1,5 @@
 --[[ $Id: CallbackHandler-1.0.lua 1298 2022-12-12 15:10:10Z nevcairiel $ ]]
-local MAJOR, MINOR = "CallbackHandler-1.0", 9
+local MAJOR, MINOR = "CallbackHandler-1.0", 10
 local CallbackHandler = OmniBarCompatLibStub:NewLibrary(MAJOR, MINOR)
 
 if not CallbackHandler then return end -- No upgrade needed
@@ -76,17 +76,26 @@ function CallbackHandler.New(_self, target, RegisterName, UnregisterName, Unregi
 
 		registry.recurse = oldrecurse
 
-		if registry.insertQueue and oldrecurse==0 then
-			-- Something in one of our callbacks wanted to register more callbacks; they got queued
+        if registry.insertQueue and oldrecurse == 0 and not registry.flushing then
+            -- Keep pending registrations visible to Unregister and replacement
+            -- requests made by OnUsed callbacks while the queue is draining.
+            registry.flushing = true
             local queue = registry.insertQueue
-            registry.insertQueue = nil
-            for event, callbacks in pairs(queue) do
-                for object, func in pairs(callbacks) do
+            while next(queue) do
+                local event, callbacks = next(queue)
+                local object, func = next(callbacks)
+                if object then
+                    callbacks[object] = nil
+                    if not next(callbacks) then queue[event] = nil end
                     local ok, err = Install(event, object, func)
-                    if not ok then geterrorhandler()(err) end
+                    if not ok then pcall(geterrorhandler(), err) end
+                else
+                    queue[event] = nil
                 end
             end
-		end
+            registry.insertQueue = nil
+            registry.flushing = nil
+        end
 	end
 
 	-- Registration of a callback, handles:
@@ -141,6 +150,8 @@ function CallbackHandler.New(_self, target, RegisterName, UnregisterName, Unregi
 		if events[eventname][self] or registry.recurse<1 then
 		-- if registry.recurse<1 then
 			-- we're overwriting an existing entry, or not currently recursing. just set it.
+            local pending = registry.insertQueue and rawget(registry.insertQueue, eventname)
+            if pending then pending[self] = nil end
             local ok, err = Install(eventname, self, regfunc)
             if not ok then error(err, 2) end
 		else
