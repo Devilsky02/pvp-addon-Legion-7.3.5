@@ -176,9 +176,17 @@ local function RunModules(providers)
 end
 
 function M:Run(providers)
-    local deferred = wow.InCombatLockdown()
+    if wow.InCombatLockdown() then
+        -- The dispatcher drains the scheduler before processing provider,
+        -- inspector and hide-player events. Do not sort that intermediate
+        -- layout and then sort again on the next frame. Coalesce a full
+        -- refresh with the normal PLAYER_REGEN_ENABLED request instead.
+        fsScheduler:RunWhenCombatEnds(function()
+            ScheduleSort()
+        end, "Runner")
+        return
+    end
     fsScheduler:RunWhenCombatEnds(function()
-        if deferred then providers = nil end
         local start = wow.GetTimePreciseSec()
         fsLog:Debug("--- Starting run ---")
 
@@ -187,9 +195,7 @@ function M:Run(providers)
         fsCompare:BeginPass()
         fsFrame:BeginPass()
 
-        -- pcall so the pass always ends. Combat defers this whole body, so a pass can span a
-        -- fight, and the caches must not answer anyone once the client is free to move units
-        -- between frames. This path is outside the runner's own pcall when combat deferred it.
+        -- A pass is scoped to this non-combat refresh, even if a module fails.
         local ok, err = pcall(RunModules, providers)
 
         fsCompare:EndPass()

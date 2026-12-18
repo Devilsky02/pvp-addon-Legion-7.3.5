@@ -3543,4 +3543,43 @@ test('FrameSort health panel wraps translated diagnostics, scrolls, and clears s
     eq(status.text,"Passed!");eq(help.shown,false);eq(second.shown,false);eq(na.shown,false)
 end)
 
+test('FrameSort combat exit coalesces deferred and provider refreshes into one fresh pass',function()
+    local function noop() end
+    local locked=false
+    local frame={SetScript=function(self,script,fn) eq(script,"OnUpdate");self.update=fn end}
+    local provider={Name=function() return "provider" end,RegisterRequestSortCallback=function(self,fn) self.request=fn end}
+    local layouts,passes,prepare=0,0,0
+    local modules={
+        Sorting={SortedUnits={Init=noop,InvalidateCache=noop},Init=noop,
+            Comparer={BeginPass=function() passes=passes+1 end,EndPass=noop},
+            Secure={InCombat={Disarm=function() return true end,Prepare=function() prepare=prepare+1 end}},
+            Run=function(_,p) eq(locked,false);eq(p,nil);layouts=layouts+1 end},
+        AutoLeader={Init=noop,Run=noop},HidePlayer={Init=noop,Run=noop},Targeting={Init=noop,Run=noop},
+        Macro={Init=noop,Run=noop},Nameplates={Init=noop,Run=noop},Inspector={Init=noop,RegisterCallback=noop}}
+    local a={Providers={All={provider}},Scheduling={},Modules=modules,
+        WoW={Api={CreateFrame=function() return frame end,InCombatLockdown=function() return locked end,GetTimePreciseSec=function() return 0 end},
+            Events={PLAYER_REGEN_DISABLED="combat",PLAYER_REGEN_ENABLED="peace",PLAYER_ENTERING_WORLD="world"},
+            Capabilities={},Unit={},Frame={BeginPass=noop,EndPass=noop},SortGroupActive=function() return false end},
+        Logging={Log={Debug=noop,Error=function(_,msg,err) error(string.format(msg,err)) end}}}
+    load("FrameSort/Scheduling/Scheduler.lua","FrameSort",a)
+    load("FrameSort/Modules/Runner.lua","FrameSort",a)
+    modules:Init()
+    locked=true
+    provider.request(provider,"before lockdown")
+    modules:ProcessEvent("combat")
+    eq(layouts,0);eq(frame.update,nil)
+    provider.request(provider,"roster in combat")
+    frame.update()
+    eq(layouts,0);eq(passes,0);eq(prepare,0)
+    locked=false
+    a.Scheduling.Scheduler:ProcessEvent("peace")
+    -- The dispatcher still has to notify the providers and other modules.
+    eq(layouts,0);assert(frame.update)
+    provider.request(provider,"layout changed during dispatch")
+    modules:ProcessEvent("peace")
+    eq(layouts,0)
+    frame.update()
+    eq(layouts,1);eq(passes,1);eq(prepare,1);eq(frame.update,nil)
+end)
+
 print('Integration contracts: '..count..' passed')
