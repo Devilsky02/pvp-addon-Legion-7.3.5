@@ -242,7 +242,10 @@ function sArenaFrameMixin:RefreshDRDurations()
                         match = k; count = count + 1
                     end
                 end
-                if count > 1 then
+                if count > 1 or (auraCounts[spellID] or 0) > 1 then
+                    -- Multiple visible copies remain ambiguous even when only
+                    -- one source has a combat-log record. An anonymous copy
+                    -- must not overwrite a positively identified duration.
                     seen[frame] = seen[frame] or {}
                     for k in pairs(active) do
                         if k:sub(1, #prefix) == prefix then
