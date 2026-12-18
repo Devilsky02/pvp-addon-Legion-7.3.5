@@ -140,15 +140,6 @@ function layout:Initialize(frame)
         setupOptionsTable(frame.parent)
     end
 
-    if ( frame:GetID() == 3 ) then
-        frame.parent:UpdateCastBarSettings(self.db.castBar)
-        frame.parent:UpdateDRSettings(self.db.dr)
-        frame.parent:UpdateFrameSettings(self.db)
-        frame.parent:UpdateSpecIconSettings(self.db.specIcon)
-        frame.parent:UpdateTrinketSettings(self.db.trinket)
-        frame.parent:UpdateRacialSettings(self.db.racial)
-    end
-
     self:UpdateOrientation(frame)
 
     frame:SetSize(self.db.width, self.db.height)
