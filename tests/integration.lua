@@ -5735,4 +5735,38 @@ test('OmniBar expiry sweep keeps restoration in the same layout batch',function(
     bar.restorePending=true;update(bar,.25);eq(reads,3);eq(restores,2);eq(layouts,2);eq(borders,2)
 end)
 
+test('OmniBar configuration refresh rejects obsolete canonical and shared-only records',function()
+    local addon={enemyRules={durationEvidence={},chargeTalents={}},
+        cooldowns={[1]={},[2]={parent=1},[3]={}},
+        GetDuration=function() return 60 end,GetMaxCharges=function() return 1 end}
+    assert(loadstring("local OmniBar=...\n"..read("OmniBar/EnemyState.lua")))(addon)
+    local e=addon.enemyEngine;local s=e:Get({zone='arena'},'G',100)
+    local c={key=1,id=2,spent=1,max=1,duration=60,finish=160}
+    s.spells[1]=c;s.replacements[1]=2
+    eq(e:Refresh(s,c,101),c);eq(c.finish,160)
+    addon.cooldowns[2].parent=3
+    eq(e:Refresh(s,c,102),nil);eq(s.spells[1],nil);eq(s.replacements[1],nil)
+    local shared={key=3,id=3,spent=1,max=1,duration=30,finish=130,sharedOnly=true}
+    s.spells[3]=shared;eq(e:Refresh(s,shared,103),shared);eq(shared.finish,130)
+    addon.cooldowns[3]=nil
+    eq(e:Refresh(s,shared,104),nil);eq(s.spells[3],nil)
+    addon.cooldowns[2].parent=1;s.spells[1]=c;s.replacements[1]=2
+    addon.cooldowns[1]=nil
+    eq(e:Refresh(s,c,105),nil);eq(s.spells[1],nil);eq(s.replacements[1],nil)
+end)
+
+test('OmniBar ready replacement reconciliation accepts confirmed hints and rejects unrelated slots',function()
+    local rules={replacements={[2]=true,[4]=true}}
+    local cds={[1]={icon=101},[2]={parent=1,icon=102},[3]={icon=103},[4]={parent=3,icon=104}}
+    local ready=aceSlice("OmniBar/OmniBar.lua","local function RefreshReadyReplacement(state,icon)","-- Model changes update only visible timers",
+        "local Rules,cooldowns=...","return RefreshReadyReplacement",rules,cds)
+    local state={replacements={[1]=2}}
+    local icon={spellID=1,displaySpellID=1,lastSpellID=1,icon={SetTexture=function(self,v) self.texture=v end}}
+    ready(state,icon);eq(icon.displaySpellID,2);eq(icon.lastSpellID,2);eq(icon.icon.texture,102)
+    state.replacements[1]=4;ready(state,icon);eq(icon.displaySpellID,1);eq(icon.icon.texture,101)
+    state.replacements[1]=2;ready(state,icon);eq(icon.displaySpellID,2)
+    cds[2]=nil;ready(state,icon);eq(icon.displaySpellID,1)
+    icon.displaySpellID=3;ready(state,icon);eq(icon.displaySpellID,3)
+end)
+
 print('Integration contracts: '..count..' passed')

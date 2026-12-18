@@ -19,9 +19,12 @@ local alternateCast = Rules.aliasPairs
 local RestoreEnemyCooldowns
 -- A completed cooldown must not advertise an unconfirmed replacement after a spec change.
 local function RefreshReadyReplacement(state,icon)
-    local display=icon.displaySpellID
-    if not display or not Rules.replacements[display] then return end
-    local desired=state.replacements[icon.spellID] or icon.spellID
+    local display,key=icon.displaySpellID,icon.spellID
+    if not display or (display~=key and not Rules.replacements[display]) then return end
+    local desired=state.replacements[key]
+    if not desired or not Rules.replacements[desired] or not cooldowns[desired] or cooldowns[desired].parent~=key then
+        desired=key
+    end
     if desired==display or not cooldowns[desired] then return end
     icon.displaySpellID,icon.lastSpellID=desired,desired
     icon.icon:SetTexture(cooldowns[desired].icon)
