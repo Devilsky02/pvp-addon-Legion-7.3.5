@@ -1,6 +1,6 @@
 
 local MAJOR_VERSION = "LibATTSimpleOptions"
-local MINOR_VERSION = 90007
+local MINOR_VERSION = 90008
 
 if not ATTPrivateLibStub then error(MAJOR_VERSION .. " requires ATTPrivateLibStub") end
 -- #AUTODOC_NAMESPACE LibSimpleOptions
@@ -115,7 +115,6 @@ do
 		panel.parent = parentName
 
 		panel.okay = panel_okay
-		panel.cancel = panel_cancel
 		panel.default = panel_default
 
 		InterfaceOptions_AddCategory(panel)
@@ -297,7 +296,7 @@ do
 			local currentText = slider:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
 			slider.currentText = currentText
 			currentText:SetPoint("TOP", slider, "CENTER", 0, -8)
-			currentText:SetText(args.currentTextFunc(current))
+			-- SyncValue formats the validated value after bounds are installed.
 		end
 	
 		slider.default = args.default
