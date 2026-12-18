@@ -4352,4 +4352,58 @@ test('AceGUI core detaches release batches and allows callback removal',function
     end
 end)
 
+test('AceDB profile copy resets each loaded namespace once and preserves source tables',function()
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceDB-3.0/AceDB-3.0.lua"
+        local src=read(path)
+        local a=assert(src:find("local function copyTable(src, dest)",1,true))
+        local b=assert(src:find("-- Called to add defaults",a,true))
+        local methods=aceSlice(path,"function DBObjectLib:CopyProfile(name, silent)","--- Resets the entire database",
+            "local DBObjectLib={}\n"..src:sub(a,b-1),"return DBObjectLib")
+        local reset=methods.ResetProfile
+        local resets={}
+        methods.ResetProfile=function(db,...) resets[db]=(resets[db] or 0)+1;return reset(db,...) end
+        local function db(profiles)
+            local o={keys={profile="Active"},profiles=profiles,profile=profiles.Active,sv={},events={}}
+            o.callbacks={Fire=function(_,event,owner,name) eq(owner,o);o.events[#o.events+1]={event,name} end}
+            return o
+        end
+        local root=db({Active={old=true},Source={nested={value=7}}})
+        local child=db({Active={old=true},Source={nested={value=8}}})
+        local absent=db({Active={old=true}})
+        root.children={loaded=child,absent=absent}
+        local unloaded={profiles={Active={old=true},Source={nested={value=9}}}}
+        root.sv.namespaces={unloaded=unloaded}
+        methods.CopyProfile(root,"Source")
+        for _,o in ipairs({root,child,absent}) do
+            eq(resets[o],1);eq(o.profile.old,nil)
+            eq(#o.events,1);eq(o.events[1][1],"OnProfileCopied")
+        end
+        eq(root.profile.nested.value,7);eq(child.profile.nested.value,8);eq(unloaded.profiles.Active.nested.value,9)
+        eq(next(absent.profile),nil)
+        root.profile.nested.value=1;child.profile.nested.value=2;unloaded.profiles.Active.nested.value=3
+        eq(root.profiles.Source.nested.value,7);eq(child.profiles.Source.nested.value,8);eq(unloaded.profiles.Source.nested.value,9)
+    end
+end)
+
+test('AceDBOptions ignores stale active and removed profile selections',function()
+    for _,dir in ipairs(aceDirectories) do
+        local methods=aceSlice(dir.."/AceDBOptions-3.0/AceDBOptions-3.0.lua",
+            "local function IsInactiveProfile(db, value)","--[[ create and return a handler",
+            "local OptionsHandlerPrototype={}","return OptionsHandlerPrototype")
+        local active="Default";local profiles={"Default","Arena","Raid"}
+        local copies,deletes=0,0
+        local db={GetCurrentProfile=function() return active end,GetProfiles=function() return profiles,#profiles end,
+            CopyProfile=function(_,v) eq(v,"Arena");copies=copies+1 end,
+            DeleteProfile=function(_,v) eq(v,"Raid");deletes=deletes+1 end}
+        local o={db=db}
+        methods.CopyProfile(o,nil);methods.CopyProfile(o,"Missing");methods.CopyProfile(o,"Default")
+        methods.DeleteProfile(o,123);methods.DeleteProfile(o,"Missing");methods.DeleteProfile(o,"Default")
+        eq(copies,0);eq(deletes,0)
+        methods.CopyProfile(o,"Arena");methods.DeleteProfile(o,"Raid");eq(copies,1);eq(deletes,1)
+        active="Arena";profiles={"Default","Arena"}
+        methods.CopyProfile(o,"Arena");methods.DeleteProfile(o,"Raid");eq(copies,1);eq(deletes,1)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
