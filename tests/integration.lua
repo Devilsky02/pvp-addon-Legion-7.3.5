@@ -4307,4 +4307,49 @@ test('AceConfigDialog opening root clears stale base path and nested title follo
     end
 end)
 
+test('AceGUI core retains reentrant focus and rejects releasing or pooled widgets',function()
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceGUI-3.0/AceGUI-3.0.lua"
+        local ace={objPools={EditBox={}},IsReleasing=function(_,w) return w.isQueuedForRelease end}
+        aceSlice(path,"function AceGUI:SetFocus(widget)","-------------\n-- Widgets --",
+            "local AceGUI=...;local function safecall(fn,...) if fn then return fn(...) end end","",ace)
+        local a,b,c={type="EditBox"},{type="EditBox"},{type="EditBox"}
+        local clears=0
+        function a:ClearFocus() clears=clears+1;ace:SetFocus(c) end
+        ace:SetFocus(a);ace:ClearFocus();eq(ace.FocusedWidget,c);eq(clears,1)
+        ace:SetFocus(a);ace:SetFocus(b);eq(ace.FocusedWidget,c);eq(clears,2)
+        c.isQueuedForRelease=true;ace:ClearFocus();ace:SetFocus(c);eq(ace.FocusedWidget,nil)
+        c.isQueuedForRelease=nil;ace.objPools.EditBox[c]=true;ace:SetFocus(c);eq(ace.FocusedWidget,nil)
+        ace:SetFocus(b);ace:SetFocus(nil);eq(ace.FocusedWidget,nil)
+    end
+end)
+
+test('AceGUI core detaches release batches and allows callback removal',function()
+    for _,dir in ipairs(aceDirectories) do
+        local path=dir.."/AceGUI-3.0/AceGUI-3.0.lua"
+        local ace={WidgetBase={},WidgetContainerBase={},objPools={Button={}},IsReleasing=function(_,w) return w.isQueuedForRelease end}
+        aceSlice(path,"do\n\tlocal WidgetBase = AceGUI.WidgetBase","------------------\n-- Widget API",
+            "local AceGUI=...;local tinsert=table.insert;local function safecall(fn,...) if fn then return true,fn(...) end end","",ace)
+        local methods=ace.WidgetContainerBase
+        local parent=setmetatable({children={},events={}},{__index=methods})
+        local a,b,c={type="Button"},{type="Button"},{type="Button"}
+        local releases={}
+        function ace:Release(child)
+            assert(not releases[child],"duplicate release")
+            releases[child]=true;self.objPools.Button[child]=true
+            if child==a then parent:ReleaseChildren();parent.children[1]=c end
+        end
+        parent.children={a,b}
+        parent:ReleaseChildren()
+        eq(releases[a],true);eq(releases[b],true);eq(#parent.children,1);eq(parent.children[1],c)
+        parent:ReleaseChildren();eq(releases[c],true);eq(#parent.children,0)
+        parent.children={a};parent:ReleaseChildren();eq(#parent.children,0)
+        local d,e={type="Button"},{type="Button"};parent.isQueuedForRelease=true
+        parent:AddChild(d);parent:AddChildren(e);eq(releases[d],true);eq(releases[e],true);eq(#parent.children,0)
+        local calls=0;parent:SetCallback("OnValueChanged",function() calls=calls+1 end)
+        parent:Fire("OnValueChanged");eq(calls,1)
+        parent:SetCallback("OnValueChanged",nil);parent:Fire("OnValueChanged");eq(calls,1);eq(parent.events.OnValueChanged,nil)
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
