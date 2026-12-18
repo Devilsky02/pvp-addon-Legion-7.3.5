@@ -307,16 +307,15 @@ do
 		end
 	    if slider.SetObeyStepOnDrag then slider:SetObeyStepOnDrag(true) end
 
-		slider.oldValue = current
-		slider.value = current
-		slider:SetValue(current)
+		-- Initialize through the same silent, validated path as profile refresh.
 				
 		slider.changeFunc = args.setFunc
 		slider.getCurrent = args.getCurrent
         slider.attStep = args.step
         slider.SyncValue = slider_SyncValue
         slider.SetValue = slider_SetValue
-        slider:SyncValue(current)
+        if not slider:SyncValue(current) then slider:SyncValue(args.default) end
+        slider.oldValue = slider.value
 		slider:SetScript("OnValueChanged",slider_OnValueChanged)
 		slider:SetScript('OnEnter', function() GameTooltip:ClearLines(); GameTooltip:SetOwner(slider, "ANCHOR_TOP")
 		GameTooltip:SetText(slider.tooltipText, nil, nil, nil, nil, 1) GameTooltip:Show() end)
