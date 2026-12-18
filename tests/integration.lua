@@ -5616,4 +5616,46 @@ test('OmniBar shared racial detection prefers known race over incomplete nonshar
     bar.observedRacials.G=59752;id,known=race(bar,'G');eq(id,59752);eq(known,true)
 end)
 
+test('OmniBar retains positively identified pet owners across visibility changes and expires them',function()
+    local units={arena1='Owner-A',arenapet1='Pet-A'}
+    local bitMock={band=function(a,b) if a==4096 then return 4096 else return 0 end end}
+    local resolve=aceSlice("OmniBar/OmniBar.lua","local function ResolvePetOwner(","local sharedRacialID",
+        "local bit,UnitGUID,UnitIsPlayer,GetUnitName=...","return ResolvePetOwner",
+        bitMock,function(unit) return units[unit] end,function(unit) return unit=='arena1' or unit=='target' end,
+        function(unit) return unit=='arena1' and 'Alice' or 'Bob' end)
+    local bar={}
+    local g,n=resolve(bar,'Pet-A','pet',4096,100)
+    eq(g,'Owner-A');eq(n,'Alice');eq(bar.petOwners['Pet-A'].expires,700)
+    units.arenapet1=nil
+    g,n=resolve(bar,'Pet-A','pet',4096,200);eq(g,'Owner-A');eq(n,'Alice')
+    units.target='Owner-B';units.targetpet='Pet-A'
+    g,n=resolve(bar,'Pet-A','pet',4096,210);eq(g,'Owner-B');eq(n,'Bob')
+    units.targetpet=nil
+    g=resolve(bar,'Pet-A','pet',4096,809);eq(g,'Owner-B')
+    g=resolve(bar,'Pet-A','pet',4096,810);eq(g,'Pet-A');eq(bar.petOwners['Pet-A'],nil)
+    for i=1,256 do bar.petOwners['Pet-'..i]={guid='Other',expires=1000} end
+    units.arenapet1='Pet-New';g=resolve(bar,'Pet-New','pet',4096,820);eq(g,'Owner-A')
+    eq(bar.petOwners['Pet-New'],nil)
+    bar.petOwners['Pet-1'].expires=820
+    g=resolve(bar,'Pet-New','pet',4096,821);eq(g,'Owner-A');eq(bar.petOwners['Pet-New'].guid,'Owner-A')
+    eq(bar.petOwners['Pet-1'],nil)
+end)
+
+test('OmniBar shared Spell Lock accepts a third matching alias without restarting the cooldown',function()
+    local addon={enemyRules={durationEvidence={},chargeTalents={},talents={},pvpTalents={},replacements={},artifacts={},priorityArtifact={},priorityAuras={},aliasPairs={[119910]=true},equivalent={},deathReset={}},
+        cooldowns={[119910]={},[19647]={parent=119910},[132409]={parent=119910}},
+        GetDuration=function() return 24 end,GetMaxCharges=function() return 1 end}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Lockout(s,id,now)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine;local bar={zone='arena'}
+    local a,z=e:Get(bar,'ownerA',100),e:Get(bar,'ownerB',100)
+    local c=e:Cast(a,119910,100,10,'target')
+    local d,dup=e:Cast(a,19647,100.1,10,'target');eq(d,c);eq(dup,true)
+    d,dup=e:Cast(a,132409,100.2,10,'target');eq(d,c);eq(dup,true)
+    eq(c.finish,124);eq(c.spent,1);eq(a.corrections,0)
+    d,dup=e:Cast(z,19647,100.2,10,'target');eq(dup,false);eq(d.spent,1)
+    d,dup=e:Cast(a,19647,100.3,10,'other');eq(dup,false);eq(d.spent,1)
+    d,dup=e:Cast(a,132409,125,11,'target');eq(dup,false);eq(d.finish,149)
+end)
+
 print('Integration contracts: '..count..' passed')

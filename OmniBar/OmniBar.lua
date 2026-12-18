@@ -306,17 +306,30 @@ end
 -- Never infer all three racial abilities on an unknown opponent.
 local function ResolvePetOwner(bar, guid, name, flags, now)
     if bit.band(flags, (COMBATLOG_OBJECT_TYPE_PET or 4096) + (COMBATLOG_OBJECT_TYPE_GUARDIAN or 8192)) == 0 and not guid:match("^Pet%-") then return guid, name end
+    local function RememberOwner(owner,unit)
+        local ownerName=GetUnitName(unit,true) or name
+        local owners=bar.petOwners or {}; bar.petOwners=owners
+        if not owners[guid] then
+            local n=0
+            for k,v in pairs(owners) do
+                if v.expires<=now then owners[k]=nil else n=n+1 end
+            end
+            if n>=256 then return owner,ownerName end
+        end
+        owners[guid]={guid=owner,name=ownerName,expires=now+600}
+        return owner,ownerName
+    end
     for i = 1, 5 do
         if UnitGUID("arenapet"..i) == guid then
             local unit = "arena"..i
             local owner = UnitGUID(unit)
-            if owner and UnitIsPlayer(unit) then return owner, GetUnitName(unit, true) or name end
+            if owner and UnitIsPlayer(unit) then return RememberOwner(owner,unit) end
         end
     end
     for _, unit in ipairs({"target", "focus", "mouseover"}) do
         if UnitGUID(unit.."pet") == guid then
             local owner = UnitGUID(unit)
-            if owner and UnitIsPlayer(unit) then return owner, GetUnitName(unit, true) or name end
+            if owner and UnitIsPlayer(unit) then return RememberOwner(owner,unit) end
         end
     end
     local record = bar.petOwners and bar.petOwners[guid]
