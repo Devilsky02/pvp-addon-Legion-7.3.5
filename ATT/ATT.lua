@@ -1226,14 +1226,15 @@ local function getMasque()
 end
 local function masqueEnabled(icon)
     local group = icon.MasqueGroup
-    return group and not group.Deleted and not (group.db and group.db.Disabled)
+    return type(group)=="table" and not group.Deleted and not (type(group.db)=="table" and group.db.Disabled)
 end
 local function attachMasque(icon)
     local api = getMasque()
-    local group = api and api:Group("Ability Team Tracker")
-    if not group or type(group.AddButton)~='function' then return false end
-    if icon.MasqueGroup ~= group or (group.Buttons and not group.Buttons[icon]) then
-        if icon.MasqueGroup and icon.MasqueGroup ~= group and type(icon.MasqueGroup.RemoveButton)=='function' then icon.MasqueGroup:RemoveButton(icon) end
+    if not api then return false end
+    local ok, group = pcall(api.Group, api, "Ability Team Tracker")
+    if not ok or type(group)~="table" or group.Deleted or type(group.AddButton)~="function" then return false end
+    if icon.MasqueGroup ~= group or (type(group.Buttons)=="table" and not group.Buttons[icon]) then
+        if type(icon.MasqueGroup)=="table" and icon.MasqueGroup ~= group and type(icon.MasqueGroup.RemoveButton)=='function' then icon.MasqueGroup:RemoveButton(icon) end
         group:AddButton(icon, {FloatingBG=false, Icon=icon.texture, Cooldown=icon.cd,
             Flash=false, Pushed=false, Disabled=false, Checked=false, Border=false,
             AutoCastable=false, Highlight=false, Name=false, Count=false, HotKey=false,
@@ -1248,6 +1249,7 @@ function ATT:RefreshMasque()
     if not api then return end
     if self.masqueAPI~=api and type(api.Register)=='function' then
         api:Register("Ability Team Tracker", function()
+            if self.masqueAPI ~= api or getMasque() ~= api then return end
             for _,anchor in ipairs(anchors) do for _,icon in ipairs(anchor.icons) do
                 ATT:ApplyIconTextureBorder(icon)
                 icon.castFlash:SetFrameLevel(icon.cd:GetFrameLevel()+1)
