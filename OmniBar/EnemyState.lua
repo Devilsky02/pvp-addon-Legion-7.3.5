@@ -166,7 +166,9 @@ function E:Cast(s,id,now,stamp,dest,spec)
     if c and c.lastRaw==id and type(stamp)=="number" and c.lastStamp==stamp and c.dest==dest then return c,true end
     if c and c.finish and R.aliasPairs[key] and c.lastRaw~=id and c.lastAt and
         type(stamp)=="number" and c.lastStamp==stamp and (not dest or not c.dest or dest==c.dest) and
-        (c.lastRaw==key or id==key or key==119910 or R.equivalent[id]==c.lastRaw) and not c.paired then
+        (c.lastRaw==key or id==key or key==119910 or R.equivalent[id]==c.lastRaw) and (not c.paired or key==119910) then
+        -- Spell Lock's shared command/pet group may report more than two IDs
+        -- for one activation. Matching timestamp and target still required.
         c.paired=true
         if R.replacements[id] then
             s.replacements[key]=id; self:Evidence(s,id,now)
