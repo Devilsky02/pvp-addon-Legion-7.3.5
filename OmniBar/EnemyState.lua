@@ -471,6 +471,11 @@ function E:Relevant(event,id)
 end
 
 function E:Refresh(s,c,now)
+    -- Editor changes can remove a spell or invalidate its canonical slot.
+    -- Even a shared-only record must still belong to an existing spell.
+    if Canon(c.id)~=c.key or not addon.cooldowns[c.key] then
+        s.spells[c.key]=nil; s.replacements[c.key]=nil; return
+    end
     self:Advance(c,now)
     if not SetVariant(c,c.id,s.spec,s,now) then
         s.spells[c.key]=nil; s.replacements[c.key]=nil; return
