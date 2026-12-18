@@ -4757,4 +4757,59 @@ test('BigDebuffs interrupt driver skips early sweeps and refreshes each expired 
     eq(driver.nextExpiry,114);eq(driver.shown,true);assert(bd.units.D.locks[4] and bd.units.D.locks[16])
 end)
 
+test('BigDebuffs totem aura refresh coalesces affected GUIDs and preserves full summon refreshes',function()
+    local guid={target="A",focus="B",party1="A",nameplate1="A",nameplate2="B",nameplate3="C",raid1="A",raid2="C"}
+    local calls,scheduled={},{}
+    local now=100
+    local bd={active=true,Nameplates={nameplate1={},nameplate2={},nameplate3={}},frames={}}
+    local function hit(unit) calls[unit]=(calls[unit] or 0)+1 end
+    function bd:UNIT_AURA(unit) hit(unit) end
+    function bd:UNIT_AURA_NAMEPLATE(unit) hit(unit) end
+    for _,unit in ipairs({"raid1","raid2"}) do
+        bd.frames[{displayedUnit=unit,buffFrames={},IsVisible=function() return true end}]=true
+    end
+    local observe,refresh,summons,sources,timer=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local totemAura = data.TotemAuras","local function HookIfAvailable",
+        "local BigDebuffs,UnitGUID,GetTime,C_Timer,CompactUnitFrame_UpdateBuffs=...;local data={TotemAuras={[101]=201},TotemSummonDurations={[201]=15}};local units={'target','focus','party1'};local SafeFrame=function() return true end;local WithAuraBatch=function(fn) fn() end;local AuraTime=function(v) return type(v)=='number' and v==v and v>=0 and v<math.huge end",
+        "return ObserveTotem,RefreshTotemTimers,totemSummons,totemAuraSources,TotemTime",
+        bd,function(unit) return guid[unit] end,function() return now end,
+        {After=function(delay,fn) scheduled[#scheduled+1]={delay,fn} end},function(frame) hit(frame.displayedUnit) end)
+    local function flush()
+        local pending=scheduled
+        scheduled={}
+        for _,row in ipairs(pending) do
+            if row[1]==0 then row[2]() else scheduled[#scheduled+1]=row end
+        end
+    end
+    observe(bd,"SPELL_SUMMON","owner","T",201)
+    eq(#scheduled,2);flush();eq(#scheduled,1)
+    for unit in pairs(guid) do eq(calls[unit],1) end
+    calls={}
+    observe(bd,"SPELL_AURA_APPLIED","T","A",101)
+    observe(bd,"SPELL_AURA_REFRESH","T","A",101)
+    eq(#scheduled,2);flush()
+    for _,unit in ipairs({"target","party1","nameplate1","raid1"}) do eq(calls[unit],1) end
+    eq(calls.focus,nil);eq(calls.nameplate2,nil);eq(calls.raid2,nil)
+    local d,e,kind=timer(101,0,0,nil,"target",now)
+    eq(d,15);eq(e,115);eq(kind,"summon estimate (aura event)")
+    calls={}
+    observe(bd,"SPELL_AURA_REMOVED","T","A",101)
+    observe(bd,"SPELL_AURA_APPLIED","T","B",101)
+    guid.nameplate1="C" -- token recycled before flush
+    eq(#scheduled,2);flush()
+    eq(calls.target,1);eq(calls.focus,1);eq(calls.nameplate1,nil);eq(calls.nameplate2,1)
+    eq(select(3,timer(101,0,0,nil,"target",now)),nil)
+    calls={}
+    observe(bd,"SPELL_AURA_APPLIED","T","A",101)
+    refresh(bd);eq(#scheduled,2);flush()
+    for unit in pairs(guid) do eq(calls[unit],1) end
+    calls={}
+    observe(bd,"UNIT_DESTROYED",nil,"T")
+    eq(summons.T,nil);eq(next(sources),nil)
+    flush();for unit in pairs(guid) do eq(calls[unit],1) end
+    calls={}
+    local expired=table.remove(scheduled,1);expired[2]();eq(#scheduled,0);eq(next(calls),nil)
+    refresh(bd,"A");bd.bdTotemRefresh=nil;flush();eq(next(calls),nil)
+end)
+
 print('Integration contracts: '..count..' passed')
