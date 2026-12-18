@@ -3133,14 +3133,15 @@ test('BigDebuffs extra buff slots reuse sorted aura metadata',function()
 end)
 
 
-test('FrameSort inspector quorum counts only non-pet units without a temporary collection',function()
+test('FrameSort inspector quorum counts only roster members without a temporary collection',function()
     local units={"player","party1","party2","party3","party4","party5","pet","partypet1"}
     local known={player=true,party1=true,party2=true,party3=true}
     local queries,sorts=0,0
     local onInfo=aceSlice("FrameSort/Modules/Runner.lua","local function OnInspectorInfo()","function M:ProcessEvent(",
         "local fsUnit,fsInspector,ScheduleSort=...;local fsLog={Debug=function() end}","return OnInspectorInfo",
-        {FriendlyUnits=function() return units end,IsPet=function(_,u) return u:find('pet',1,true)~=nil end},
-        {FriendlyUnitSpec=function(_,u) queries=queries+1;assert(not u:find('pet',1,true));return known[u] end},
+        {FriendlyUnits=function() return units end,IsPet=function(_,u) return u:find('pet',1,true)~=nil end,
+         IsRaidTarget=function(_,u) return u:match("^raid%d+target")~=nil end},
+        {FriendlyUnitSpec=function(_,u) queries=queries+1;assert(not u:find('pet',1,true) and not u:match("^raid%d+target"));return known[u] end},
         function() sorts=sorts+1 end)
     onInfo();eq(queries,6);eq(sorts,0)
     known.party4=true;onInfo();eq(queries,12);eq(sorts,1)
@@ -3149,6 +3150,28 @@ test('FrameSort inspector quorum counts only non-pet units without a temporary c
     known={};onInfo();eq(sorts,3)
     units={"pet"};onInfo();eq(sorts,3)
     units={};onInfo();eq(sorts,3)
+    units={"raid1","raid2","raid3","raid4","raid5","raid6","raid7","raid1target","raid1targettarget","raidpet1"}
+    known={raid1=true,raid2=true,raid3=true,raid4=true,raid5=true,raid6=true}
+    local before=queries
+    onInfo();eq(queries,before+7);eq(sorts,3)
+    known.raid7=true;onInfo();eq(queries,before+14);eq(sorts,4)
+end)
+
+test('FrameSort inspector never treats auxiliary target aliases as player specialization',function()
+    local checks=0
+    local m={}
+    local wow={UnitIsUnit=function() checks=checks+1;return true end,
+        GetSpecialization=function() return 1 end,GetSpecializationInfo=function() return 256 end}
+    local unit={IsPet=function(_,u) return u=="pet" end,
+        IsRaidTarget=function(_,u) return u:match("^raid%d+target")~=nil end}
+    aceSlice("FrameSort/Modules/Inspector.lua","function M:FriendlyUnitSpec(unit)","function M:EnemyUnitSpec(unit)",
+        "local M,wow,fsUnit=...","return M",m,wow,unit)
+    eq(m:FriendlyUnitSpec("pet"),nil)
+    eq(m:FriendlyUnitSpec("raid1target"),nil)
+    eq(m:FriendlyUnitSpec("raid1targettarget"),nil)
+    eq(checks,0)
+    eq(m:FriendlyUnitSpec("player"),256)
+    eq(m:FriendlyUnitSpec("raid1"),256);eq(checks,1)
 end)
 
 test('sArena portrait parses durations only for eligible textures and spell IDs',function()
