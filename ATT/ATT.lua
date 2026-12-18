@@ -2172,7 +2172,7 @@ function ATT:CreateOptions()
     })
     canvas:SetHeight(862 + panel.editorOffset)
     local version=canvas:CreateFontString(nil,"ARTWORK","GameFontDisableSmall")
-    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r24 · Legion 7.3.5")
+    version:SetPoint("BOTTOMLEFT",canvas,"BOTTOMLEFT",12,8);version:SetText("ATT r25 · Legion 7.3.5")
     self:CreateAbilityEditor();fit()
 end
 
@@ -2187,7 +2187,8 @@ local function openDialog(panel,w,h)
  local shade=shield:CreateTexture(nil,"BACKGROUND");shade:SetAllPoints();shade:SetColorTexture(0,0,0,.75)
  local dialog=CreateFrame("Frame",nil,shield,"TooltipBorderedFrameTemplate")
  dialog:SetSize(w,h);dialog:SetPoint("CENTER",shield,"CENTER");dialog:SetFrameLevel(shield:GetFrameLevel()+5);dialog:EnableMouse(true)
- local function fitDialog() dialog:SetScale(DialogScale(w,h,shield:GetWidth(),shield:GetHeight())) end
+ local function fitDialog() dialog:SetScale(DialogScale(dialog:GetWidth(),dialog:GetHeight(),shield:GetWidth(),shield:GetHeight())) end
+ dialog.attFit=fitDialog
  shield:SetScript("OnSizeChanged",fitDialog)
  fitDialog()
  dialog:SetScript("OnHide",function(frame)
@@ -2201,7 +2202,58 @@ local function openDialog(panel,w,h)
  iFrame=dialog;return dialog
 end
 
+local function DialogScopeMatches(dialog, profile, spec)
+    return not dialog.attProfile or (dialog.attProfile == profile and dialog.attSpec == tostring(spec))
+end
+
+local function LayoutDialogToggle(toggle, dialog, y)
+    local label = _G[toggle:GetName().."Text"]
+    local width = dialog:GetWidth()-64
+    local height = MeasureOptionLabel(label,width)
+    toggle:ClearAllPoints()
+    toggle:SetPoint("TOPLEFT",dialog,"TOPLEFT",18,-y)
+    label:ClearAllPoints()
+    label:SetPoint("TOPLEFT",toggle,"TOPRIGHT",2,-3)
+    label:SetJustifyH("LEFT")
+    label:SetJustifyV("TOP")
+    local buttonHeight = math.max(24,toggle:GetHeight() or 0)
+    toggle:SetHitRectInsets(0,-width-2,0,-math.max(0,height+3-buttonHeight))
+    return y + math.max(buttonHeight,height+3) + 8
+end
+
+local function LayoutPriorityDialog(dialog,title,order,sound,text)
+    title:ClearAllPoints()
+    title:SetPoint("TOP",dialog,"TOP",0,-12)
+    title:SetJustifyH("CENTER")
+    local y = 12 + MeasureOptionLabel(title,dialog:GetWidth()-24) + 12
+    local name = order:GetName()
+    local caption,low,high = _G[name.."Text"],_G[name.."Low"],_G[name.."High"]
+    local width = math.min(200,dialog:GetWidth()-48)
+    order:SetWidth(width)
+    local captionHeight = MeasureOptionLabel(caption,width)
+    local limitsHeight = math.max(MeasureOptionLabel(low,width/2-4),MeasureOptionLabel(high,width/2-4))
+    order:ClearAllPoints()
+    order:SetPoint("TOP",dialog,"TOP",0,-y-captionHeight-4)
+    caption:ClearAllPoints()
+    caption:SetPoint("BOTTOM",order,"TOP",0,4)
+    low:ClearAllPoints()
+    low:SetPoint("TOPLEFT",order,"BOTTOMLEFT",0,-2)
+    high:ClearAllPoints()
+    high:SetPoint("TOPRIGHT",order,"BOTTOMRIGHT",0,-2)
+    y = y + captionHeight + 4 + order:GetHeight() + limitsHeight + 4
+    if order.currentText then
+        order.currentText:ClearAllPoints()
+        order.currentText:SetPoint("TOP",order,"BOTTOM",0,-limitsHeight-4)
+        y = y + MeasureOptionLabel(order.currentText,width)
+    end
+    y = LayoutDialogToggle(sound,dialog,y+12)
+    y = LayoutDialogToggle(text,dialog,y)
+    dialog:SetHeight(math.max(250,y+42))
+    dialog.attFit()
+end
+
 function ATT:UpdateScrollBar()
+    if iFrame and not DialogScopeMatches(iFrame,db,db.specSelected) then iFrame:Hide() end
     if self.classDropdown and self.specDropdown then
         local values={}
         for _,id in ipairs(A.specs[db.classSelected] or {}) do
@@ -2251,10 +2303,12 @@ function ATT:UpdateScrollBar()
         orderbtn:SetText(A.L("Порядок","Order"))
         local panel = self.panel
         orderbtn:SetScript("OnClick", function(self)
-            openDialog(panel,340,220)
-            local titleclass =  iFrame:CreateFontString(nil,"ARTWORK","GameFontNormal")
+            local dialog = openDialog(panel,340,250)
+            local profile, spec = db, tostring(db.specSelected)
+            dialog.attProfile, dialog.attSpec = profile, spec
+            local function active() return DialogScopeMatches(dialog,db,db.specSelected) end
+            local titleclass = dialog:CreateFontString(nil,"ARTWORK","GameFontNormal")
             titleclass:SetText(("|T"..spectexture..":18|t - |T"..abilitytexture..":17|t " .. ability ))
-            titleclass:SetPoint("TOP", iFrame, "TOP", 0, -12);titleclass:SetWidth(iFrame:GetWidth()-24);titleclass:SetHeight(36);titleclass:SetJustifyH("CENTER")
 
             local order = panel:MakeSlider(
                 'name', A.L('Порядок','Icon Order'),
@@ -2266,28 +2320,26 @@ function ATT:UpdateScrollBar()
                 'maxValue', 10,
                 'step', 1,
                 'default', 1,
-                'current', tonumber(db.iconOrder[db.specSelected][id]) or 10,
-                'setFunc', function(value) if value ~= db.iconOrder[db.specSelected][id] then db.iconOrder[db.specSelected][id] = tonumber(string.format("%.1d",value)) end end,
+                'current', tonumber(profile.iconOrder[spec][id]) or 10,
+                'setFunc', function(value) if active() then profile.iconOrder[spec][id] = value end end,
                 'currentTextFunc', function(value) return tonumber(string.format("%.1d",value)) end)
-            order:SetPoint("TOP",iFrame,"TOP",0,-68)
 
             local alertCD = panel:MakeToggle(
                 'name', A.L('Звук','Sound alert'),
                 'extra' , iFrame,
                 'description', A.L('Звук при использовании способности','Play sound alert when activated'),
                 'default', false,
-                'getFunc', function() return db.alertCD[db.specSelected][id] end,
-                'setFunc', function(value) db.alertCD[db.specSelected][id] = value;  end)
-            alertCD:SetPoint("TOPLEFT",iFrame,"TOPLEFT",18,-116)
+                'getFunc', function() return profile.alertCD[spec][id] end,
+                'setFunc', function(value) if active() then profile.alertCD[spec][id] = value end end)
             
            local alertCDtext = panel:MakeToggle(
                 'name', A.L('Текст','Text alert'),
                 'extra' , iFrame,
                 'description', A.L('Сообщение при использовании способности','Show text alert when activated'),
                 'default', false,
-                'getFunc', function() return db.alertCDtext[db.specSelected][id] end,
-                'setFunc', function(value) db.alertCDtext[db.specSelected][id] = value;  end)
-            alertCDtext:SetPoint("TOPLEFT",iFrame,"TOPLEFT",18,-146)
+                'getFunc', function() return profile.alertCDtext[spec][id] end,
+                'setFunc', function(value) if active() then profile.alertCDtext[spec][id] = value end end)
+            LayoutPriorityDialog(dialog,titleclass,order,alertCD,alertCDtext)
 
             local updatebtn = CreateFrame("button",nil, iFrame, "UIPanelButtonTemplate")
             updatebtn:SetHeight(24)
@@ -2408,18 +2460,7 @@ local function LayoutDialogOption(button, child, offset)
 end
 
 local function LayoutProfileToggle(toggle, dialog, y)
-    local label = _G[toggle:GetName().."Text"]
-    local width = dialog:GetWidth()-64
-    local height = MeasureOptionLabel(label,width)
-    toggle:ClearAllPoints()
-    toggle:SetPoint("TOPLEFT",dialog,"TOPLEFT",18,-y)
-    label:ClearAllPoints()
-    label:SetPoint("TOPLEFT",toggle,"TOPRIGHT",2,-3)
-    label:SetJustifyH("LEFT")
-    label:SetJustifyV("TOP")
-    local buttonHeight = math.max(24,toggle:GetHeight() or 0)
-    toggle:SetHitRectInsets(0,-width-2,0,-math.max(0,height+3-buttonHeight))
-    return y + math.max(buttonHeight,height+3) + 8
+    return LayoutDialogToggle(toggle,dialog,y)
 end
 
 function ATT:CreateAbilityEditor()
@@ -2610,6 +2651,7 @@ function ATT:CreateAbilityEditor()
             name=name or db.specSelected;icon=icon or 134400;class=(LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[db.classSelected]) or class or db.classSelected
             local title =  A.L("Свои заклинания","Ability Editor")
             local dialog = CreateListFrame(title,panel,"|T"..spectexture..":16|t "..class.." - |T"..icon..":16|t "..name)
+            dialog.attProfile, dialog.attSpec = db, tostring(db.specSelected)
             local isFrame = CreateDialogBody(dialog,false)
 
 
