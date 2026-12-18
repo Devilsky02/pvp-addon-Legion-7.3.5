@@ -77,7 +77,7 @@ test('sArena portrait auto mode follows BigDebuffs activation',function()
     owner.parent.db.profile.portraitAuraMode='off'; eq(owner:GetEffectivePortraitAuraMode(),'off'); BigDebuffs.active=true
 end)
 local unitKeys={arena1='arena'}; local anchors={sArena={units={arena1='sArenaEnemyFrame1'}}}
-slice('BigDebuffs/BigDebuffs.lua','function BigDebuffs:OnSArenaPortraitChanged(unit, owner)','function BigDebuffs:UNIT_AURA(unit)','local unitKeys, anchors = ...',unitKeys,anchors)
+slice('BigDebuffs/BigDebuffs.lua','local function ArenaPortraitIdentityMatches(unit, owner)','function BigDebuffs:UNIT_AURA(unit)','local unitKeys, anchors = ...',unitKeys,anchors)
 sArenaEnemyFrame1=owner; local updates=0
 function BigDebuffs:UNIT_AURA(u) eq(u,'arena1'); updates=updates+1 end
 test('sArena portrait notification rejects stale frame',function()
@@ -5360,6 +5360,9 @@ test('BigDebuffs restores the latest sArena cooldown alpha without altering fore
     cd:SetAlpha(0.45);sync(frame);eq(cd.alpha,0)
     frame.visible=false;sync(frame);eq(cd.alpha,0.45);eq(frame.bdSuppressedArenaCooldown,nil)
     frame.visible=true;sync(frame)
+    frame.currentGUID="new";owner.opponentGUID="old"
+    sync(frame);eq(cd.alpha,0.45);eq(frame.bdSuppressedArenaCooldown,nil)
+    owner.opponentGUID="new";sync(frame);eq(cd.alpha,0)
     local nextCD=cooldown(0.7);owner.ClassIconCooldown=nextCD
     sync(frame);eq(cd.alpha,0.45);eq(nextCD.alpha,0)
     nextCD:SetAlpha(0.3);restore(frame);eq(nextCD.alpha,0.3)
@@ -6012,6 +6015,49 @@ test('sArena opponent replacement clears prior state and preserves it on tempora
     f:CheckOpponentGUID('B');eq(calls.ResetDR,1)
     f:ResetOpponent();eq(f.opponentGUID,nil);eq(calls.ResetDR,2)
     f:CheckOpponentGUID('C');eq(f.opponentGUID,'C');eq(calls.ResetDR,2)
+end)
+
+test('sArena and BigDebuffs portrait ownership rejects mismatched live opponent identity',function()
+    local guid='new'
+    local visible=function() return true end
+    local owner={unit='arena1',opponentGUID='old',ClassIcon={IsVisible=visible},IsVisible=visible,
+        parent={db={}},IsPortraitControlSpell=function() return true end}
+    local bd={active=true,updates=0,UNIT_AURA=function(self,u) eq(u,'arena1');self.updates=self.updates+1 end}
+    local globals={sArenaEnemyFrame1=owner}
+    local getOwner=aceSlice("BigDebuffs/BigDebuffs.lua","local function ArenaPortraitIdentityMatches(unit, owner)","function BigDebuffs:UNIT_AURA(unit)",
+        "local BigDebuffs,_G,UnitGUID=...;local unitKeys={arena1='arena'};local anchors={sArena={units={arena1='sArenaEnemyFrame1'}}};local SafeFrame=function(f) return type(f)=='table' end",
+        "return ArenaControlOwner",bd,globals,function() return guid end)
+    eq(getOwner('arena1'),nil);bd:OnSArenaPortraitChanged('arena1',owner);eq(bd.updates,0)
+    owner.opponentGUID='new';eq(getOwner('arena1'),owner)
+    bd:OnSArenaPortraitChanged('arena1',owner);eq(bd.updates,1)
+    owner.unit='arena2';eq(getOwner('arena1'),nil);bd:OnSArenaPortraitChanged('arena1',owner);eq(bd.updates,1)
+    owner.unit='arena1';guid=nil;eq(getOwner('arena1'),owner)
+    bd:OnSArenaPortraitChanged('arena1',owner);eq(bd.updates,2)
+    bd:OnSArenaPortraitChanged('arena1',{});eq(bd.updates,2)
+end)
+
+test('sArena uses matching BigDebuffs interrupt duration only with confirmed live identity',function()
+    portraitClock=2600;portraitExists=true;portraitAuras={};portraitTimers={}
+    local enabled=true
+    local bd={Spells={[2139]={type='interrupts',duration=6}},IsSArenaAuraIntegrationActive=function() return enabled end}
+    local calls=0
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:GetSArenaInterruptDuration(unit, spellID, base)","function BigDebuffs:FindInterruptUnit(guid)",
+        "local BigDebuffs,InterruptDuration,UnitGUID=...;local InterruptEventSpell=function(_,id) return id end",
+        "",bd,function(unit,base) eq(unit,'arena1');calls=calls+1;return base*0.7 end,function(u) return u=='arena1' and portraitExists and portraitGUID end)
+    BigDebuffs=bd
+    local f=portraitFrame()
+    f:FindInterrupt("SPELL_INTERRUPT",2139,800,"mage",4)
+    near(f.currentInterruptDuration,4.2);near(f.currentInterruptExpirationTime,2604.2);eq(calls,1)
+    f:ClearInterrupt();enabled=false
+    f:FindInterrupt("SPELL_INTERRUPT",2139,801,"mage",4)
+    near(f.currentInterruptDuration,6);eq(calls,1)
+    f:ClearInterrupt();enabled=true;f.opponentGUID='old'
+    f:FindInterrupt("SPELL_INTERRUPT",2139,802,"mage",4)
+    near(f.currentInterruptDuration,6);eq(calls,1)
+    f:ClearInterrupt();f.opponentGUID=portraitGUID;bd.Spells[2139].duration=5
+    f:FindInterrupt("SPELL_INTERRUPT",2139,803,"mage",4)
+    near(f.currentInterruptDuration,6);eq(calls,1)
+    BigDebuffs=nil
 end)
 
 print('Integration contracts: '..count..' passed')
