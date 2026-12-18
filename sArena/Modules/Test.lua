@@ -8,6 +8,14 @@ local testControls = {
 local testAll = {{118,8},{642,8},{853,6},{12042,10},{51514,8},{871,8}}
 function sArenaFrameMixin:PlayTestControl(index, now)
     local mode = self:GetEffectivePortraitAuraMode()
+    if mode == "off" then
+        self.testControlIndex = nil
+        self.testControlGeneration = (self.testControlGeneration or 0) + 1
+        self.currentAuraSpellID, self.currentAuraTexture, self.currentAuraSourceGUID = nil, nil, nil
+        self.currentAuraDuration, self.currentAuraStartTime = 0, 0
+        self:UpdateClassIcon()
+        return
+    end
     local samples = mode == "all" and testAll or testControls
     index = (index - 1) % #samples + 1
     local spell, duration = samples[index][1], samples[index][2]
@@ -26,6 +34,7 @@ local testHealth, testPower = 4600000, 1100000
 
 function sArenaMixin:Test()
     if InCombatLockdown() or select(2, IsInInstance()) == "arena" or not self.db then return end
+    self.pendingHideTest = nil
     self.testing = true
 
     local currTime = GetTime()
