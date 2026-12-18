@@ -384,11 +384,27 @@ function sArenaMixin:SetLayout(_, layout)
     db.profile.currentLayout = layout
     self.layoutdb = self.db.profile.layoutSettings[layout]
 
+    -- Construct every frame before applying shared geometry or notifying
+    -- FrameSort/BigDebuffs through the normal layout and portrait paths.
     for i = 1, 3 do
         local frame = self["arena"..i]
         if frame then
             frame:ResetLayout()
             self.layouts[layout]:Initialize(frame)
+        end
+    end
+
+    local settings = self.layoutdb
+    self:UpdateCastBarSettings(settings.castBar)
+    self:UpdateDRSettings(settings.dr)
+    self:UpdateSpecIconSettings(settings.specIcon)
+    self:UpdateTrinketSettings(settings.trinket)
+    self:UpdateRacialSettings(settings.racial)
+    self:UpdateFrameSettings(settings)
+
+    for i = 1, 3 do
+        local frame = self["arena"..i]
+        if frame then
             for _, category in ipairs(self.drCategories) do
                 if not db.profile.drCategories[category] then frame:ResetDRCategory(category) end
             end
