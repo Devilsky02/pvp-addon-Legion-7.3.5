@@ -12,10 +12,15 @@ function sArenaMixin:PrepareSecureVisibility()
     end
     -- Keep the partial driver inactive until every opponent has a handler.
     -- A later world entry or combat end may complete a failed registration.
+    driver:SetAttribute("ArenaActive",false)
     local complete=true
     for i=1,3 do
-        if not registered[i] then
-            local frame=self["arena"..i]
+        local frame=self["arena"..i]
+        if not frame then
+            registered[i]=nil
+            complete=false
+        elseif registered[i]~=frame then
+            registered[i]=nil
             if frame then
                 local ok, err=pcall(function()
                     SecureHandlerSetFrameRef(driver,"Arena"..i,frame)
@@ -27,13 +32,13 @@ function sArenaMixin:PrepareSecureVisibility()
                     ]])
                     RegisterStateDriver(driver,"opponent"..i,"[combat,@arena"..i..",exists] show; hold")
                 end)
-                if ok then registered[i]=true
+                if ok then registered[i]=frame
                 else
                     complete=false
                     local handler=type(geterrorhandler)=="function" and geterrorhandler()
                     if type(handler)=="function" then pcall(handler,err) end
                 end
-            else complete=false end
+            end
         end
     end
     driver:SetAttribute("ArenaActive",complete and inArena)
