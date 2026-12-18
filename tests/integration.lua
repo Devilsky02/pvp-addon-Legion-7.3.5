@@ -4715,4 +4715,46 @@ test('BigDebuffs native combat log only forwards fallback evidence for observed 
     fire("UNIT_DESTROYED","tracked");eq(#forwarded,7);eq(#totems,5)
 end)
 
+test('BigDebuffs interrupt driver skips early sweeps and refreshes each expired school',function()
+    local now=100
+    local driver={shown=false,Hide=function(self) self.shown=false end,
+        Show=function(self) self.shown=true end,IsShown=function(self) return self.shown end,
+        SetScript=function(self,_,fn) self.tick=fn end}
+    local bd={active=true,units={},Spells={[2139]={type="interrupts"},[1766]={type="interrupts"}}}
+    local updates={}
+    function bd:UpdateGUID(guid) updates[guid]=(updates[guid] or 0)+1 end
+    aceSlice("BigDebuffs/BigDebuffs.lua","local function SelectInterrupt(data, now)","local reductionBuffIDs",
+        "local BigDebuffs,GetTime,CreateFrame=...;local function Finite(v,f,lo,hi) if type(v)~='number' or v~=v then v=f end return math.min(hi,math.max(lo,v)) end;local GetSpellTexture=function(id) return id end",
+        "",bd,function() return now end,function() return driver end)
+    local expire=bd.ExpireInterrupts
+    local sweeps=0
+    function bd:ExpireInterrupts(t) sweeps=sweeps+1;return expire(self,t) end
+    bd:TrackInterrupt("A",2139,6,4)
+    bd:TrackInterrupt("A",1766,3,16)
+    eq(driver.nextExpiry,103);eq(bd.units.A.expires,106);eq(updates.A,2)
+    local best=bd:GetVisibleInterrupt("A",function(_,id) if id==1766 then return 1 end end)
+    eq(best.spellId,1766)
+    for i=1,20 do now=100+i/10;driver.tick(driver,0.1) end
+    eq(sweeps,0);eq(updates.A,2)
+    bd:TrackInterrupt("B",1766,0.5,8);near(driver.nextExpiry,102.5)
+    now=102.5;driver.tick(driver,0.1)
+    eq(sweeps,1);eq(bd.units.B,nil);eq(updates.B,2);eq(driver.nextExpiry,103)
+    now=103;driver.tick(driver,0.1)
+    eq(sweeps,2);eq(bd.units.A.locks[16],nil);eq(bd.units.A.expires,106);eq(updates.A,3)
+    eq(driver.nextExpiry,106)
+    eq(bd:GetVisibleInterrupt("A",function(_,id) if id==1766 then return 1 end end),nil)
+    now=105;driver.tick(driver,0.1);eq(sweeps,2)
+    local update=bd.UpdateGUID
+    function bd:UpdateGUID(guid)
+        update(self,guid)
+        if guid=="A" and not self.units.A then self:TrackInterrupt("C",1766,2,4) end
+    end
+    now=106;driver.tick(driver,0.1)
+    eq(sweeps,3);eq(bd.units.A,nil);eq(updates.A,4);eq(driver.nextExpiry,108);eq(driver.shown,true)
+    now=108;driver.tick(driver,0.1)
+    eq(sweeps,4);eq(next(bd.units),nil);eq(driver.nextExpiry,nil);eq(driver.shown,false)
+    now=110;bd:TrackInterrupt("D",2139,4,20)
+    eq(driver.nextExpiry,114);eq(driver.shown,true);assert(bd.units.D.locks[4] and bd.units.D.locks[16])
+end)
+
 print('Integration contracts: '..count..' passed')
