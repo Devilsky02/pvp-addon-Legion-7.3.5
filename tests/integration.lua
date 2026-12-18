@@ -5739,7 +5739,7 @@ test('OmniBar configuration refresh rejects obsolete canonical and shared-only r
     local addon={enemyRules={durationEvidence={},chargeTalents={}},
         cooldowns={[1]={},[2]={parent=1},[3]={}},
         GetDuration=function() return 60 end,GetMaxCharges=function() return 1 end}
-    assert(loadstring("local OmniBar=...\\n"..read("OmniBar/EnemyState.lua")))(addon)
+    assert(loadstring("local OmniBar=...\n"..read("OmniBar/EnemyState.lua")))(addon)
     local e=addon.enemyEngine;local s=e:Get({zone='arena'},'G',100)
     local c={key=1,id=2,spent=1,max=1,duration=60,finish=160}
     s.spells[1]=c;s.replacements[1]=2
