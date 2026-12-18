@@ -3349,11 +3349,11 @@ end)
 test('ATT dropdown labels remain independent when the shared list belongs to another control',function()
     local source=read("ATT/libs/MSA-ATTDropDownMenu.lua")
     local first=assert(source:find("local function RefreshOwnValueText(",1,true))
-    local last=assert(source:find("function MSA_DropDownMenuButton_OnClick(",first,true))
-    local env=setmetatable({MSA_DROPDOWNMENU_MENU_LEVEL=1,MSA_DROPDOWNMENU_MAXBUTTONS=2,
+    local last=assert(source:find("function ATT_MSA_DropDownMenuButton_OnClick(",first,true))
+    local env=setmetatable({ATT_MSA_DROPDOWNMENU_MENU_LEVEL=1,ATT_MSA_DROPDOWNMENU_MAXBUTTONS=2,
         VIDEO_QUALITY_LABEL6="Manual",
-        MSA_DropDownMenu_SetText=function(frame,label) frame.label=label end,
-        MSA_DropDownMenu_GetButtonWidth=function() return 100 end},{__index=_G})
+        ATT_MSA_DropDownMenu_SetText=function(frame,label) frame.label=label end,
+        ATT_MSA_DropDownMenu_GetButtonWidth=function() return 100 end},{__index=_G})
     env._G=env
     setfenv(assert(loadstring(source:sub(first,last-1),"@ATT dropdown selection")),env)()
     local class={values={"MAGE","Mage","ROGUE","Rogue"},noResize=true}
@@ -3364,27 +3364,27 @@ test('ATT dropdown labels remain independent when the shared list belongs to ano
         return {value=value,GetID=function() return id end,GetText=function() return label end,
             IsShown=function() return true end,LockHighlight=function() end,UnlockHighlight=function() end}
     end
-    env.MSA_DropDownList1={dropdown=spec,numButtons=2}
-    env.MSA_DropDownList1Button1=button(1,"62","Arcane")
-    env.MSA_DropDownList1Button2=button(2,"63","Fire")
+    env.ATT_MSA_DropDownList1={dropdown=spec,numButtons=2}
+    env.ATT_MSA_DropDownList1Button1=button(1,"62","Arcane")
+    env.ATT_MSA_DropDownList1Button2=button(2,"63","Fire")
     for i=1,2 do
-        env["MSA_DropDownList1Button"..i.."Check"]=texture()
-        env["MSA_DropDownList1Button"..i.."UnCheck"]=texture()
+        env["ATT_MSA_DropDownList1Button"..i.."Check"]=texture()
+        env["ATT_MSA_DropDownList1Button"..i.."UnCheck"]=texture()
     end
     env.SpecIcon=texture()
-    env.MSA_DropDownMenu_SetSelectedValue(class,"MAGE")
-    eq(class.label,"Mage");eq(marks,0);eq(env.MSA_DropDownMenu_GetSelectedID(class),nil)
-    env.MSA_DropDownMenu_SetSelectedValue(spec,"62");eq(spec.label,"Arcane")
-    env.MSA_DropDownMenu_SetSelectedValue(spec,"63");eq(spec.label,"Fire")
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(class,"MAGE")
+    eq(class.label,"Mage");eq(marks,0);eq(env.ATT_MSA_DropDownMenu_GetSelectedID(class),nil)
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(spec,"62");eq(spec.label,"Arcane")
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(spec,"63");eq(spec.label,"Fire")
     local before=marks
-    env.MSA_DropDownMenu_SetSelectedValue(class,"MAGE")
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(class,"MAGE")
     eq(class.label,"Mage");eq(spec.label,"Fire");eq(marks,before)
     spec.values={"259","Assassination","260","Outlaw"}
-    env.MSA_DropDownMenu_SetSelectedValue(spec,"259")
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(spec,"259")
     eq(spec.label,"Assassination")
-    env.MSA_DropDownMenu_SetSelectedValue(spec,"unknown");eq(spec.label,"")
-    env.MSA_DropDownMenu_SetSelectedValue(class,"ROGUE",true);eq(class.label,"ROGUE")
-    env.MSA_DropDownMenu_SetSelectedValue(class,"ROGUE");eq(class.label,"Rogue")
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(spec,"unknown");eq(spec.label,"")
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(class,"ROGUE",true);eq(class.label,"ROGUE")
+    env.ATT_MSA_DropDownMenu_SetSelectedValue(class,"ROGUE");eq(class.label,"Rogue")
 end)
 
 
@@ -4221,7 +4221,7 @@ test('ATT dropdown and toggle reconcile normalized settings after user callbacks
     local e=assert(src:find("\ndo\n",f,true))
     local prefix=src:sub(f,e-1)
     local sync,set=aceSlice(path,"local function dropDown_SyncValue(self, value)","local helper__num",
-        "local MSA_DropDownMenu_SetSelectedValue=function(self,v) self.label=v end\n"..prefix,"return dropDown_SyncValue,dropDown_SetValue")
+        "local ATT_MSA_DropDownMenu_SetSelectedValue=function(self,v) self.label=v end\n"..prefix,"return dropDown_SyncValue,dropDown_SetValue")
     local selected="FIRE";local o={getCurrent=function() return selected end}
     o.SyncValue=sync;o.changeFunc=function(v) if v=="ARCANE" then selected=v end end
     set(o,"INVALID");eq(o.value,"FIRE");eq(o.label,"FIRE")
@@ -6324,6 +6324,47 @@ test('FrameSort dispatches late sArena loads without waking unrelated modules',f
     sArena:UpdateFrameSettings();eq(sorts,2)
     frame.handler(frame,"ADDON_LOADED","sArena");eq(hooks,1);eq(sorts,3)
     eq(errors,0);sArena=previous
+end)
+
+test('ATT dropdown private prefix leaves another MSA library and its frames untouched',function()
+    local source=read("ATT/libs/MSA-ATTDropDownMenu.lua")
+    local first=assert(source:find("function ATT_MSA_DropDownMenu_SetText(",1,true))
+    local last=assert(source:find("function ATT_MSA_DropDownMenu_ClearAll(",first,true))
+    local externalCalls,privateCalls=0,0
+    local external=function() externalCalls=externalCalls+1 end
+    local env=setmetatable({MSA_DropDownMenu_SetText=external,
+        MSA_DropDownList1={owner="external"},
+        ATT_MSA_DropDownList1={owner="ATT"}},{__index=_G})
+    env._G=env
+    local frame={GetName=function() return "ATTTestDropdown" end}
+    env.ATTTestDropdownText={SetText=function(self,text) privateCalls=privateCalls+1;self.value=text end,GetText=function(self) return self.value end}
+    setfenv(assert(loadstring(source:sub(first,last-1),"@ATT dropdown namespace")),env)()
+    env.ATT_MSA_DropDownMenu_SetText(frame,"Mage")
+    eq(env.ATT_MSA_DropDownMenu_GetText(frame),"Mage");eq(privateCalls,1);eq(externalCalls,0)
+    eq(env.MSA_DropDownMenu_SetText,external);eq(env.MSA_DropDownList1.owner,"external")
+    eq(env.ATT_MSA_DropDownList1.owner,"ATT")
+    for _,path in ipairs({"ATT/libs/MSA-ATTDropDownMenu.lua","ATT/libs/LibATTSimpleOptions.lua","ATT/ATT.lua"}) do
+        assert(not read(path):find("%f[%w_]MSA_"),"unprefixed MSA identifier in "..path)
+    end
+end)
+
+test('five addon manifests and primary XML templates have distinct global names',function()
+    local names={}
+    local function claim(name,path)
+        if name:sub(1,1)=="$" then return end
+        assert(not names[name],name.." collides between "..tostring(names[name]).." and "..path)
+        names[name]=path
+    end
+    for _,path in ipairs({"ATT/ATT.toc","BigDebuffs/BigDebuffs.toc","OmniBar/OmniBar.toc","FrameSort/FrameSort.toc","sArena/sArena.toc"}) do
+        for row in read(path):gmatch("[^\r\n]+") do
+            local list=row:match("^## SavedVariables[^:]*:%s*(.+)$")
+            if list then for name in list:gmatch("[%w_]+") do claim(name,path) end end
+        end
+    end
+    for _,path in ipairs({"ATT/libs/LibATTButtonFlash.xml","BigDebuffs/BigDebuffs.xml","OmniBar/OmniBar.xml","sArena/sArena.xml"}) do
+        local source=read(path):gsub("<!%-%-.-%-%->","")
+        for name in source:gmatch('<[%w]+[^>]- name="([^"]+)"') do claim(name,path) end
+    end
 end)
 
 print('Integration contracts: '..count..' passed')
