@@ -4249,6 +4249,8 @@ test('AceGUI scroll containers clamp offsets, agree on wheel direction and cance
         eq(o.layouts,layouts);eq(o.content.height,nil)
         -- A reused frame receives fresh content geometry from the layout.
         o.content.height=300;o:OnAcquire();eq(o.released,nil);eq(o.localstatus.offset,0)
+        o.content.height=nil;o:FixScroll();eq(o.localstatus.offset,0);eq(o.scrollBarShown,nil)
+        o.content.height=300;o.scrollframe.height=0/0;o:SetScroll(500);eq(o.localstatus.offset,0)
     end
 end)
 
