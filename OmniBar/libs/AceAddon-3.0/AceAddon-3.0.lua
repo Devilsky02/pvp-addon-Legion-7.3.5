@@ -30,7 +30,7 @@
 -- @name AceAddon-3.0.lua
 -- @release $Id: AceAddon-3.0.lua 1284 2022-09-25 09:15:30Z nevcairiel $
 
-local MAJOR, MINOR = "AceAddon-3.0", 14
+local MAJOR, MINOR = "AceAddon-3.0", 15
 local AceAddon, oldminor = OmniBarCompatLibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceAddon then return end -- No Upgrade needed.
@@ -77,6 +77,8 @@ local function addontostring( self ) return self.name end
 
 -- Check if the addon is queued for initialization
 local initializing = {}
+-- Transition tokens distinguish a new enable/disable cycle from a superseded one.
+local transitions = {}
 local initializationDepth = 0
 local function queuedForInitialization(addon)
     if initializing[addon] then return true end
@@ -527,21 +529,25 @@ function AceAddon:EnableAddon(addon)
 
 	-- set the statuses first, before calling the OnEnable. this allows for Disabling of the addon in OnEnable.
 	self.statuses[addon.name] = true
+    local transition = {}
+    transitions[addon] = transition
 
 	safecall(addon.OnEnable, addon)
 
 	-- make sure we're still enabled before continueing
-	if self.statuses[addon.name] then
+	if transitions[addon] == transition and self.statuses[addon.name] then
 		local embeds = self.embeds[addon]
 		for i = 1, #embeds do
 			local lib = OmniBarCompatLibStub:GetLibrary(embeds[i], true)
 			if lib then safecall(lib.OnEmbedEnable, lib, addon) end
+            if transitions[addon] ~= transition or not self.statuses[addon.name] then return self.statuses[addon.name] end
 		end
 
 		-- enable possible modules.
 		local modules = addon.orderedModules
 		for i = 1, #modules do
 			self:EnableAddon(modules[i])
+            if transitions[addon] ~= transition or not self.statuses[addon.name] then return self.statuses[addon.name] end
 		end
 	end
 	return self.statuses[addon.name] -- return true if we're disabled
@@ -562,20 +568,24 @@ function AceAddon:DisableAddon(addon)
 
 	-- set statuses first before calling OnDisable, this allows for aborting the disable in OnDisable.
 	self.statuses[addon.name] = false
+    local transition = {}
+    transitions[addon] = transition
 
 	safecall( addon.OnDisable, addon )
 
 	-- make sure we're still disabling...
-	if not self.statuses[addon.name] then
+	if transitions[addon] == transition and not self.statuses[addon.name] then
 		local embeds = self.embeds[addon]
 		for i = 1, #embeds do
 			local lib = OmniBarCompatLibStub:GetLibrary(embeds[i], true)
 			if lib then safecall(lib.OnEmbedDisable, lib, addon) end
+            if transitions[addon] ~= transition or self.statuses[addon.name] then return not self.statuses[addon.name] end
 		end
 		-- disable possible modules.
 		local modules = addon.orderedModules
 		for i = 1, #modules do
 			self:DisableAddon(modules[i])
+            if transitions[addon] ~= transition or self.statuses[addon.name] then return not self.statuses[addon.name] end
 		end
 	end
 
