@@ -5487,4 +5487,41 @@ test('OmniBar soul heal reductions reject exact repeats and preserve sequential 
     e:Heal(b,203794,102,notify,200,'vengeance');eq(#b.healPackets,1)
 end)
 
+test('OmniBar confirmed spec change clears replacement evidence but preserves observed cooldowns',function()
+    local addon={enemyRules={durationEvidence={},chargeTalents={}},cooldowns={[1]={},[2]={parent=1}},
+        GetDuration=function(_,id,spec) return id==2 and 60 or 30 end,GetMaxCharges=function() return 1 end}
+    aceSlice("OmniBar/EnemyState.lua","local addon, R = OmniBar, OmniBar.enemyRules","function E:Evidence(s,id,now)",
+        "local OmniBar=...","",addon)
+    local e=addon.enemyEngine
+    local s=e:Get({zone='arena'},'enemy',100)
+    local c={key=1,id=2,duration=60,max=1,spent=1,finish=160}
+    s.spells[1]=c;s.replacements[1]=2;s.talents[2]=100;s.pvpObserved=100
+    e:SetSpec(s,62,101);eq(s.replacements[1],2);eq(s.talents[2],100)
+    e:SetSpec(s,62,102);eq(s.replacements[1],2)
+    e:SetSpec(s,63,103);eq(s.replacements[1],nil);eq(s.talents[2],nil);eq(s.pvpObserved,nil)
+    eq(s.spells[1],c);eq(c.id,2);eq(c.finish,160);eq(c.spec,63)
+    e:Advance(c,160);eq(c.finish,nil);eq(s.replacements[1],nil)
+end)
+
+test('OmniBar ready replacement icon loses stale hint without changing an active cast icon',function()
+    local rules={replacements={[2]=true,[3]=true}}
+    local cds={[1]={icon=101},[2]={parent=1,icon=102},[3]={parent=1,icon=103}}
+    local e={Advance=function() end}
+    local function start(bar,i,at) i.cooldown.finish=at+i.duration end
+    local function done(cd) cd.finish=nil end
+    local ready,sync=aceSlice("OmniBar/OmniBar.lua","local function RefreshReadyReplacement(state,icon)","-- Defaults",
+        "local Rules,cooldowns,Engine,OmniBar_StartCooldown,OmniBar_CooldownFinish=...;local GetTime=function() return 100 end",
+        "return RefreshReadyReplacement,SyncEnemyCooldown",rules,cds,e,start,done)
+    local s={guid='enemy',spec=63,replacements={}}
+    local i={active=true,sourceGUID='enemy',spellID=1,lastSpellID=2,displaySpellID=2,cooldown={finish=160},
+        icon={SetTexture=function(self,v) self.texture=v end},Count={SetText=function() end}}
+    local c={key=1,id=2,duration=60,max=1,spent=1,finish=160,spec=63}
+    sync({},s,c,i);eq(i.displaySpellID,2);eq(i.icon.texture,102);eq(i.cooldown.finish,160)
+    c.finish=nil;c.spent=0
+    sync({},s,c,i);eq(i.displaySpellID,1);eq(i.lastSpellID,1);eq(i.icon.texture,101);eq(i.cooldown.finish,nil)
+    s.replacements[1]=3;i.displaySpellID=2;i.lastSpellID=2
+    ready(s,i);eq(i.displaySpellID,3);eq(i.icon.texture,103)
+    i.displaySpellID=2;s.replacements[1]=2;ready(s,i);eq(i.displaySpellID,2)
+end)
+
 print('Integration contracts: '..count..' passed')
