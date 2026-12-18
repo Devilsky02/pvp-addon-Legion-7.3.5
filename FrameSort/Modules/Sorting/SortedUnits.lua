@@ -148,7 +148,11 @@ local function CycleRoles(units, isFriendly, cycles, roles)
         local role
 
         if isFriendly then
-            role = wowEx.UnitGroupRolesAssignedSafe(unit)
+            -- Match the restricted roster: pets and auxiliary raid target
+            -- chains never participate, and a missing assignment is NONE.
+            if unit == "player" or unit:match("^party%d+$") or unit:match("^raid%d+$") then
+                role = wowEx.UnitGroupRolesAssignedSafe(unit) or "NONE"
+            end
         else
             local specId = fsInspector:EnemyUnitSpec(unit)
             if specId then

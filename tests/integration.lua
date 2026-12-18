@@ -3636,4 +3636,83 @@ test('FrameSort secure and normal middle positions agree for complete parties of
     end
 end)
 
+test('FrameSort friendly role cycles match restricted NONE handling without moving auxiliary frames',function()
+    sorted:ResetFriendlyCycles()
+    eq(sorted:CycleFriendlyRoles({"NONE"},1),true)
+    local input={"party1","raid1","raid1target","player","raid2","raidpet1","raid3","pet"}
+    local prior=roles.raid2
+    roles.raid2="NONE"
+    local attrs={}
+    local manager={SetAttribute=function(_,k,v) attrs[k]=v end,GetAttribute=function(_,k) return attrs[k] end}
+    eq(sorted:PublishCombatCycles(manager,"Dynamic",true),true)
+    local src=read("FrameSort/Modules/Sorting/SecureDynamic.lua")
+    local a=assert(src:find("            for k=1,self:GetAttribute",1,true))
+    local b=assert(src:find("            local moved=false",a,true))
+    local rotate=assert(loadstring("local self,roles,order=...;local newtable=function() return {} end\n"..src:sub(a,b-1).."\nreturn order"))
+    local roster={}
+    for _,u in ipairs(input) do
+        if u=="player" or u:match("^party%d+$") or u:match("^raid%d+$") then roster[#roster+1]={Unit=u} end
+    end
+    rotate(manager,roles,roster)
+    eq(table.concat(sorted:Sort(input,true),","),"party1,raid3,raid1target,player,raid1,raidpet1,raid2,pet")
+    local i=0
+    for _,u in ipairs(input) do
+        if u=="player" or u:match("^party%d+$") or u:match("^raid%d+$") then i=i+1;eq(roster[i].Unit,u) end
+    end
+    roles.raid2=prior
+    sorted:ResetFriendlyCycles()
+end)
+
+test('FrameSort role comparator matches restricted keys and order for all Legion specs',function()
+    local f=comparerFixture()
+    local src=read("FrameSort/Modules/Sorting/SecureDynamic.lua")
+    local a=assert(src:find("                local r=roles[u];",1,true))
+    local b=assert(src:find('                if mode=="Role" and not c',a,true))
+    local key=assert(loadstring("local self,roles,classes,specs,u,player=...;local e={Unit=u}\n"..src:sub(a,b-1).."\nreturn e"))
+    a=assert(src:find("            for i=2,#order do",1,true))
+    b=assert(src:find("            for k=1,self:GetAttribute",a,true))
+    local orderBy=assert(loadstring("local order,mode,reverse,playerMode,player=...;local strmatch=string.match\n"..src:sub(a,b-1).."\nreturn order"))
+    local catalog=sortAddon.Configuration.Specs
+    local tokens={"player"}
+    local classes,assigned,known={},{},{}
+    for i,s in ipairs(catalog.Specs) do
+        local u=i==1 and "player" or "raid"..i
+        if i>1 then tokens[#tokens+1]=u end
+        f.specs[u]=s.SpecId;f.classes[u]=s.ClassId
+        f.roles[u]=s.Type==catalog.Type.Tank and "TANK" or s.Type==catalog.Type.Healer and "HEALER" or "DAMAGER"
+        classes[u]=s.ClassId;assigned[u]=f.roles[u];known[u]=s.SpecId
+    end
+    for _,custom in ipairs({false,true}) do
+        if custom then f.config.Ordering={Tanks=5,Healers=3,Casters=4,Hunters=1,Melee=2} end
+        f.c:InvalidateCache()
+        local _,priorities,all,dps=f.c:CombatOrdering()
+        local cfg=f.config.Ordering
+        local attrs={DynamicTank=cfg.Tanks,DynamicHealer=cfg.Healers,DynamicFirstDps=math.min(cfg.Casters,cfg.Hunters,cfg.Melee)}
+        for id=1,12 do attrs["DynamicClassOrder"..id]=all[id];attrs["DynamicDpsClassOrder"..id]=dps[id] end
+        for _,s in ipairs(catalog.Specs) do
+            local id=s.SpecId
+            attrs["DynamicSpecClass"..id]=s.ClassId
+            attrs["DynamicSpecRole"..id]=s.Type==catalog.Type.Tank and "TANK" or s.Type==catalog.Type.Healer and "HEALER" or "DAMAGER"
+            attrs["DynamicSpecOrder"..id]=cfg[catalog:SpecTypeKey(s.Type)]
+            attrs["DynamicSpecPriority"..id]=priorities[id]
+        end
+        local manager={GetAttribute=function(_,k) return attrs[k] end}
+        for _,top in ipairs({false,true}) do
+            f.config.Miscellaneous.PlayerRoleSort=top and "Top" or "None"
+            attrs.DynamicPlayerRoleTop=top
+            for _,reverse in ipairs({false,true}) do
+                f.reverse=reverse
+                for _,mode in ipairs({"None","Top","Middle","Bottom"}) do
+                    f.playerMode=mode
+                    local normal,restricted={},{}
+                    for i,u in ipairs(tokens) do normal[i]=u;restricted[i]=key(manager,assigned,classes,known,u,"player") end
+                    table.sort(normal,f.c:SortFunction(normal))
+                    orderBy(restricted,"Role",reverse,mode,"player")
+                    for i,u in ipairs(normal) do eq(restricted[i].Unit,u) end
+                end
+            end
+        end
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
