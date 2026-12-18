@@ -616,6 +616,41 @@ test('sArena passive medallion auras do not start cooldowns and explicit medalli
     near(f.racialEnd,930)
 end)
 
+test('sArena Adaptation aura cannot replace a separately confirmed longer gladiator medallion',function()
+    local f=racialFrame()
+    racialClock=1400
+    f:FindRacial("SPELL_CAST_SUCCESS",208683,true)
+    near(f.trinketFallbackEnd,1520);eq(f.Trinket.spellID,208683)
+    racialClock=1400.2
+    f:FindRacial("SPELL_AURA_APPLIED",195901,false)
+    eq(f.Trinket.spellID,208683);eq(f.trinketObservedCast,208683)
+    near(f.trinketFallbackEnd,1520);near(f.Trinket.Cooldown.duration,120)
+    near(f.racialEnd,1430)
+    racialClock=1521
+    f:FindRacial("SPELL_AURA_APPLIED",195901,false)
+    eq(f.Trinket.spellID,214027);near(f.trinketFallbackEnd,1581)
+    near(f.racialEnd,1551)
+end)
+
+test('sArena repeated Adaptation lockout aura cannot restart cooldown or racial lockout',function()
+    local f=racialFrame()
+    racialClock=1600
+    f:FindRacial("SPELL_AURA_APPLIED",195901,false)
+    near(f.trinketFallbackEnd,1660);near(f.racialEnd,1630)
+    racialClock=1610
+    f:FindRacial("SPELL_AURA_APPLIED",195901,false)
+    near(f.trinketObservedAt,1600);near(f.trinketFallbackEnd,1660);near(f.racialEnd,1630)
+    racialClock=1659.9
+    f:FindRacial("SPELL_AURA_APPLIED",195901,false)
+    near(f.trinketFallbackEnd,1660);near(f.racialEnd,1630)
+    racialClock=1660
+    f:FindRacial("SPELL_AURA_APPLIED",195901,false)
+    near(f.trinketObservedAt,1660);near(f.trinketFallbackEnd,1720);near(f.racialEnd,1690)
+    racialClock=1660.2
+    f:FindRacial("SPELL_CAST_SUCCESS",195710,true)
+    near(f.trinketFallbackEnd,1720);near(f.racialEnd,1690)
+end)
+
 test('sArena reconciles a racial shared lockout from the original medallion timestamp',function()
     local token
     UnitRace=function() return token,token end
