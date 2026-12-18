@@ -5178,6 +5178,7 @@ test('BigDebuffs tooltip polling stops immediately and rejects stale hovered GUI
     function tips:Hide() self.hides=self.hides+1;self.owner=nil end
     function tips:Show() self.shows=self.shows+1 end
     function tips:SetUnitDebuff() end
+    function tips:SetUnitBuff() end
     function tips:SetSpellByID(id) self.spell=id end
     local mouseChecks=0
     local prefix="local BigDebuffs,CreateFrame,GameTooltip,UnitGUID,MouseIsOver,ReadAura=...;local SafeFrame=function(f) return type(f)=='table' and not f.forbidden end;local TooltipSafe=function() return true end;local RawUnitDebuff=ReadAura;local RawUnitBuff=ReadAura;local SweepyBoopSuppresses=function() return false end;local tooltipFrames=setmetatable({},{__mode='k'})"
