@@ -4639,4 +4639,42 @@ test('AceConfigRegistry validates replacement and dynamic root tables without re
     end
 end)
 
+test('BigDebuffs aura scopes unwind after nested render failures and never retain stale aura rows',function()
+    local reads,version=0,1
+    local function reader(unit,index)
+        reads=reads+1
+        if index>1 then return end
+        return "Aura"..version
+    end
+    local batch,buff,depth=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local RawUnitDebuff, RawUnitBuff = UnitDebuff, UnitBuff","local unitKeys, unitSlots",
+        "local UnitDebuff,UnitBuff,UnitGUID=...;local wipe=function(t) for k in pairs(t) do t[k]=nil end end",
+        "return WithAuraBatch,UnitBuff,function() return auraDepth,next(auraCache) end",
+        reader,reader,function() return "GUID" end)
+    local ok,err=pcall(batch,function()
+        eq(buff("target",1),"Aura1")
+        eq(buff("focus",1),"Aura1");eq(reads,1)
+        batch(function()
+            eq(buff("focus",1),"Aura1")
+            error("render failed")
+        end)
+    end)
+    eq(ok,false);assert(tostring(err):find("render failed",1,true))
+    local d,entry=depth();eq(d,0);eq(entry,nil)
+    version=2
+    batch(function()
+        eq(buff("target",1),"Aura2")
+        local nested=pcall(batch,function()
+            eq(buff("focus",1),"Aura2");error("nested failure")
+        end)
+        eq(nested,false);eq(depth(),1)
+        eq(buff("focus",1),"Aura2");eq(reads,2)
+    end)
+    d,entry=depth();eq(d,0);eq(entry,nil)
+    version=3
+    eq(buff("target",1),"Aura3");eq(reads,3)
+    batch(function() eq(buff("target",1),"Aura3");eq(buff("focus",1),"Aura3") end)
+    eq(reads,4);eq(depth(),0)
+end)
+
 print('Integration contracts: '..count..' passed')
