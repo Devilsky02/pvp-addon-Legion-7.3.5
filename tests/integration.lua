@@ -5134,4 +5134,36 @@ test('BigDebuffs OmniCC hooks late loading once and suppresses only owned finish
     bd.active=false;eq(hook(addon,own,789),789);eq(forwarded,2)
 end)
 
+test('BigDebuffs restores the latest sArena cooldown alpha without altering foreign timer state',function()
+    local restore,sync=aceSlice("BigDebuffs/BigDebuffs.lua",
+        "local function RestoreArenaPortraitCooldown(frame)","local tooltipFrames",
+        "local SafeFrame=function(f) return type(f)=='table' and not f.forbidden end",
+        "return RestoreArenaPortraitCooldown,SyncArenaPortraitCooldown")
+    local function cooldown(alpha)
+        return {alpha=alpha,writes=0,
+            GetAlpha=function(self) return self.alpha end,
+            SetAlpha=function(self,a) self.alpha=a;self.writes=self.writes+1 end,
+            Clear=function() error("foreign timer cleared") end,
+            Hide=function() error("foreign timer hidden") end,
+            SetCooldown=function() error("foreign timer overwritten") end}
+    end
+    local cd=cooldown(0.8)
+    local portrait={}
+    local owner={ClassIcon=portrait,ClassIconCooldown=cd}
+    local frame={bdFittedPortrait=true,bdArenaPortrait=true,parent=owner,anchor=portrait,current=123,
+        visible=true,IsVisible=function(self) return self.visible end}
+    sync(frame);eq(cd.alpha,0);eq(cd.writes,1)
+    sync(frame);eq(cd.writes,1)
+    cd:SetAlpha(0.45);sync(frame);eq(cd.alpha,0)
+    frame.visible=false;sync(frame);eq(cd.alpha,0.45);eq(frame.bdSuppressedArenaCooldown,nil)
+    frame.visible=true;sync(frame)
+    local nextCD=cooldown(0.7);owner.ClassIconCooldown=nextCD
+    sync(frame);eq(cd.alpha,0.45);eq(nextCD.alpha,0)
+    nextCD:SetAlpha(0.3);restore(frame);eq(nextCD.alpha,0.3)
+    sync(frame);frame.bdFittedPortrait=false;sync(frame);eq(nextCD.alpha,0.3)
+    frame.bdFittedPortrait=true;sync(frame);nextCD.GetAlpha=nil
+    restore(frame);eq(frame.bdSuppressedArenaCooldown,nil)
+    owner.ClassIconCooldown=cooldown(0);sync(frame);restore(frame);eq(owner.ClassIconCooldown.alpha,0)
+end)
+
 print('Integration contracts: '..count..' passed')
