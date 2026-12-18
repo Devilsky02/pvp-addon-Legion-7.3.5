@@ -2,7 +2,7 @@
 ScrollFrame Container
 Plain container that scrolls its content and doesn't grow in height.
 -------------------------------------------------------------------------------]]
-local Type, Version = "ScrollFrame", 28
+local Type, Version = "ScrollFrame", 29
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -29,7 +29,9 @@ local function ScrollFrame_OnMouseWheel(frame, value)
 end
 
 local function ScrollFrame_OnSizeChanged(frame)
-	frame:SetScript("OnUpdate", FixScrollOnUpdate)
+	if not frame.obj or not frame.obj.released then
+        frame:SetScript("OnUpdate", FixScrollOnUpdate)
+    end
 end
 
 local function ScrollBar_OnScrollValueChanged(frame, value)
@@ -39,103 +41,94 @@ end
 --[[-----------------------------------------------------------------------------
 Methods
 -------------------------------------------------------------------------------]]
+local function Finite(value)
+    return type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+local function ScrollRange(self)
+    return max(0, self.content:GetHeight() - self.scrollframe:GetHeight())
+end
+
 local methods = {
-	["OnAcquire"] = function(self)
-		self:SetScroll(0)
-		self.scrollframe:SetScript("OnUpdate", FixScrollOnUpdate)
-	end,
+    ["OnAcquire"] = function(self)
+        self.released = nil
+        self:SetScroll(0)
+        self.scrollbar:SetValue(0)
+        self.scrollframe:SetScript("OnUpdate", FixScrollOnUpdate)
+    end,
 
-	["OnRelease"] = function(self)
-		self.status = nil
-		for k in pairs(self.localstatus) do
-			self.localstatus[k] = nil
-		end
-		self.scrollframe:SetPoint("BOTTOMRIGHT")
-		self.scrollbar:Hide()
-		self.scrollBarShown = nil
-		self.content.height, self.content.width, self.content.original_width = nil, nil, nil
-	end,
+    ["OnRelease"] = function(self)
+        self.released = true
+        self.status = nil
+        self.updateLock = nil
+        self.scrollframe:SetPoint("BOTTOMRIGHT")
+        self.scrollbar:Hide()
+        self.scrollBarShown = nil
+        self:SetScroll(0)
+        self.scrollbar:SetValue(0)
+        self.scrollframe:SetScript("OnUpdate", nil)
+        for k in pairs(self.localstatus) do self.localstatus[k] = nil end
+        self.content.height, self.content.width, self.content.original_width = nil, nil, nil
+    end,
 
-	["SetScroll"] = function(self, value)
-		local status = self.status or self.localstatus
-		local viewheight = self.scrollframe:GetHeight()
-		local height = self.content:GetHeight()
-		local offset
+    ["SetScroll"] = function(self, value)
+        local status = self.status or self.localstatus
+        local range = ScrollRange(self)
+        value = Finite(value) and min(max(value, 0), 1000) or 0
+        if range < 2 then value = 0 end
+        local offset = floor(range * value / 1000 + 0.000001)
+        self.content:ClearAllPoints()
+        self.content:SetPoint("TOPLEFT", 0, offset)
+        self.content:SetPoint("TOPRIGHT", 0, offset)
+        status.offset = offset
+        status.scrollvalue = value
+    end,
 
-		if viewheight > height then
-			offset = 0
-		else
-			offset = floor((height - viewheight) / 1000.0 * value)
-		end
-		self.content:ClearAllPoints()
-		self.content:SetPoint("TOPLEFT", 0, offset)
-		self.content:SetPoint("TOPRIGHT", 0, offset)
-		status.offset = offset
-		status.scrollvalue = value
-	end,
+    ["MoveScroll"] = function(self, value)
+        local status = self.status or self.localstatus
+        local range = ScrollRange(self)
+        if self.released or not self.scrollBarShown or range < 2 or not Finite(value) or value == 0 then return end
+        local offset = Finite(status.offset) and status.offset or 0
+        local delta = value < 0 and 45 or -45
+        local nextValue = min(max((offset + delta) / range * 1000, 0), 1000)
+        self.scrollbar:SetValue(nextValue)
+        self:SetScroll(nextValue)
+    end,
 
-	["MoveScroll"] = function(self, value)
-		local status = self.status or self.localstatus
-		local viewheight, height = self.scrollframe:GetHeight(), self.content:GetHeight()
-		local diff = height - viewheight
-		if self.scrollBarShown and diff > 0 and value ~= 0 then
-			local delta = value < 0 and 1 or -1
-			self.scrollbar:SetValue(min(max((status.scrollvalue or 0) + delta * 45000 / diff, 0), 1000))
-		end
-	end,
+    ["FixScroll"] = function(self)
+        if self.released or self.updateLock then return end
+        self.updateLock = true
+        local status = self.status or self.localstatus
+        local offset = Finite(status.offset) and status.offset or 0
+        local range = ScrollRange(self)
+        local show = range >= 2
+        if show ~= not not self.scrollBarShown then
+            self.scrollBarShown = show or nil
+            if show then
+                self.scrollbar:Show()
+                self.scrollframe:SetPoint("BOTTOMRIGHT", -20, 0)
+            else
+                self.scrollbar:Hide()
+                self.scrollframe:SetPoint("BOTTOMRIGHT")
+            end
+            if self.content.original_width then
+                self.content.width = max(0, self.content.original_width - (show and 20 or 0))
+            end
+            self:DoLayout()
+            range = ScrollRange(self)
+        end
+        local value = range >= 2 and min(max(offset / range * 1000, 0), 1000) or 0
+        self.scrollbar:SetValue(value)
+        self:SetScroll(value)
+        self.updateLock = nil
+    end,
 
-	["FixScroll"] = function(self)
-		if self.updateLock then return end
-		self.updateLock = true
-		local status = self.status or self.localstatus
-		local height, viewheight = self.scrollframe:GetHeight(), self.content:GetHeight()
-		local offset = status.offset or 0
-		-- Give us a margin of error of 2 pixels to stop some conditions that i would blame on floating point inaccuracys
-		-- No-one is going to miss 2 pixels at the bottom of the frame, anyhow!
-		if viewheight < height + 2 then
-			if self.scrollBarShown then
-				self.scrollBarShown = nil
-				self.scrollbar:Hide()
-				self.scrollbar:SetValue(0)
-				self.scrollframe:SetPoint("BOTTOMRIGHT")
-				if self.content.original_width then
-					self.content.width = self.content.original_width
-				end
-				self:DoLayout()
-			end
-		else
-			if not self.scrollBarShown then
-				self.scrollBarShown = true
-				self.scrollbar:Show()
-				self.scrollframe:SetPoint("BOTTOMRIGHT", -20, 0)
-				if self.content.original_width then
-					self.content.width = max(0, self.content.original_width - 20)
-				end
-				self:DoLayout()
-			end
-			local value = (offset / (viewheight - height) * 1000)
-			if value > 1000 then value = 1000 end
-			self.scrollbar:SetValue(value)
-			self:SetScroll(value)
-			if value < 1000 then
-				self.content:ClearAllPoints()
-				self.content:SetPoint("TOPLEFT", 0, offset)
-				self.content:SetPoint("TOPRIGHT", 0, offset)
-				status.offset = offset
-			end
-		end
-		self.updateLock = nil
-	end,
-
-	["LayoutFinished"] = function(self, width, height)
-		self.content:SetHeight((height or 0) + 20)
-
-		-- update the scrollframe
-		self:FixScroll()
-
-		-- schedule another update when everything has "settled"
-		self.scrollframe:SetScript("OnUpdate", FixScrollOnUpdate)
-	end,
+    ["LayoutFinished"] = function(self, width, height)
+        if self.released then return end
+        self.content:SetHeight((height or 0) + 20)
+        self:FixScroll()
+        self.scrollframe:SetScript("OnUpdate", FixScrollOnUpdate)
+    end,
 
 	["SetStatusTable"] = function(self, status)
 		assert(type(status) == "table")
