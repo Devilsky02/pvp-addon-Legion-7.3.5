@@ -12,13 +12,19 @@ local Run = [=[
     if not self:GetAttribute("ArenaDynamicEnabled") then return false end
     local frames, order, buttons = newtable(), newtable(), newtable()
     local width,height,scale
+    local parent=self:GetFrameRef("ArenaDynamicParent")
+    if not parent then return false end
+    local ranks=newtable()
     for i=1,3 do
         local f=self:GetFrameRef("ArenaDynamicFrame"..i)
         if not f then return false end
         local p,e=f:IsProtected()
-        if not p or not e or f:GetAttribute("unit")~="arena"..i or f:GetNumPoints()~=1 then return false end
+        if not p or not e or f:GetParent()~=parent or f:GetAttribute("unit")~="arena"..i or f:GetNumPoints()~=1 then return false end
+        local rank=self:GetAttribute("ArenaDynamicRank"..i)
+        if type(rank)~="number" or rank~=rank or rank<1 or rank>3 or rank~=math.floor(rank) or ranks[rank] then return false end
+        ranks[rank]=true
         local w,h,s=f:GetWidth(),f:GetHeight(),f:GetEffectiveScale()
-        if not w or not h or not s or w<=0 or h<=0 or s<=0 then return false end
+        if type(w)~="number" or type(h)~="number" or type(s)~="number" or w~=w or h~=h or s~=s or w<=0 or h<=0 or s<=0 or w==math.huge or h==math.huge or s==math.huge then return false end
         if width and (math.abs(w-width)>0.01 or math.abs(h-height)>0.01 or math.abs(s-scale)>0.0001) then return false end
         width,height,scale=w,h,s; frames[i]=f
         if f:IsVisible() then order[#order+1]=i end
@@ -52,9 +58,11 @@ local Run = [=[
     end
     local dir=self:GetAttribute("ArenaDynamicDirection")
     local gap=self:GetAttribute("ArenaDynamicGap")
+    if dir~=1 and dir~=2 and dir~=3 and dir~=4 then return false end
+    if type(gap)~="number" or gap~=gap or math.abs(gap)>10000 then return false end
     local horizontal=dir==3 or dir==4
     local step=(horizontal and width or height)+gap
-    if step<=0 then return false end
+    if step<=0 or step>50000 then return false end
     -- Plan hidden slots too, so a late opponent cannot retain a sibling
     -- anchor to an already moved player. Hidden frames follow visible slots.
     local full=newtable(); local seen=newtable()
@@ -115,7 +123,7 @@ function M:Prepare(manager, watch)
         if not f or addon.WoW.Frame:IsForbidden(f) or f:GetParent()~=sArena or f:GetName()~="sArenaEnemyFrame"..i or f:GetAttribute("unit")~="arena"..i or f:GetNumPoints()~=1 then return false end
         local p,e=f:IsProtected(); if not p or not e then return false end
         local fw,fh,fs=f:GetWidth(),f:GetHeight(),f:GetEffectiveScale()
-        if not fw or not fh or not fs or fw<=0 or fh<=0 or fs<=0 then return false end
+        if type(fw)~="number" or type(fh)~="number" or type(fs)~="number" or fw~=fw or fh~=fh or fs~=fs or fw<=0 or fh<=0 or fs<=0 or fw==math.huge or fh==math.huge or fs==math.huge then return false end
         if w and (math.abs(fw-w)>0.01 or math.abs(fh-h)>0.01 or math.abs(fs-s)>0.0001) then return false end
         w,h,s=fw,fh,fs
     end
@@ -148,6 +156,7 @@ function M:Prepare(manager, watch)
     local gap=dir==3 or dir==4
     gap=gap and spacing.Horizontal or spacing.Vertical
     if type(gap)~="number" or gap~=gap or math.abs(gap)>10000 or ((dir==3 or dir==4) and w or h)+gap<=0 then return false end
+    wow.SecureHandlerSetFrameRef(manager,"ArenaDynamicParent",sArena)
     for i,f in ipairs(frames) do
         if not watch(f) then return false end
         wow.SecureHandlerSetFrameRef(manager,"ArenaDynamicFrame"..i,f)

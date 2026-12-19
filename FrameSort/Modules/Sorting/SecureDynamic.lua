@@ -108,11 +108,16 @@ local Run = [=[
                 if not (u=="player" or strmatch(u,"^party%d+$") or strmatch(u,"^raid%d+$")) then self:SetAttribute("DynamicReject", "unit-token"); return false end
                 if playerMode=="Hidden" and u==player then self:SetAttribute("DynamicReject", "hidden-player"); return false end
                 local x,y,w,h=f:GetRect()
-                if not x or not y or not w or not h or w<=0 or h<=0 or not px or not py or not scale or scale<=0 or math.abs(f:GetEffectiveScale()-scale)>0.0001 then self:SetAttribute("DynamicReject", "geometry"); return false end
+                local fs=f:GetEffectiveScale()
+                if type(x)~="number" or type(y)~="number" or type(w)~="number" or type(h)~="number" or type(px)~="number" or type(py)~="number" or type(scale)~="number" or type(fs)~="number"
+                    or x~=x or y~=y or w~=w or h~=h or px~=px or py~=py or scale~=scale or fs~=fs
+                    or math.abs(x)==math.huge or math.abs(y)==math.huge or math.abs(px)==math.huge or math.abs(py)==math.huge
+                    or w<=0 or h<=0 or scale<=0 or fs<=0 or w==math.huge or h==math.huge or scale==math.huge or fs==math.huge
+                    or math.abs(y+h)==math.huge or math.abs(fs-scale)>0.0001 then self:SetAttribute("DynamicReject", "geometry"); return false end
                 if width and (math.abs(width-w)>0.01 or math.abs(height-h)>0.01) then self:SetAttribute("DynamicReject", "dimensions"); return false end
                 width,height=w,h
                 local point,relative,relativePoint,dx,dy=f:GetPoint(1)
-                if (nativePoint and point~=nativePoint) or not point or not relativePoint or type(dx)~="number" or type(dy)~="number" then self:SetAttribute("DynamicReject", "anchor"); return false end
+                if (nativePoint and point~=nativePoint) or not point or not relativePoint or type(dx)~="number" or type(dy)~="number" or dx~=dx or dy~=dy or math.abs(dx)>100000 or math.abs(dy)>100000 then self:SetAttribute("DynamicReject", "anchor"); return false end
                 local relativeName="$screen"
                 if relative==parent then relativeName="$parent"
                 elseif relative then
