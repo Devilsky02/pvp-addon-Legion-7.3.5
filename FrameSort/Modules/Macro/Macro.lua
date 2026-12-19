@@ -13,6 +13,8 @@ local readyForCombat = false
 local hasFsMacros = false
 local friendlyMacros, enemyMacros = false, false
 local eventFrame = nil
+local editHookInstalled = false
+local eventsInstalled = false
 local rescanQueued = false
 ---@type table<number, boolean>
 local isFsMacroCache = {}
@@ -149,18 +151,31 @@ function M:Run()
         return
     end
 
+    readyForCombat = false
+    if not self:Init() then return end
     ScanMacros()
 end
 
 function M:Init()
-    if eventFrame then return end
+    if eventsInstalled then return true end
+    if wow.InCombatLockdown and wow.InCombatLockdown() then return false end
     isFsMacroCache = {}
-
-    wow.hooksecurefunc("EditMacro", OnEditMacro)
-
-    eventFrame = wow.CreateFrame("Frame")
-    eventFrame:SetScript("OnEvent", OnUpdateMacros)
-    eventFrame:RegisterEvent(events.UPDATE_MACROS)
-
+    -- Runner can skip initialization when SortGroup owns friendly sorting.
+    -- Install the listeners when our first actual macro pass becomes possible.
+    local ok,err=pcall(function()
+        if not editHookInstalled then
+            wow.hooksecurefunc("EditMacro", OnEditMacro)
+            editHookInstalled=true
+        end
+        if not eventFrame then eventFrame=wow.CreateFrame("Frame") end
+        eventFrame:SetScript("OnEvent", OnUpdateMacros)
+        eventFrame:RegisterEvent(events.UPDATE_MACROS)
+    end)
+    if not ok then
+        fsLog:Error("Macro initialization failed: %s",tostring(err))
+        return false
+    end
+    eventsInstalled=true
     fsLog:Debug("Initialised the macro module.")
+    return true
 end
