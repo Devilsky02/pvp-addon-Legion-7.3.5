@@ -7480,7 +7480,7 @@ test('FrameSort public resolver agrees with position macros and pets in every AP
     local enemy={"arena2","arenapet2","arena1","arenapet1"}
     local noop=function() end
     local registered={}
-    local a={Api={},WoW={Api={MAX_PARTY_MEMBERS=4,MAX_RAID_MEMBERS=40,UnitIsUnit=function(x,y) return x==y end},
+    local a={Api={},WoW={Api={MAX_PARTY_MEMBERS=4,MAX_RAID_MEMBERS=40,issecretvalue=function() return false end,UnitIsUnit=function(x,y) return x==y end},
         WowEx={Role={Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function() return "DAMAGER" end},Capabilities={HasRoleAssignments=function() return true end},
         Frame={}},Collections={},Configuration={},Providers={},Logging={Log={Error=noop,Debug=noop,Bug=noop}},
         Modules={Macro={},Inspector={},Sorting={Comparer={},SortedUnits={FriendlyUnits=function() return friendly end,ArenaUnits=function() return enemy end},
