@@ -34,8 +34,9 @@ end
 
 ---Attempts to sort all frames.
 ---@return boolean sorted true if sorted, otherwise false.
----@param provider FrameProvider? optionally specify the provider to sort, otherwise sorts all providers.
-function M:Run(provider)
+---@param provider FrameProvider? optionally specify a single provider.
+---@param providers FrameProvider[]? internal batch of requested providers.
+function M:Run(provider, providers)
     if wow.InCombatLockdown() then
         fsLog:Error("Cannot run non-combat sorting module during combat.")
         return
@@ -47,25 +48,49 @@ function M:Run(provider)
     end
 
     local sorted = false
-
-    if addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Traditional then
-        if not addon.WoW.SortGroupActive() then sorted = M.Traditional:TrySort() end
-    elseif addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure then
-        sorted = M.Secure:TrySort(provider)
+    local function Invalidate()
+        -- Header sorting can synchronously change frame.unit.
+        addon.WoW.Frame:InvalidatePass()
+        M.Comparer:InvalidateUnitMetadata()
+        M.SortedUnits:InvalidateCache()
+    end
+    local function SortOne(p)
+        local ok, result = pcall(M.Secure.TrySort, M.Secure, p)
+        if not ok then
+            fsLog:Error("Provider sort failed: %s", tostring(result))
+            -- A provider may have moved some frames before throwing.
+            Invalidate()
+            return
+        end
+        if result then sorted = true; Invalidate() end
     end
 
-    if not addon.WoW.SortGroupActive() then
-        sorted = fsProviders:RequestSelfManagedProvidersSort() or sorted
+    if addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Traditional then
+        if not addon.WoW.SortGroupActive() and M.Traditional:TrySort() then
+            sorted = true
+            Invalidate()
+        end
+    elseif addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure then
+        if providers and #providers > 0 then
+            local seen = {}
+            for _, p in ipairs(providers) do
+                if not seen[p] then seen[p] = true; SortOne(p) end
+            end
+        else
+            SortOne(provider)
+        end
+    end
+
+    if not addon.WoW.SortGroupActive() and fsProviders:RequestSelfManagedProvidersSort() then
+        sorted = true
+        Invalidate()
     end
 
     local pending = M.Secure.InCombat:TakePendingNotification()
-    if sorted or pending then
-        -- Header sorting can synchronously change frame.unit; do not expose old pass data.
-        addon.WoW.Frame:InvalidatePass()
-        M.Comparer:InvalidateUnitMetadata()
-        addon.Modules.Sorting.SortedUnits:InvalidateCache()
-        M:NotifySorted()
-    end
+    if pending then Invalidate() end
+    -- Publish a single final notification, never the partial layout of a batch.
+    if sorted or pending then M:NotifySorted() end
+    return not not (sorted or pending)
 end
 
 ---Initialises the module.

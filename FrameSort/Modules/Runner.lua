@@ -15,6 +15,7 @@ local run = false
 local runAll = false
 ---@type { [FrameProvider]: boolean }
 local runProviders = {}
+local runOrder = {}
 
 local function Run(forceRunAll)
     local ok, result = pcall(function()
@@ -23,18 +24,9 @@ local function Run(forceRunAll)
 
         runAll = false
 
-        if all then
-            -- clear stale requests
-            runProviders = {}
-        else
-            providers = {}
-
-            for provider, _ in pairs(runProviders) do
-                providers[#providers + 1] = provider
-            end
-
-            runProviders = {}
-        end
+        if not all then providers = runOrder end
+        -- Clear both before callbacks so reentrant requests form a new batch.
+        runProviders, runOrder = {}, {}
 
         M:Run(providers)
     end)
@@ -54,7 +46,10 @@ end
 
 local function ScheduleSort(provider)
     if provider then
-        runProviders[provider] = true
+        if not runProviders[provider] then
+            runProviders[provider] = true
+            runOrder[#runOrder + 1] = provider
+        end
     else
         runAll = true
     end
@@ -162,9 +157,7 @@ local function RunModules(providers)
 
     -- now sort as it affects targeting and macros
     if providers and #providers > 0 then
-        for _, provider in ipairs(providers) do
-            addon.Modules.Sorting:Run(provider)
-        end
+        addon.Modules.Sorting:Run(nil, providers)
     else
         addon.Modules.Sorting:Run()
     end
