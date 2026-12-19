@@ -21,11 +21,13 @@ local M = addon.Modules.Macro
 -- wow has 150 macro slots according to https://warcraft.wiki.gg/wiki/API_GetMacroInfo
 M.MaxMacros = (MAX_ACCOUNT_MACROS or 120) + (MAX_CHARACTER_MACROS or 18)
 
-local function FilterPets(units)
+-- Position selectors address group members, not their pets or auxiliary
+-- main-tank/assist target chains. Keep the visual order of actual members.
+local function FilterPlayerFrames(units)
     return fsEnumerable
         :From(units)
         :Where(function(x)
-            return not fsUnit:IsPet(x)
+            return not fsUnit:IsPet(x) and not fsUnit:IsRaidTarget(x)
         end)
         :ToTable()
 end
@@ -61,8 +63,8 @@ local function UpdateMacro(id, friendlyUnits, enemyUnits, bypassCache)
         return false, true
     end
 
-    friendlyUnits = friendlyUnits or FilterPets(fsSortedUnits:FriendlyUnits())
-    enemyUnits = enemyUnits or FilterPets(fsSortedUnits:ArenaUnits())
+    friendlyUnits = friendlyUnits or FilterPlayerFrames(fsSortedUnits:FriendlyUnits())
+    enemyUnits = enemyUnits or FilterPlayerFrames(fsSortedUnits:ArenaUnits())
 
     local updated, isFsMacro, newId, ready = Rewrite(id, friendlyUnits, enemyUnits)
     isFsMacroCache[newId] = isFsMacro
@@ -83,8 +85,8 @@ local function ScanMacros()
     local foundFS = false
     local foundFriendly, foundEnemy = false, false
     local start = wow.GetTimePreciseSec()
-    local friendlyUnits = FilterPets(fsSortedUnits:FriendlyUnits())
-    local enemyUnits = FilterPets(fsSortedUnits:ArenaUnits())
+    local friendlyUnits = FilterPlayerFrames(fsSortedUnits:FriendlyUnits())
+    local enemyUnits = FilterPlayerFrames(fsSortedUnits:ArenaUnits())
     local updatedCount = 0
 
     for id = 1, M.MaxMacros do
