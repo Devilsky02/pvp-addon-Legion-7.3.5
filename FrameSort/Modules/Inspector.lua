@@ -61,18 +61,28 @@ end
 local function SharedSpec(unit)
     local att = _G.ATT
     if not att or type(att.GetFrameSortSpec) ~= "function" then return nil end
-    local ok, spec = pcall(att.GetFrameSortSpec, att, unit)
+    local ok, spec, pending = pcall(att.GetFrameSortSpec, att, unit)
+    if ok and pending==true then return nil,true end
     if ok and type(spec) == "number" and spec > 0 and fsSpec:GetSpecInfo(spec) then return spec end
 end
 local function RefreshSharedSpecs()
     local changed = false
     for _, unit in ipairs(fsUnit:FriendlyUnits()) do
-        local spec = SharedSpec(unit)
-        if spec then
-            local entry = EnsureCacheEntry(unit)
-            if entry then
-                if entry.SpecId ~= spec then changed = true end
-                entry.SpecId, entry.LastSeen = spec, wow.GetTimePreciseSec()
+        if not fsUnit:IsPet(unit) and not fsUnit:IsRaidTarget(unit) then
+            local spec,pending = SharedSpec(unit)
+            if spec then
+                local entry = EnsureCacheEntry(unit)
+                if entry then
+                    if entry.SpecId ~= spec then changed = true end
+                    entry.SpecId, entry.LastSeen, entry.Shared = spec, wow.GetTimePreciseSec(), true
+                end
+            else
+                local guid = wowEx.UnitGUIDSafe(unit)
+                local entry = guid and not wow.issecretvalue(guid) and unitGuidToSpec[guid]
+                if entry and (pending or entry.Shared) then
+                    if entry.SpecId then changed = true end
+                    unitGuidToSpec[guid] = nil
+                end
             end
         end
     end
@@ -113,7 +123,9 @@ EnsureCacheEntry = function(unit)
 end
 
 local function Inspect(unit)
-    local specId = wowEx.GetInspectSpecializationSafe(unit)
+    local _,pending=SharedSpec(unit)
+    local specId
+    if not pending then specId=wowEx.GetInspectSpecializationSafe(unit) end
 
     if specId and fsSpec:GetSpecInfo(specId) then
         local cacheEntry = EnsureCacheEntry(unit)
@@ -126,6 +138,7 @@ local function Inspect(unit)
         -- the spec id may be 0, in which case we'll use the previous value (if one exists)
         local before = cacheEntry.SpecId
         cacheEntry.SpecId = specId
+        cacheEntry.Shared = nil
         cacheEntry.LastSeen = wow.GetTimePreciseSec()
         local after = cacheEntry.SpecId
 
@@ -266,7 +279,9 @@ local function InvalidateEntry(unit)
         return
     end
 
+    local hadSpec=unitGuidToSpec[guid] and unitGuidToSpec[guid].SpecId
     unitGuidToSpec[guid] = nil
+    if hadSpec then OnSpecInformationChanged() end
 
     needUpdate = true
 
@@ -506,10 +521,13 @@ function M:FriendlyUnitSpec(unit)
         return nil
     end
 
-    local shared = SharedSpec(unit)
+    local shared,pending = SharedSpec(unit)
     if shared then return shared end
     local cacheEntry = unitGuidToSpec[guid]
-    if ATTActive() then return cacheEntry and cacheEntry.SpecId or nil end
+    if ATTActive() then
+        if pending or (cacheEntry and cacheEntry.Shared) then return nil end
+        return cacheEntry and cacheEntry.SpecId or nil
+    end
 
     if not cacheEntry then
         local specId = SpecFromTooltip(unit)

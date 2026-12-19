@@ -2611,6 +2611,8 @@ test('ATT spec bridge does not accept unknown spec with missing class metadata',
     eq(ATT:GetFrameSortSpec("party1"),nil)
     A.members.A={spec=256,class="PRIEST"}
     eq(ATT:GetFrameSortSpec("party1"),256)
+    A.members.A.frameSortSpecPending=true
+    local spec,pending=ATT:GetFrameSortSpec("party1");eq(spec,nil);eq(pending,true)
     A.members.A=original;ATT=previousATT;UnitGUID=previousGUID
 end)
 
@@ -7504,6 +7506,29 @@ test('FrameSort public resolver agrees with position macros and pets in every AP
     eq(#friendly,10);eq(#enemy,4)
     friendly={"raid1target","raidpet1"};enemy={"arenapet2"}
     eq(api:ResolveVariable("F1"),"none");eq(api:ResolveVariable("EF1"),"none")
+end)
+
+test('FrameSort ATT spec handoff invalidates pending and withdrawn shared specs without Inspect contention',function()
+    local saved=ATT;ATT=nil
+    local f=inspectorFixture()
+    local value,pending=256,false
+    ATT={GetFrameSortSpec=function() return value,pending end}
+    f.needed=true;f.module:ProcessEvent("roster");f:tick()
+    eq(f.cache.A.SpecId,256);eq(f.changes,1)
+    value=nil;pending=true
+    eq(f.module:FriendlyUnitSpec("party1"),nil)
+    f.hooks.NotifyInspect("party1");f.module:ProcessEvent("ready","A")
+    eq(f.module:FriendlyUnitSpec("party1"),nil)
+    f:tick();eq(f.cache.A,nil);eq(f.changes,2);eq(#f.requests,0)
+    pending=false;value=257
+    f:tick();eq(f.cache.A.SpecId,257);eq(f.changes,3)
+    value=nil
+    eq(f.module:FriendlyUnitSpec("party1"),nil)
+    f:tick();eq(f.cache.A,nil);eq(f.changes,4);eq(#f.requests,0)
+    value=256;f:tick();eq(f.changes,5)
+    value=nil;pending=true;f.module:ProcessEvent("spec","party1")
+    eq(f.cache.A,nil);eq(f.changes,6);eq(#f.requests,0)
+    ATT=saved
 end)
 
 print('Integration contracts: '..count..' passed')

@@ -646,6 +646,7 @@ end
 -- FrameSort reads only the confirmed spec; neither addon writes the other's tables.
 function ATT:GetFrameSortSpec(unit)
  local guid=type(unit)=='string' and UnitGUID(unit);local m=guid and A.members and A.members[guid]
+ if m and m.frameSortSpecPending then return nil,true end
  if m and type(m.spec)=="number" and type(m.class)=="string" and A.specOwner[m.spec]==m.class then return m.spec end
 end
 local function frameSortChanged() A.frameSortChanged=true end
@@ -689,7 +690,7 @@ function A.inspectReady(guid)
  local spec=A.call(GetInspectSpecialization,m.unit)
  if A.specOwner[spec]==m.class then
   if m.spec and m.spec~=spec then m.states={};m.observed={};m.talents={};m.ranks={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
-  m.spec=spec;A.context(m);A.readTalents(m,true);A.inspectNext[guid]=now()+30
+  m.spec=spec;m.frameSortSpecPending=nil;A.context(m);A.readTalents(m,true);A.inspectNext[guid]=now()+30
  else A.inspectNext[guid]=now()+8 end
  -- INSPECT_READY is broadcast. Clear only on the next frame, only if our request still owns the buffer.
  if A.inspectSerial and C_Timer and C_Timer.After and not (InspectFrame and InspectFrame:IsShown()) then
@@ -885,7 +886,7 @@ function A.receive(prefix,message,ch,sender)
     end
    end
    if m.spec and m.spec~=p.spec then m.states={};m.observed={};m.talentChoices={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
-   m.spec=p.spec;m.grantedTalents=p.granted;A.commitTalents(m,p.talents);m.ranks=p.ranks;m.haste=p.haste;m.metaAt=t;m.pvp=p.pvp or m.pvpInstance
+   m.spec=p.spec;m.frameSortSpecPending=nil;m.grantedTalents=p.granted;A.commitTalents(m,p.talents);m.ranks=p.ranks;m.haste=p.haste;m.metaAt=t;m.pvp=p.pvp or m.pvpInstance
    m.remotePvp=p.pvp;m.remotePvpAt=t;m.pendingMeta=nil;m.dirty=true;return
   end
   local gen,entries=body:match('^(%d+)|(.+)$');if tonumber(gen)~=p.gen then return end
@@ -1591,7 +1592,7 @@ function ATT:CHAT_MSG_ADDON(prefix,message,dist,sender) A.receive(prefix,message
 
 function ATT:PLAYER_EQUIPMENT_CHANGED() A.refreshSoon=true end
 
-function ATT:PLAYER_SPECIALIZATION_CHANGED(unit) if unit=='player' then A.requestLocalRefresh();if selectedDB and selectedDB.autoselectprofile then self:CheckProfile();self:UpdateScrollBar();self:ApplyAnchorSettings();if self.panel and self.panel.UpdateToggle then self.panel:UpdateToggle() end end else local m=A.units[unit];if m then A.inspectNext[m.guid]=0;m.metaAt=nil end end end
+function ATT:PLAYER_SPECIALIZATION_CHANGED(unit) if unit=='player' then A.requestLocalRefresh();if selectedDB and selectedDB.autoselectprofile then self:CheckProfile();self:UpdateScrollBar();self:ApplyAnchorSettings();if self.panel and self.panel.UpdateToggle then self.panel:UpdateToggle() end end else local m=A.units[unit];if m then A.inspectNext[m.guid]=0;m.metaAt=nil;m.frameSortSpecPending=true;m.pendingMeta=nil;if A.pendingInspect and A.pendingInspect.guid==m.guid then A.pendingInspect=nil end end end end
 
 function ATT:CVAR_UPDATE(cvar)
   if type(cvar)=="string" and (cvar:lower()=="use_raid_style_party_frames" or cvar:lower()=="usecompactpartyframes") then
