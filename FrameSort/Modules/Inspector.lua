@@ -334,17 +334,17 @@ local function BgSpecFromGuid(unit, guid)
         return cacheEntry.SpecId
     end
 
-    if not capabilities.HasC_PvP() or not wow.C_PvP or not wow.C_PvP.GetScoreInfoByPlayerGuid then
+    if not capabilities.HasC_PvP() or not wow.C_PvP or type(wow.C_PvP.GetScoreInfoByPlayerGuid) ~= "function" then
         return nil
     end
 
     local info = wow.C_PvP.GetScoreInfoByPlayerGuid(guid)
 
-    if not info then
+    if type(info) ~= "table" then
         return nil
     end
 
-    if not info.classToken or not info.talentSpec then
+    if type(info.classToken) ~= "string" or type(info.talentSpec) ~= "string" then
         return nil
     end
 
@@ -406,9 +406,9 @@ local function SpecFromTooltip(unit)
 
     local tooltipData = wow.C_TooltipInfo.GetUnit(unit)
 
-    if tooltipData then
+    if type(tooltipData) == "table" and type(tooltipData.lines) == "table" then
         for _, line in ipairs(tooltipData.lines) do
-            if line and line.type == wow.Enum.TooltipDataLineType.None and line.leftText then
+            if type(line) == "table" and line.type == wow.Enum.TooltipDataLineType.None and type(line.leftText) == "string" then
                 if not wow.issecretvalue(line.leftText) then
                     local specId = fsSpec:SpecIdFromTooltip(line.leftText)
 

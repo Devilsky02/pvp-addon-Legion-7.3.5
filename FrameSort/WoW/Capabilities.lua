@@ -10,7 +10,7 @@ local M = {}
 addon.WoW.Capabilities = M
 
 function M.HasModernDropdown()
-    return MenuUtil and MenuUtil.CreateRadioMenu
+    return type(MenuUtil) == "table" and type(MenuUtil.CreateRadioMenu) == "function"
 end
 
 function M.HasEnemySpecSupport()
@@ -57,10 +57,16 @@ end
 
 function M.HasC_TooltipInfo()
     return type(wow.C_TooltipInfo) == "table" and type(wow.C_TooltipInfo.GetUnit) == "function"
+        and type(wow.Enum) == "table" and type(wow.Enum.TooltipDataLineType) == "table"
+        and type(wow.Enum.TooltipDataLineType.None) == "number"
 end
 
 function M.HasEditMode()
-    return wow.EditModeManagerFrame ~= nil and wow.EditModeManagerFrame.UseRaidStylePartyFrames ~= nil and wow.EditModeManagerFrame.GetSettingValue ~= nil and wow.EventRegistry ~= nil
+    local frame, registry = wow.EditModeManagerFrame, wow.EventRegistry
+    return (type(frame) == "table" or type(frame) == "userdata")
+        and type(frame.UseRaidStylePartyFrames) == "function" and type(frame.GetSettingValue) == "function"
+        and type(frame.GetSettingValueBool) == "function"
+        and type(registry) == "table" and type(registry.RegisterCallback) == "function"
 end
 
 ---Whether or not UnitGroupRolesAssigned is available.

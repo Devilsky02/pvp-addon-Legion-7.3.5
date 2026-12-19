@@ -133,18 +133,19 @@ end
 
 wow.GetAddOnEnableState = function(name, character)
     -- in wotlk private 3.4.3 C_AddOns exists but C_AddOns.GetAddOnEnableState doesn't
-    if wow.C_AddOns and wow.C_AddOns.GetAddOnEnableState then
-        return C_AddOns.GetAddOnEnableState(name, character)
+    if type(wow.C_AddOns) == "table" and type(wow.C_AddOns.GetAddOnEnableState) == "function" then
+        return wow.C_AddOns.GetAddOnEnableState(name, character)
     end
 
-    if GetAddOnEnableState then
+    if type(GetAddOnEnableState) == "function" then
         -- argument order is reversed
         return GetAddOnEnableState(character, name)
     end
 
-    local getAddonInfo = C_AddOns and C_AddOns.GetAddOnInfo or GetAddOnInfo
+    local getAddonInfo = type(wow.C_AddOns) == "table" and wow.C_AddOns.GetAddOnInfo
+    if type(getAddonInfo) ~= "function" then getAddonInfo = GetAddOnInfo end
 
-    if not getAddonInfo then
+    if type(getAddonInfo) ~= "function" then
         return 0
     end
 
