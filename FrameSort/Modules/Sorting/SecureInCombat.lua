@@ -508,7 +508,7 @@ end
 function M:Prepare()
     if not manager or wow.InCombatLockdown() then return false end
     if not M:Disarm() then return false end
-    if addon.DB.Options.Sorting.Method ~= addon.Configuration.SortingMethod.Secure or addon.WoW.SortGroupActive() then return false end
+    if (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) ~= addon.Configuration.SortingMethod.Secure or addon.WoW.SortGroupActive() then return false end
     if not addon.Modules.Macro:IsReadyForCombat() then return false end
     local targeting=addon.Modules.Targeting
     for _,side in ipairs({"Friendly","Enemy"}) do

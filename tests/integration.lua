@@ -7081,4 +7081,64 @@ test('FrameSort batch publishes only final layout and isolates failed provider r
     locked=true;m:Run(nil,{p1,p2});eq(notices,3);eq(errors,2)
 end)
 
+test('FrameSort selected method takes effect only after reload and runtime consumers agree',function()
+    local f=comparerFixture()
+    local a=f.addon
+    local m=a.Modules.Sorting
+    local noop=function() end
+    local secureInit,traditional,secure=0,0,0
+    a.WoW.Api.InCombatLockdown=function() return false end
+    a.WoW.Capabilities.HasEditMode=function() return false end
+    a.WoW.WowEx.IsInstanceArena=function() return true end
+    a.WoW.SortGroupActive=function() return false end
+    a.WoW.Frame={InvalidatePass=noop}
+    a.Providers={RequestSelfManagedProvidersSort=function() return false end}
+    m.SortedUnits={InvalidateCache=noop}
+    m.Secure={Init=function() secureInit=secureInit+1 end,TrySort=function() secure=secure+1;return false end,
+        InCombat={TakePendingNotification=function() return false end}}
+    m.Traditional={TrySort=function() traditional=traditional+1;return false end}
+    f.c.EnemySortMode=f.originalEnemySortMode
+    f.config.EnemyArena.Enabled=true
+    load("FrameSort/Modules/Sorting/Sorting.lua","FrameSort",a)
+    f.config.Method="Secure";m:Init();eq(secureInit,1)
+    f.config.Method="Traditional";m:Init();eq(secureInit,1)
+    eq(f.c:EnemySortMode(),true);m:Run();eq(secure,1);eq(traditional,0)
+    -- A new initialization models the requested UI reload.
+    a.ActiveSortingMethod=nil;m:Init();eq(a.ActiveSortingMethod,"Traditional")
+    f.config.Method="Secure";eq(f.c:EnemySortMode(),false)
+    m:Run();eq(traditional,1);eq(secure,1);eq(secureInit,1)
+    a.ActiveSortingMethod=nil;m:Init();eq(secureInit,2);eq(f.c:EnemySortMode(),true)
+end)
+
+test('FrameSort API v2 and v3 spacing snapshots and provider enumeration isolate callers',function()
+    local a,db=configurationFixture();a.DB=db;a.Api={}
+    local good,bad,duplicate,unnamed={},{},{},{}
+    function good:Name() return "Good" end
+    function bad:Name() return "Broken" end
+    function duplicate:Name() return "Good" end
+    function unnamed:Name() error("bad name") end
+    local frame={IsVisible=function() return true end}
+    local errors=0
+    a.Logging.Log.Error=function() errors=errors+1 end
+    a.Providers={EnabledNotSelfManaged=function() return {bad,good,duplicate,unnamed} end}
+    a.WoW.Frame={ContainerType={Party=1,Raid=2,EnemyArena=3},GetFrames=function(_,provider)
+        if provider==bad then error("incompatible provider") end
+        if provider==good then return {frame} end
+        return {}
+    end}
+    a.WoW.Unit={}
+    a.Modules.Sorting={Comparer={CompareTopLeftFuzzy=function() return false end},SortedUnits={}}
+    a.Modules.Macro={Parser={}}
+    for _,version in ipairs({"v2","v3"}) do
+        load("FrameSort/Api/"..version..".lua","FrameSort",a)
+        local api=a.Api[version]
+        local spacing=api.Options:GetSpacing("Party")
+        spacing.Horizontal=100;spacing.Vertical=200
+        eq(db.Options.Spacing.Party.Horizontal,0);eq(db.Options.Spacing.Party.Vertical,0)
+        local frames=api.Sorting:GetPartyFrames()
+        eq(#frames.Good,1);eq(frames.Good[1],frame);eq(frames.Broken,nil)
+    end
+    eq(errors,4)
+end)
+
 print('Integration contracts: '..count..' passed')

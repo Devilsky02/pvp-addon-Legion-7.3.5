@@ -98,12 +98,22 @@ local function VisualOrder(framesOrFunction)
         :ToTable()
 end
 
----@param type number
-local function GetFrames(type)
+---@param containerType number
+local function GetFrames(containerType)
     local frames = {}
 
     for _, provider in ipairs(fsProviders:EnabledNotSelfManaged()) do
-        frames[provider:Name()] = VisualOrder(fsFrame:GetFrames(provider, type))
+        local ok, name, ordered = pcall(function()
+            local providerName = provider:Name()
+            if type(providerName) ~= "string" or providerName == "" then return nil end
+            return providerName, VisualOrder(fsFrame:GetFrames(provider, containerType))
+        end)
+        if ok and name then
+            -- Keep the first provider for a duplicate public key.
+            if frames[name] == nil then frames[name] = ordered end
+        elseif not ok then
+            fsLog:Error("Frame provider API enumeration failed: %s", tostring(name))
+        end
     end
 
     return frames
@@ -466,7 +476,8 @@ function M.Options:GetSpacing(area)
     end
 
     return SafeCall(function()
-        return SpacingAreaOptions(area)
+        local options = SpacingAreaOptions(area)
+        return { Horizontal = options.Horizontal, Vertical = options.Vertical }
     end, "Options:GetSpacing")
 end
 

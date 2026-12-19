@@ -65,12 +65,12 @@ function M:Run(provider, providers)
         if result then sorted = true; Invalidate() end
     end
 
-    if addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Traditional then
+    if (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Traditional then
         if not addon.WoW.SortGroupActive() and M.Traditional:TrySort() then
             sorted = true
             Invalidate()
         end
-    elseif addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure then
+    elseif (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Secure then
         if providers and #providers > 0 then
             local seen = {}
             for _, p in ipairs(providers) do
@@ -95,7 +95,11 @@ end
 
 ---Initialises the module.
 function M:Init()
-    if addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure then
+    -- The settings panel explicitly requires reload for a method change.
+    -- Keep every runtime consumer on the initialized method until then.
+    if addon.ActiveSortingMethod then return end
+    addon.ActiveSortingMethod = addon.DB.Options.Sorting.Method
+    if addon.ActiveSortingMethod == fsConfig.SortingMethod.Secure then
         M.Secure:Init()
         fsLog:Debug("Initialised the secure sorting module.")
     else

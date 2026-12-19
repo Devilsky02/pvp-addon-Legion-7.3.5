@@ -55,7 +55,7 @@ local function CheckSortingFunctionsTampered()
     end
 
     return {
-        Applicable = addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Traditional,
+        Applicable = (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Traditional,
         Passed = not isTampered,
         Description = L["Blizzard sorting functions not tampered with"],
         Help = string.format(L['"%s" may cause conflicts, consider disabling it'], tamperedAddonName or L["(unknown)"]),
@@ -194,7 +194,7 @@ local function CheckOnlyUsingBlizzard()
     local enabledNonBlizzardString = table.concat(enabledNonBlizzardNames, ", ")
 
     return {
-        Applicable = addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Traditional,
+        Applicable = (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Traditional,
         Passed = not anyOtherProviderEnabled and fsProviders.Blizzard:Enabled(),
         Description = L["Only using Blizzard frames with Traditional mode"],
         Help = string.format(L["Traditional mode can't sort your other frame addons: '%s'"], enabledNonBlizzardString),
@@ -232,7 +232,7 @@ local function CheckUsingSpacing()
 
     return {
         Applicable = true,
-        Passed = not usingSpacing or addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure,
+        Passed = not usingSpacing or (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Secure,
         Description = L["Using Secure sorting mode when spacing is being used"],
         Help = L["Traditional mode can't apply spacing, consider removing spacing or using the Secure sorting method"],
     }
@@ -250,7 +250,7 @@ local function CheckKeepGroupTogether()
     end
 
     return {
-        Applicable = addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Traditional,
+        Applicable = (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Traditional,
         Passed = not keepGroupTogether,
         Description = L["Keep Groups Together setting disabled"],
         Help = capabilities.HasEditMode() and L["Change the raid display mode to one of the 'Combined Groups' options via Edit Mode"] or L["Disable the 'Keep Groups Together' raid profile setting"],
