@@ -13,6 +13,7 @@ local M = addon.Modules
 local timerFrame = nil
 local run = false
 local runAll = false
+local passActive = false
 ---@type { [FrameProvider]: boolean }
 local runProviders = {}
 local runOrder = {}
@@ -173,6 +174,12 @@ local function RunModules(providers)
 end
 
 function M:Run(providers)
+    -- Public API calls can arrive synchronously from post-sort callbacks.
+    -- Do not nest a pass: its BeginPass/EndPass would destroy our cache scope.
+    if passActive then
+        ScheduleSort()
+        return
+    end
     if wow.InCombatLockdown() then
         -- The dispatcher drains the scheduler before processing provider,
         -- inspector and hide-player events. Do not sort that intermediate
@@ -187,20 +194,26 @@ function M:Run(providers)
         local start = wow.GetTimePreciseSec()
         fsLog:Debug("--- Starting run ---")
 
+        passActive = true
         -- A layout pass may follow a Blizzard frame reallocation without a roster event.
-        addon.Modules.Sorting.SortedUnits:InvalidateCache()
-        fsCompare:BeginPass()
-        fsFrame:BeginPass()
+        -- Include setup in the protected scope, and attempt both cleanup paths
+        -- independently so a failing module cannot leave the runner busy.
+        local ok, err = pcall(function()
+            addon.Modules.Sorting.SortedUnits:InvalidateCache()
+            fsCompare:BeginPass()
+            fsFrame:BeginPass()
+            RunModules(providers)
+        end)
 
-        -- A pass is scoped to this non-combat refresh, even if a module fails.
-        local ok, err = pcall(RunModules, providers)
-
-        fsCompare:EndPass()
-        fsFrame:EndPass()
+        local compareOK, compareError = pcall(fsCompare.EndPass, fsCompare)
+        local frameOK, frameError = pcall(fsFrame.EndPass, fsFrame)
+        passActive = false
 
         if not ok then
             fsLog:Error("Run failed: %s.", tostring(err))
         end
+        if not compareOK then fsLog:Error("Comparer cleanup failed: %s", tostring(compareError)) end
+        if not frameOK then fsLog:Error("Frame cleanup failed: %s", tostring(frameError)) end
 
         local stop = wow.GetTimePreciseSec()
         fsLog:Debug("Run time took %fms.", (stop - start) * 1000)
