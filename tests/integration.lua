@@ -7719,4 +7719,42 @@ test('FrameSort invalidates all pass caches before continuing after internal con
     eq(expected,3);eq(epoch,3);eq(metadata,3);eq(units,3);eq(errors,3);eq(reads,3)
 end)
 
+test('FrameSort Runner defers nested API runs and releases both cache scopes after a failed pass',function()
+    local function noop() end
+    local frame={SetScript=function(self,_,fn) self.update=fn end}
+    local passes,layouts,targets,prepares,errors=0,0,0,0,0
+    local compareActive,frameActive=false,false
+    local fail=false
+    local modules={Sorting={SortedUnits={Init=noop,InvalidateCache=noop},Init=noop,
+        Comparer={BeginPass=function() assert(not compareActive);compareActive=true;passes=passes+1 end,
+            EndPass=function() compareActive=false;if fail then error("cleanup error") end end},
+        Secure={InCombat={Disarm=function() return true end,Prepare=function() prepares=prepares+1 end}}},
+        AutoLeader={Init=noop,Run=noop},HidePlayer={Init=noop,Run=noop},
+        Targeting={Init=noop,Run=function() assert(compareActive and frameActive);targets=targets+1 end},
+        Macro={Init=noop,Run=noop},Nameplates={Init=noop,Run=noop},Inspector={Init=noop,RegisterCallback=noop}}
+    function modules.Sorting:Run(_,providers)
+        assert(compareActive and frameActive)
+        layouts=layouts+1
+        if layouts==1 then
+            for i=1,20 do modules:Run({{}}) end
+            eq(passes,1);assert(frame.update)
+        elseif layouts==2 then eq(providers,nil);error("injected layout error") end
+    end
+    local a={Providers={All={}},Scheduling={},Modules=modules,
+        WoW={Api={CreateFrame=function() return frame end,InCombatLockdown=function() return false end,GetTimePreciseSec=function() return 0 end},
+            Events={},Capabilities={},Unit={},Frame={BeginPass=function() assert(not frameActive);frameActive=true end,
+                EndPass=function() frameActive=false end},SortGroupActive=function() return false end},
+        Logging={Log={Debug=noop,Error=function() errors=errors+1 end}}}
+    load("FrameSort/Scheduling/Scheduler.lua","FrameSort",a)
+    load("FrameSort/Modules/Runner.lua","FrameSort",a)
+    modules:Init();modules:Run()
+    eq(passes,1);eq(layouts,1);eq(targets,1);eq(prepares,1)
+    eq(compareActive,false);eq(frameActive,false)
+    fail=true;frame.update()
+    eq(passes,2);eq(layouts,2);eq(targets,1);eq(prepares,1);eq(errors,2)
+    eq(compareActive,false);eq(frameActive,false);eq(frame.update,nil)
+    fail=false;modules:Run()
+    eq(passes,3);eq(layouts,3);eq(targets,2);eq(prepares,2);eq(errors,2)
+end)
+
 print('Integration contracts: '..count..' passed')
