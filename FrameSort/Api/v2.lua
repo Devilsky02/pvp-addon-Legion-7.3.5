@@ -131,7 +131,7 @@ function M.Sorting:RegisterPostSortCallback(callback)
         return
     end
 
-    fsSort:RegisterPostSortCallback(callback)
+    return fsSort:RegisterPostSortCallback(callback)
 end
 
 ---Returns a collection of party frames ordered by their visual representation.

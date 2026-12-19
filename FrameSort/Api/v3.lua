@@ -721,8 +721,15 @@ end
 ---Returns the unit for the specified FrameSort variable
 function M.Unit:ResolveVariable(variable)
     return SafeCall(function()
-        local friendlyUnits = fsSortedUnits:FriendlyUnits()
-        local enemyUnits = fsSortedUnits:ArenaUnits()
+        -- Match Macro:Run and Targeting:Run: positional variables count
+        -- players, not their pets or auxiliary main-tank/assist targets.
+        local function Players(units)
+            return fsEnumerable:From(units):Where(function(unit)
+                return not fsUnit:IsPet(unit) and not fsUnit:IsRaidTarget(unit)
+            end):ToTable()
+        end
+        local friendlyUnits = Players(fsSortedUnits:FriendlyUnits())
+        local enemyUnits = Players(fsSortedUnits:ArenaUnits())
 
         return fsMacroParser:UnitForSelector(variable, friendlyUnits, enemyUnits)
     end, "Unit:ResolveVariable") or nil
