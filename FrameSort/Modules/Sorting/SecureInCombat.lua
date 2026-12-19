@@ -54,7 +54,7 @@ local JournalAdd = [=[
     e.NP=np; e.NR=nr; e.NRP=nrp; e.NX=nx; e.NY=ny
     -- Keep the dynamic ownership markers consistent with the rollback.
     e.Markers=newtable()
-    local keys=newtable("FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedX","FSCombatAppliedY")
+    local keys=newtable("FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedPoint","FSCombatAppliedX","FSCombatAppliedY")
     for _,k in ipairs(keys) do e.Markers[k]=f:GetAttribute(k) end
     FSJournal[#FSJournal+1]=e
     return true
@@ -81,7 +81,7 @@ local JournalRecover = [=[
     for _,e in ipairs(FSJournal) do e.F:ClearAllPoints() end
     for _,e in ipairs(FSJournal) do
         e.F:SetPoint(e.OP,e.OR==e.Parent and "$parent" or e.OR or "$screen",e.ORP,e.OX,e.OY)
-        local keys=newtable("FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedX","FSCombatAppliedY")
+        local keys=newtable("FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedPoint","FSCombatAppliedX","FSCombatAppliedY")
         for _,k in ipairs(keys) do e.F:SetAttribute(k,e.Markers[k]) end
     end
     for _,e in ipairs(FSJournal) do
@@ -577,7 +577,10 @@ function M:Disarm()
         else
             local ok, err = pcall(function()
                 if b:GetAttribute("FSRecoveryDisabled") then
-                    if b:GetAttribute("type")==nil then b:SetAttribute("type",entry.Type) end
+                    if b:GetAttribute("type")==nil then
+                        b:SetAttribute("type",entry.Type)
+                        if b:GetAttribute("type")~=entry.Type then error("recovery action type was not restored") end
+                    end
                     b:SetAttribute("FSRecoveryDisabled",nil)
                     if b:GetAttribute("FSRecoveryDisabled") then error("recovery marker remains") end
                 end
@@ -675,11 +678,12 @@ function M:Prepare()
             if not watchOK then
                 dynamicReady = false
                 log:Error("SecureDynamic frame watch failed: %s", tostring(watchError))
-                if not AbortDynamic() then return false end
             end
         end
         if not ok then
             log:Error("SecureDynamic staging failed: %s", tostring(result))
+        end
+        if not dynamicReady then
             if not AbortDynamic() then return false end
         end
     end

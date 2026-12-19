@@ -3437,6 +3437,8 @@ test('FrameSort disarm preserves inaccessible recovery buttons for a later safe 
     eq(available.attrs.FSRecoveryDisabled,nil);eq(blocked.attrs.FSRecoveryDisabled,true);eq(writes.RecoveryBlocked,true);eq(writes.FriendlyCount,nil)
     forbidden=false
     local original=blocked.SetAttribute
+    blocked.SetAttribute=function(self,k,v) if k~="type" then original(self,k,v) end end
+    eq(disarm(),false);eq(pending(),1);eq(blocked.attrs.type,nil);eq(blocked.attrs.FSRecoveryDisabled,true)
     blocked.SetAttribute=function(self,k,v) if k=="FSRecoveryDisabled" then error("transient recovery write") end;original(self,k,v) end
     eq(disarm(),false);eq(pending(),1);eq(blocked.attrs.type,"target");eq(blocked.attrs.FSRecoveryDisabled,true)
     blocked.SetAttribute=original
@@ -7637,6 +7639,47 @@ test('sArena native frame settings report deferred and applied geometry for all 
         end
     end
     eq(clears,16);eq(queued,1)
+end)
+
+test('FrameSort dynamic ownership preserves actual native anchor and original baseline across rounded writes',function()
+    local attrs={}
+    local parent={GetName=function() return "NativeHeader" end}
+    local frame={GetAttribute=function(_,k) return attrs[k] end,SetAttribute=function(_,k,v) attrs[k]=v end}
+    local manager={SetAttribute=function() end}
+    local source=read("FrameSort/Modules/Sorting/SecureDynamic.lua")
+    local first=assert(source:find("    -- Every moved frame uses a parent-relative slot;",1,true))
+    local last=assert(source:find("    for _,p in ipairs(plans) do\n        if p.Move then p.Entry.Frame:ClearAllPoints()",first,true))
+    local apply=assert(loadstring("local self,plans=...\n"..source:sub(first,last-1)))
+    local entry={Frame=frame,Parent=parent,Point="CENTER",Rel="$parent",RelPoint="CENTER",DX=2,DY=3}
+    local plan={Move=true,Entry=entry,NewPoint="BOTTOMRIGHT",NewX=100,NewY=40}
+    apply(manager,{plan})
+    eq(attrs.FSCombatOldPoint,"CENTER");eq(attrs.FSCombatOldX,2);eq(attrs.FSCombatAppliedPoint,"BOTTOMRIGHT")
+    eq(attrs.FSCombatAppliedX,100);eq(attrs.FSCombatAppliedY,40)
+    entry.Point="BOTTOMRIGHT";entry.RelPoint="BOTTOMLEFT";entry.DX=100.005;entry.DY=40
+    plan.NewPoint="TOP";plan.NewX=50;plan.NewY=80
+    apply(manager,{plan})
+    eq(attrs.FSCombatOldPoint,"CENTER");eq(attrs.FSCombatOldX,2);eq(attrs.FSCombatAppliedPoint,"TOP")
+    eq(attrs.FSCombatAppliedX,50);eq(attrs.FSCombatAppliedY,80)
+    entry.Point="LEFT";entry.DX=9;entry.DY=10
+    apply(manager,{plan})
+    eq(attrs.FSCombatOldPoint,"LEFT");eq(attrs.FSCombatOldX,9)
+end)
+
+test('FrameSort failed dynamic preparation cannot fall through after unsuccessful cleanup',function()
+    local attrs={}
+    local cleaned,preparedSide=0,0
+    local manager={}
+    local dynamic={Prepare=function() return false end,Disarm=function() cleaned=cleaned+1;return false end}
+    local sorting={Secure={Dynamic=dynamic}}
+    local addon={ActiveSortingMethod="Secure",Configuration={SortingMethod={Secure="Secure"}},
+        WoW={SortGroupActive=function() return false end},
+        Modules={Macro={IsReadyForCombat=function() return true end},Targeting={}}}
+    local prep=aceSlice("FrameSort/Modules/Sorting/SecureInCombat.lua","function M:Prepare()","function M:TakePendingNotification()",
+        "local manager,addon,sorting,Set,sortedFrames,units,compare=...;local M={Disarm=function() return true end};local wow={InCombatLockdown=function() return false end};local recoveryButtons={};local prepared={Friendly=0,Enemy=0};local log={Error=function() end}",
+        "return M.Prepare",manager,addon,sorting,function(k,v) attrs[k]=v end,
+        {FriendlyFrames=function() return {} end},{FriendlyUnits=function() return {} end},
+        {FriendlySortMode=function() preparedSide=preparedSide+1;return false end,EnemySortMode=function() preparedSide=preparedSide+1;return false end})
+    eq(prep(),false);eq(cleaned,1);eq(preparedSide,0);eq(attrs.RecoveryBlocked,true)
 end)
 
 print('Integration contracts: '..count..' passed')
