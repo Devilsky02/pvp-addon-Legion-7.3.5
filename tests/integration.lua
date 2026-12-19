@@ -6555,4 +6555,98 @@ test('ATT status and options use the installed TOC version',function()
     assert(main:find("print(A.version..",1,true))
 end)
 
+test('FrameSort secure arena layout and nine bindings agree for all ranks, visibility masks and growth directions',function()
+    local src=read("FrameSort/Modules/Sorting/SecureArena.lua")
+    local a=assert(src:find("local Run = [=[",1,true))
+    local b=assert(src:find("]=]",a,true))
+    local run=assert(loadstring("local self,newtable=...\n"..src:sub(a+#"local Run = [=[",b-1),"@SecureArena restricted layout"))
+    local ranks={{1,2,3},{1,3,2},{2,1,3},{2,3,1},{3,1,2},{3,2,1}}
+    local cases=0
+    for _,rank in ipairs(ranks) do
+        for mask=0,7 do
+            for dir=1,4 do
+                for cycle=0,1 do
+                    local attrs={ArenaDynamicEnabled=true,ArenaDynamicDirection=dir,ArenaDynamicGap=10,
+                        ArenaDynamicCycleCount=cycle,ArenaDynamicCycle1DAMAGER=true,ArenaDynamicCycle1=1,
+                        ArenaDynamicRole1="DAMAGER",ArenaDynamicRole2="HEALER",ArenaDynamicRole3="DAMAGER"}
+                    local refs,frames,buttons,parent={}, {}, {}, {}
+                    local function protected() return true,true end
+                    local function region(i)
+                        local f={unit="arena"..i,x=999,y=999,visible=math.floor(mask/2^(i-1))%2==1,points=1}
+                        f.IsProtected=protected
+                        function f:GetAttribute(k) if k=="unit" then return self.unit end end
+                        function f:GetNumPoints() return self.points end
+                        function f:GetWidth() return 100 end
+                        function f:GetHeight() return 40 end
+                        function f:GetEffectiveScale() return 1 end
+                        function f:IsVisible() return self.visible end
+                        function f:GetParent() return parent end
+                        function f:GetPoint() return "CENTER",parent,"CENTER",self.x,self.y end
+                        function f:ClearAllPoints() self.points=0 end
+                        function f:SetPoint(point,relative,rp,x,y)
+                            eq(point,"CENTER");eq(relative,"$parent");eq(rp,"CENTER")
+                            self.x,self.y,self.points=x,y,1
+                        end
+                        return f
+                    end
+                    for i=1,3 do
+                        attrs["ArenaDynamicRank"..rank[i]]=i
+                        frames[i]=region(i);refs["ArenaDynamicFrame"..i]=frames[i]
+                    end
+                    for i=1,9 do
+                        local btn={unit="stale",IsProtected=protected}
+                        function btn:GetAttribute(k) eq(k,"unit");return self.unit end
+                        function btn:SetAttribute(k,v) eq(k,"unit");self.unit=v end
+                        buttons[i]=btn;refs["ArenaDynamicButton"..i]=btn
+                    end
+                    local journal,armed
+                    local manager={GetAttribute=function(_,k) return attrs[k] end,GetFrameRef=function(_,k) return refs[k] end}
+                    function manager:RunAttribute(name,side)
+                        if name=="JournalBegin" then eq(side,"Enemy");journal={};armed=false
+                        elseif name=="JournalAdd" then assert(not armed);journal[#journal+1]=FSJournalInput;return true
+                        elseif name=="JournalArm" then armed=true
+                        elseif name=="JournalVerify" then
+                            assert(armed)
+                            for _,entry in ipairs(journal) do
+                                eq(entry.F.x,entry.NX);eq(entry.F.y,entry.NY);eq(entry.F.points,1)
+                            end
+                            return true
+                        elseif name=="JournalCommit" then journal=nil;armed=false
+                        else error("unexpected journal attribute "..name) end
+                    end
+                    local expected={}
+                    for _,i in ipairs(rank) do if frames[i].visible then expected[#expected+1]=i end end
+                    if cycle==1 then
+                        local one,three
+                        for i,n in ipairs(expected) do if n==1 then one=i elseif n==3 then three=i end end
+                        if one and three then expected[one],expected[three]=expected[three],expected[one] end
+                    end
+                    eq(run(manager,function() return {} end),true)
+                    for i=1,3 do
+                        local n=expected[i]
+                        eq(buttons[i].unit,n and "arena"..n or "none")
+                        eq(buttons[i+3].unit,n and "arenapet"..n or "none")
+                        eq(buttons[i+6].unit,n and "arena"..n or "none")
+                    end
+                    local full,seen={},{}
+                    for _,i in ipairs(expected) do full[#full+1]=i;seen[i]=true end
+                    for i=1,3 do if not seen[i] then full[#full+1]=i end end
+                    for pos,i in ipairs(full) do
+                        local slot=pos-1
+                        if pos<=#expected and (dir==2 or dir==4) then slot=#expected-pos end
+                        local offset=slot*((dir==3 or dir==4) and 110 or 50)*((dir==1 or dir==4) and -1 or 1)
+                        eq(frames[i].x,(dir==3 or dir==4) and offset or 0)
+                        eq(frames[i].y,(dir==1 or dir==2) and offset or 0)
+                        eq(frames[i].unit,"arena"..i)
+                    end
+                    eq(run(manager,function() return {} end),false)
+                    cases=cases+1
+                end
+            end
+        end
+    end
+    eq(cases,384)
+    FSJournalInput=nil
+end)
+
 print('Integration contracts: '..count..' passed')
