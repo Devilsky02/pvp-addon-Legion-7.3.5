@@ -607,7 +607,11 @@ local function FrameUnit(frame)
 end
 local function AnchorMatches(anchor, parent, unit)
     local token = FrameUnit(parent) or FrameUnit(anchor) or (anchor.GetParent and FrameUnit(anchor:GetParent()))
-    return not token or UnitGUID(token) == UnitGUID(unit)
+    if not token or token == unit then return true end
+    -- Arena preparation may expose two different unit tokens without GUIDs.
+    -- Two absent GUIDs are not evidence that these tokens identify one unit.
+    local guid = UnitGUID(unit)
+    return guid ~= nil and UnitGUID(token) == guid
 end
 local function MatchGroupedFrame(prefix, unit)
 	local guid = UnitGUID(unit)
@@ -1447,7 +1451,7 @@ function BigDebuffs:ConnectFrameSort()
                 callback = function()
                     if not self.active or self.frameSortSorting ~= sorting or self.frameSortCallback ~= callback then return end
                     if InCombatLockdown() then self.pendingUnitFrameRefresh = true; return end
-                    self:UNIT_AURA_ALL_UNITS()
+                    self:UNIT_AURA_ALL_UNITS(true)
                 end
                 local ok, result = pcall(sorting.RegisterPostSortCallback, sorting, callback)
                 if ok and result ~= false then
@@ -1922,14 +1926,26 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     if self.units[destGUID] and type(timestamp) == "number" then self.units[destGUID].interruptPackets = packets end
 end
 
-function BigDebuffs:UNIT_AURA_ALL_UNITS()
+function BigDebuffs:UNIT_AURA_ALL_UNITS(fromSort)
 	if not self.active then return end
 	local show = self:ShowInRaids()
 	if self.lastShowInRaids ~= show then self.lastShowInRaids = show self:Refresh() return end
     WithAuraBatch(function()
     	for i = 1, #units do
     		local unit = units[i]
-    		if unitKeys[unit] == "party" then if not InCombatLockdown() then HideUnitFrame(self.UnitFrames[unit]) end self:AttachUnitFrame(unit) end
+            if unitKeys[unit] == "party" then
+                if not InCombatLockdown() then HideUnitFrame(self.UnitFrames[unit]) end
+                self:AttachUnitFrame(unit)
+            elseif fromSort == true and unitKeys[unit] == "arena" and self.UnitFrames[unit] then
+                local config = self.db.profile.unitFrames.arena
+                if config and config.anchor == "auto" then
+                    if InCombatLockdown() then self.pendingUnitFrameRefresh = true
+                    else
+                        HideUnitFrame(self.UnitFrames[unit])
+                        self:AttachUnitFrame(unit)
+                    end
+                end
+            end
     		self:UNIT_AURA(unit)
     	end
     	for frame in pairs(self.frames) do

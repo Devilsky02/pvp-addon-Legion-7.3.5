@@ -5280,7 +5280,7 @@ test('BigDebuffs roster refresh shares aura rows across aliases and respects com
         bd.frames[{displayedUnit=unit,optionTable={},debuffFrames={},IsVisible=function() return true end}]=true
     end
     bd.frames[{displayedUnit="raid3",optionTable={},debuffFrames={},IsVisible=function() return false end}]=true
-    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:UNIT_AURA_ALL_UNITS()","function BigDebuffs:OnDisable()",
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:UNIT_AURA_ALL_UNITS(fromSort)","function BigDebuffs:OnDisable()",
         "local BigDebuffs,WithAuraBatch,InCombatLockdown,HideUnitFrame,CompactUnitFrame_UpdateDebuffs=...;local units={'player','target','party1'};local unitKeys={player='player',target='target',party1='party'};local SafeFrame=function() return true end",
         "",bd,batch,function() return combat end,function(frame) eq(frame,bd.UnitFrames.party1);hides=hides+1 end,
         function(frame) batch(function() observed[frame.displayedUnit]=buff(frame.displayedUnit,1) end) end)
@@ -6479,7 +6479,7 @@ test('BigDebuffs interrupt packets match sArena aliases without merging independ
         self.units[guid]=self.units[guid] or {locks={}}
         tracked[#tracked+1]={id=id,school=school,finish=now+duration}
     end
-    aceSlice("BigDebuffs/BigDebuffs.lua","local interruptPacketAliases = {","function BigDebuffs:UNIT_AURA_ALL_UNITS()",
+    aceSlice("BigDebuffs/BigDebuffs.lua","local interruptPacketAliases = {","function BigDebuffs:UNIT_AURA_ALL_UNITS(fromSort)",
         "local BigDebuffs,GetTime=...;local function InterruptDuration(_,base) return base end;local function InterruptEventSpell(_,id) if id==91807 then return 91802 elseif id==31935 then return 231665 end return id end",
         "",bd,function() return now end)
     local function fire(stamp,id,source,school)
@@ -7529,6 +7529,47 @@ test('FrameSort ATT spec handoff invalidates pending and withdrawn shared specs 
     value=nil;pending=true;f.module:ProcessEvent("spec","party1")
     eq(f.cache.A,nil);eq(f.changes,6);eq(#f.requests,0)
     ATT=saved
+end)
+
+test('BigDebuffs FrameSort callback rebinds automatic arena frames without moving manual anchors',function()
+    local saved=FrameSortApi
+    local locked=false
+    local callback,trace=nil,{}
+    local function record(s) trace[#trace+1]=s end
+    local bd={active=true,lastShowInRaids=true,UnitFrames={party1={},arena1={},arena2={}},frames={},
+        db={profile={unitFrames={arena={anchor="auto"}}}}}
+    bd.UnitFrames.party1.id="party1";bd.UnitFrames.arena1.id="arena1";bd.UnitFrames.arena2.id="arena2"
+    function bd:ShowInRaids() return true end
+    function bd:AttachUnitFrame(unit) record("attach:"..unit) end
+    function bd:UNIT_AURA(unit) record("aura:"..unit) end
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:ConnectFrameSort()","function BigDebuffs:ConnectOmniCC()",
+        "local BigDebuffs,InCombatLockdown=...","",bd,function() return locked end)
+    aceSlice("BigDebuffs/BigDebuffs.lua","function BigDebuffs:UNIT_AURA_ALL_UNITS(fromSort)","function BigDebuffs:OnDisable()",
+        "local BigDebuffs,InCombatLockdown,HideUnitFrame=...;local WithAuraBatch=function(fn) fn() end;local units={'party1','arena1','arena2','arena3'};local unitKeys={party1='party',arena1='arena',arena2='arena',arena3='arena'}",
+        "",bd,function() return locked end,function(frame) record("hide:"..frame.id) end)
+    FrameSortApi={v3={Sorting={RegisterPostSortCallback=function(_,fn) callback=fn;return true end}}}
+    bd:ConnectFrameSort();assert(callback)
+    bd:UNIT_AURA_ALL_UNITS("GROUP_ROSTER_UPDATE")
+    eq(table.concat(trace,","),"hide:party1,attach:party1,aura:party1,aura:arena1,aura:arena2,aura:arena3")
+    trace={};callback()
+    eq(table.concat(trace,","),"hide:party1,attach:party1,aura:party1,hide:arena1,attach:arena1,aura:arena1,hide:arena2,attach:arena2,aura:arena2,aura:arena3")
+    trace={};bd.db.profile.unitFrames.arena.anchor="manual";callback()
+    eq(table.concat(trace,","),"hide:party1,attach:party1,aura:party1,aura:arena1,aura:arena2,aura:arena3")
+    locked=true;trace={};callback();eq(#trace,0);eq(bd.pendingUnitFrameRefresh,true)
+    FrameSortApi=saved
+end)
+
+test('BigDebuffs arena anchor identity never equates different tokens with absent GUIDs',function()
+    local guids={}
+    local match=aceSlice("BigDebuffs/BigDebuffs.lua","local function AnchorMatches(","local function MatchGroupedFrame(",
+        "local UnitGUID=...;local FrameUnit=function(frame) return frame and frame.unit end",
+        "return AnchorMatches",function(unit) return guids[unit] end)
+    eq(match({unit="arena1"},nil,"arena1"),true)
+    eq(match({unit="arena2"},nil,"arena1"),false)
+    guids.arena1="A";guids.arena2="B"
+    eq(match({unit="arena2"},nil,"arena1"),false)
+    guids.arena2="A";eq(match({unit="arena2"},nil,"arena1"),true)
+    eq(match({},nil,"arena1"),true)
 end)
 
 print('Integration contracts: '..count..' passed')
