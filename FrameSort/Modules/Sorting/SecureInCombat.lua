@@ -40,7 +40,7 @@ local JournalAdd = [=[
     if not protected or not explicit then return false end
     local op,or_,orp,ox,oy=f:GetPoint(1)
     local parent=f:GetParent()
-    if f:GetNumPoints()~=1 or not op or not orp or not parent or type(ox)~="number" or type(oy)~="number" then return false end
+    if f:GetNumPoints()~=1 or not op or not orp or not parent or type(ox)~="number" or type(oy)~="number" or ox~=ox or oy~=oy or math.abs(ox)==math.huge or math.abs(oy)==math.huge then return false end
     if type(nx)~="number" or type(ny)~="number" or nx~=nx or ny~=ny or math.abs(nx)>100000 or math.abs(ny)>100000 then return false end
     local points=newtable("TOP","BOTTOM","LEFT","RIGHT","CENTER","TOPLEFT","TOPRIGHT","BOTTOMLEFT","BOTTOMRIGHT")
     local goodPoint,goodRelative=false,false
@@ -70,8 +70,11 @@ local JournalRecover = [=[
         if n>1 then return false end
         if n==1 then
             local p,r,rp,x,y=f:GetPoint(1)
-            local old=p==e.OP and r==e.OR and rp==e.ORP and x==e.OX and y==e.OY
-            local new=p==e.NP and r==e.NR and rp==e.NRP and x==e.NX and y==e.NY
+            -- Match the coordinate tolerance used by JournalVerify. Native
+            -- anchor rounding is not a foreign layout change.
+            if type(x)~="number" or type(y)~="number" or x~=x or y~=y then return false end
+            local old=p==e.OP and r==e.OR and rp==e.ORP and math.abs(x-e.OX)<=0.01 and math.abs(y-e.OY)<=0.01
+            local new=p==e.NP and r==e.NR and rp==e.NRP and math.abs(x-e.NX)<=0.01 and math.abs(y-e.NY)<=0.01
             if not old and not new then return false end
         end
     end
@@ -83,7 +86,7 @@ local JournalRecover = [=[
     end
     for _,e in ipairs(FSJournal) do
         local p,r,rp,x,y=e.F:GetPoint(1)
-        if e.F:GetNumPoints()~=1 or p~=e.OP or r~=e.OR or rp~=e.ORP or x~=e.OX or y~=e.OY then return false end
+        if e.F:GetNumPoints()~=1 or p~=e.OP or r~=e.OR or rp~=e.ORP or type(x)~="number" or type(y)~="number" or x~=x or y~=y or math.abs(x-e.OX)>0.01 or math.abs(y-e.OY)>0.01 then return false end
     end
     self:SetAttribute("JournalPending",false)
     self:SetAttribute("JournalSide",nil)
@@ -96,7 +99,7 @@ local JournalVerify = [=[
     for _,e in ipairs(FSJournal) do
         local f=e.F
         local p,r,rp,x,y=f:GetPoint(1)
-        if f:GetNumPoints()~=1 or p~=e.NP or r~=e.NR or rp~=e.NRP or type(x)~="number" or type(y)~="number" or math.abs(x-e.NX)>0.01 or math.abs(y-e.NY)>0.01 then
+        if f:GetNumPoints()~=1 or p~=e.NP or r~=e.NR or rp~=e.NRP or type(x)~="number" or type(y)~="number" or x~=x or y~=y or math.abs(x-e.NX)>0.01 or math.abs(y-e.NY)>0.01 then
             self:SetAttribute("RecoveryBlocked",true)
             -- Disable positional actions immediately; the next state tick may
             -- not yet have run recovery, and the visual order is uncertain.
