@@ -66,10 +66,15 @@ function M:Run(provider, providers)
     end
 
     if (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Traditional then
-        if not addon.WoW.SortGroupActive() and M.Traditional:TrySort() then
-            sorted = true
-            Invalidate()
+        local changed
+        if addon.WoW.SortGroupActive() then
+            -- Relinquish only our recorded native comparator, preserving a
+            -- replacement already installed by the other layout owner.
+            changed=M.Traditional:Restore()
+        else
+            changed=M.Traditional:TrySort()
         end
+        if changed then sorted=true; Invalidate() end
     elseif (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Secure then
         if providers and #providers > 0 then
             local seen = {}

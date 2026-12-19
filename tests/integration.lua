@@ -6743,8 +6743,13 @@ test('FrameSort raid position macros and target buttons ignore auxiliary target 
             function b:GetAttribute(k) return self.attrs[k] end
             buttons[name]=b;return b
         end,SecureHandlerSetFrameRef=noop,SecureHandlerWrapScript=noop,
-        GetMacroInfo=function() return nil,nil,macro end}
-    local a={WoW={Api=wow,WowEx={Role={Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u)
+        GetMacroInfo=function() return nil,nil,macro end,hooksecurefunc=noop}
+    local create=wow.CreateFrame
+    wow.CreateFrame=function(kind,name)
+        if kind=="Frame" then return {SetScript=noop,RegisterEvent=noop} end
+        return create(kind,name)
+    end
+    local a={WoW={Api=wow,Events={UPDATE_MACROS="UPDATE_MACROS"},WowEx={Role={Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u)
         return u=="raid1" and "HEALER" or "DAMAGER"
     end},Capabilities={}},Collections={},Scheduling={},
         Modules={Sorting={SortedUnits={FriendlyUnits=function() return friendly end,ArenaUnits=function() return enemy end}},
@@ -7113,7 +7118,7 @@ test('FrameSort batch publishes only final layout and isolates failed provider r
         DB={Options={Sorting={Method="Secure"}}},Modules={Sorting={
             Secure={TrySort=function(_,p) if p==bad then error("injected provider") end;trace[#trace+1]=p;return true end,
                 InCombat={TakePendingNotification=function() local v=pending;pending=false;return v end}},
-            Traditional={TrySort=function() traditional=traditional+1;return true end},
+            Traditional={TrySort=function() traditional=traditional+1;return true end,Restore=function() return false end},
             Comparer={InvalidateUnitMetadata=noop},SortedUnits={InvalidateCache=noop}}}}
     load("FrameSort/Modules/Sorting/Sorting.lua","FrameSort",a)
     local m=a.Modules.Sorting
@@ -7422,6 +7427,52 @@ test('FrameSort visual provider reads isolate faults and arena cache cannot cros
     eq(table.concat(m:ArenaUnits(),","),"arena1,arena2,arenapet1,arenapet2");eq(reads,2)
     m:ProcessEvent("world");eq(table.concat(m:ArenaUnits(),","),"arena1,arena2,arenapet1,arenapet2");eq(reads,3)
     assert(errors>=5)
+end)
+
+test('FrameSort late macro initialization retries event registration without duplicate edit hooks',function()
+    local hooks,frames,registrations,reads,errors=0,0,0,0,0
+    local locked,fail=true,true
+    local eventFrame={SetScript=function() end,RegisterEvent=function()
+        registrations=registrations+1;if fail then error("injected registration error") end
+    end}
+    local a={WoW={Api={InCombatLockdown=function() return locked end,GetTimePreciseSec=function() return 1 end,
+        hooksecurefunc=function() hooks=hooks+1 end,CreateFrame=function() frames=frames+1;return eventFrame end,
+        GetMacroInfo=function() reads=reads+1 end},Events={UPDATE_MACROS="UPDATE_MACROS"},
+        Unit={IsPet=function() return false end,IsRaidTarget=function() return false end}},
+        Collections={},Scheduling={Scheduler={}},Modules={Macro={Parser={}},Sorting={SortedUnits={
+            FriendlyUnits=function() return {} end,ArenaUnits=function() return {} end}}},
+        Logging={Log={Debug=function() end,Error=function() errors=errors+1 end}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/Modules/Macro/Macro.lua","FrameSort",a)
+    local m=a.Modules.Macro;m.MaxMacros=1
+    m:Run();eq(hooks,0);eq(reads,0);eq(m:IsReadyForCombat(),false)
+    locked=false;m:Run();eq(hooks,1);eq(frames,1);eq(registrations,1);eq(reads,0);eq(m:IsReadyForCombat(),false)
+    fail=false;m:Run();eq(hooks,1);eq(frames,1);eq(registrations,2);eq(reads,1);eq(m:IsReadyForCombat(),true)
+    m:Run();eq(registrations,2);eq(reads,2);eq(errors,2)
+end)
+
+test('FrameSort Traditional releases only its comparator when SortGroup takes ownership',function()
+    local active=false
+    local native=function() return false end
+    local comparator=function() return true end
+    local foreign=function() return false end
+    local frame={flowSortFunc=native,IsVisible=function() return true end}
+    function frame:SetFlowSortFunction(fn) self.flowSortFunc=fn end
+    local noop=function() end
+    local a={WoW={Api={InCombatLockdown=function() return false end,GetTimePreciseSec=function() return 0 end,
+        CompactPartyFrame=frame},Capabilities={HasEditMode=function() return false end},
+        Frame={IsForbidden=function() return false end,InvalidatePass=noop},SortGroupActive=function() return active end},
+        Logging={Log={Debug=noop,Error=noop}},Configuration={SortingMethod={Traditional="Traditional"}},
+        DB={Options={Sorting={Method="Traditional"}}},Providers={RequestSelfManagedProvidersSort=function() return false end},
+        Modules={Sorting={Comparer={FriendlySortMode=function() return not active end,SortFunction=function() return comparator end,
+        InvalidateUnitMetadata=noop},SortedUnits={InvalidateCache=noop},Secure={InCombat={TakePendingNotification=function() return false end}}}}}
+    load("FrameSort/Modules/Sorting/Traditional.lua","FrameSort",a)
+    load("FrameSort/Modules/Sorting/Sorting.lua","FrameSort",a)
+    local m=a.Modules.Sorting
+    eq(m:Run(),true);eq(frame.flowSortFunc,comparator)
+    active=true;eq(m:Run(),true);eq(frame.flowSortFunc,native)
+    active=false;eq(m:Run(),true);frame.flowSortFunc=foreign
+    active=true;eq(m:Run(),false);eq(frame.flowSortFunc,foreign)
 end)
 
 print('Integration contracts: '..count..' passed')
