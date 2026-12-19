@@ -1111,12 +1111,16 @@ local function journalFixture()
     button.GetAttribute=f.GetAttribute;button.SetAttribute=f.SetAttribute
     local control={attrs={JournalPending=true,JournalSide="Enemy",EnemyRecoveryButtonCount=1,ArenaDynamicEnabled=true,Busy=true},calls={},notifications=0}
     control.GetAttribute=f.GetAttribute;control.SetAttribute=f.SetAttribute
-    function control:GetFrameRef(k) if k=="EnemyRecoveryButton1" then return button end end
+    function control:GetFrameRef(k)
+        if k=="EnemyRecoveryButton1" then return button end
+        if k=="ArenaDynamicFrame1" then return f end
+        return self.refs and self.refs[k]
+    end
     function control:CallMethod() self.notifications=self.notifications+1 end
     local env={self=control,control=control,strmatch=string.match,SecureCmdOptionParse=function() return "combat" end,
         newtable=function(...) return {...} end,FSJournal={{F=f,Parent=parent,OP="CENTER",OR=parent,ORP="CENTER",OX=0,OY=0,NP="CENTER",NR=parent,NRP="CENTER",NX=10,NY=0,Markers={}}}}
     local routines={}
-    for _,name in ipairs({"JournalVerify","JournalDisableTargets","JournalRecover","DirtyVisibility"}) do
+    for _,name in ipairs({"JournalVerify","JournalDisableTargets","JournalRecover","DirtyVisibility","DirtyUnit"}) do
         -- All snippets share one restricted environment, as in SecureHandler.
         routines[name]=secureSnippet(name,env)
     end
@@ -1158,6 +1162,26 @@ test('FrameSort visibility events preserve pending anchor journal and avoid prem
     r.DirtyVisibility()
     eq(#c.calls,1)
 end)
+test('FrameSort secure wrappers ignore stale frame identities and disarmed slots',function()
+    local c,f,b,env,r=journalFixture()
+    c.attrs.JournalPending=false;c.attrs.Busy=false
+    local stale={GetName=function() return f:GetName() end}
+    env.self=stale;env.name="unit"
+    r.DirtyVisibility();r.DirtyUnit();eq(#c.calls,0);eq(c.attrs["state-framesort-run"],nil)
+    env.self=f;r.DirtyVisibility();eq(#c.calls,1)
+    c.attrs.ArenaDynamicEnabled=false;c.attrs["state-framesort-run"]=nil
+    r.DirtyVisibility();r.DirtyUnit();eq(#c.calls,1);eq(c.attrs["state-framesort-run"],nil)
+    c.refs={FriendlyFrame1=f,DynamicWatch1=stale}
+    c.attrs.FriendlyCount=1
+    r.DirtyUnit();eq(c.attrs["state-framesort-run"],"dirty")
+    c.attrs.FriendlyCount=0;c.attrs["state-framesort-run"]=nil
+    r.DirtyUnit();eq(c.attrs["state-framesort-run"],nil)
+    c.attrs.DynamicEnabled=true;c.attrs.DynamicWatchCount=1;env.self=stale
+    r.DirtyUnit();eq(c.attrs["state-framesort-run"],"dirty")
+    c.attrs.DynamicWatchCount=0;c.attrs["state-framesort-run"]=nil
+    r.DirtyVisibility();eq(c.attrs["state-framesort-run"],nil)
+end)
+
 test('FrameSort anchor journal refuses to overwrite independently changed anchors',function()
     local c,f,b,env,r=journalFixture()
     f.points[4]=99
@@ -3409,8 +3433,14 @@ test('FrameSort disarm preserves inaccessible recovery buttons for a later safe 
     eq(disarm(),false);eq(pending(),2);eq(available.attrs.type,nil)
     locked=false;eq(disarm(),false);eq(pending(),1);eq(available.attrs.type,"focus")
     eq(available.attrs.FSRecoveryDisabled,nil);eq(blocked.attrs.FSRecoveryDisabled,true);eq(next(writes),nil)
-    forbidden=false;eq(disarm(),true);eq(pending(),0);eq(blocked.attrs.type,"target");eq(blocked.attrs.FSRecoveryDisabled,nil)
-    eq(writes.FriendlyCount,0);eq(writes.EnemyCount,0)
+    forbidden=false
+    local original=blocked.SetAttribute
+    blocked.SetAttribute=function(self,k,v) if k=="FSRecoveryDisabled" then error("transient recovery write") end;original(self,k,v) end
+    eq(disarm(),false);eq(pending(),1);eq(blocked.attrs.type,"target");eq(blocked.attrs.FSRecoveryDisabled,true)
+    blocked.SetAttribute=original
+    eq(disarm(),true);eq(pending(),0);eq(blocked.attrs.type,"target");eq(blocked.attrs.FSRecoveryDisabled,nil)
+    eq(writes.FriendlyCount,0);eq(writes.EnemyCount,0);eq(writes.DynamicWatchCount,0)
+    eq(writes.FriendlyRecoveryButtonCount,0);eq(writes.EnemyRecoveryButtonCount,0)
 end)
 
 
