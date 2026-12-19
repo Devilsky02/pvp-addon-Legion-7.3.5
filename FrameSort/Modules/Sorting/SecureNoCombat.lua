@@ -27,6 +27,18 @@ local function ProviderDisabled(provider)
     return ok and disabled == true
 end
 
+local function CanSortProvider(provider)
+    if type(provider) ~= "table" or provider.IsSelfManaged or ProviderDisabled(provider) then return false end
+    if type(fsProviders.IsEnabled) == "function" then return fsProviders:IsEnabled(provider) end
+    return true
+end
+
+local function ProviderName(provider)
+    if type(fsProviders.SafeName) == "function" then return fsProviders:SafeName(provider) end
+    local ok, name = pcall(function() return provider:Name() end)
+    return ok and type(name) == "string" and name or "<unnamed provider>"
+end
+
 local function ShouldRestore(saved, provider, friendlyEnabled, enemyEnabled)
     if provider and saved.provider ~= provider then return false end
     local enemy = saved.type == fsFrame.ContainerType.EnemyArena
@@ -1210,10 +1222,18 @@ local function ClearSorting(providers, friendlyEnabled, enemyEnabled)
     local restored = false
     if not enemyEnabled then
         for _, provider in ipairs(providers) do
-            for _, container in ipairs((type(provider.Containers) == "function" and provider:Containers()) or {}) do
-                if container.Type == fsFrame.ContainerType.EnemyArena and type(container.RestoreSort) == "function" then
-                    restored = container:RestoreSort() or restored
-                end
+            if CanSortProvider(provider) then
+                local ok, err = pcall(function()
+                    for _, container in ipairs((type(provider.Containers) == "function" and provider:Containers()) or {}) do
+                        if type(container) == "table" and container.Type == fsFrame.ContainerType.EnemyArena
+                            and type(container.RestoreSort) == "function" then
+                            local success, result = pcall(container.RestoreSort, container)
+                            if success then restored = result or restored
+                            else fsLog:Error("Provider restore failed: %s", tostring(result)) end
+                        end
+                    end
+                end)
+                if not ok then fsLog:Error("Provider restore enumeration failed: %s", tostring(err)) end
             end
         end
     end
@@ -1280,13 +1300,14 @@ function M:TrySort(provider)
     if not enemyEnabled then
         sorted = ClearSorting(providers, friendlyOwnedElsewhere, enemyEnabled) or sorted
     end
-    if provider and ProviderDisabled(provider) then return sorted end
+    if provider and not CanSortProvider(provider) then return sorted end
 
     if not friendlyEnabled and not enemyEnabled then
         return sorted
     end
 
-    for _, p in ipairs(providers) do
+    local function SortProvider(p)
+        if not CanSortProvider(p) then return end
         local start = wow.GetTimePreciseSec()
 
         local providerContainers = p.Containers and p:Containers() or nil
@@ -1295,7 +1316,7 @@ function M:TrySort(provider)
         local containers = fsEnumerable
             :From(providerContainers)
             :Where(function(container)
-                if not container.Frame or fsFrame:IsForbidden(container.Frame) then
+                if type(container) ~= "table" or not container.Frame or fsFrame:IsForbidden(container.Frame) then
                     return false
                 end
 
@@ -1312,7 +1333,7 @@ function M:TrySort(provider)
                 end
 
                 if type(container.Frame.IsVisible) ~= "function" then
-                    fsLog:WarnOnce("Invalid container frame for provider %s.", p:Name() or "nil")
+                    fsLog:WarnOnce("Invalid container frame for provider %s.", ProviderName(p))
                     return false
                 end
 
@@ -1343,17 +1364,23 @@ function M:TrySort(provider)
             else containerSorted = result end
 
             providerSorted = providerSorted or containerSorted
+            sorted = sorted or containerSorted
 
-            fsLog:Debug("Container %s for provider %s was %s.", container.Frame:GetName() or "nil", p:Name(), containerSorted and "sorted" or "not sorted")
+            fsLog:Debug("Container %s for provider %s was %s.", container.Frame:GetName() or "nil", ProviderName(p), containerSorted and "sorted" or "not sorted")
         end
 
         sorted = sorted or providerSorted
 
         local stop = wow.GetTimePreciseSec()
         if #containers > 0 then
-            fsLog:Debug("Sort for %s took %fms, result: %s.", p:Name(), (stop - start) * 1000, providerSorted and "sorted" or "not sorted")
+            fsLog:Debug("Sort for %s took %fms, result: %s.", ProviderName(p), (stop - start) * 1000, providerSorted and "sorted" or "not sorted")
         end
     end
 
+    for _, p in ipairs(providers) do
+        local ok, err = pcall(SortProvider, p)
+        activeContainer, activeProvider = nil, nil
+        if not ok then fsLog:Error("Provider %s sorting failed: %s", ProviderName(p), tostring(err)) end
+    end
     return sorted
 end
