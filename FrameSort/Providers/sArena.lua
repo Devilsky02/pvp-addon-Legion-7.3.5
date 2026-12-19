@@ -100,9 +100,12 @@ function M:Containers()
             if restoring == owner then return false end
             local previousRestoring = restoring
             restoring = owner
-            local ok, err = pcall(owner.UpdateFrameSettings, owner, settings)
+            local ok, result = pcall(owner.UpdateFrameSettings, owner, settings)
             restoring = previousRestoring
-            if not ok then fsLog:Error("sArena layout restore failed: %s", tostring(err)); return false end
+            if not ok then fsLog:Error("sArena layout restore failed: %s", tostring(result)); return false end
+            -- Older sArena variants return nil on success. An explicit false
+            -- means the native layout was deferred or rejected, not restored.
+            if result == false then return false end
             if sortedOwner == owner then sortedOwner = nil end
             return sArena == owner
         end,
@@ -122,6 +125,12 @@ function M:Init()
     local record = {}
     local ok, err = pcall(wow.hooksecurefunc, owner, "UpdateFrameSettings", function()
         if restoring == owner or sArena ~= owner or hooks[owner] ~= record or owner.UpdateFrameSettings ~= record.method then return end
+        -- Secure post-hooks also run when the original method only queued
+        -- settings during combat. Keep our ownership until layout is applied.
+        if wow.InCombatLockdown and wow.InCombatLockdown() then
+            RequestSort("sArena layout queued")
+            return
+        end
         sortedOwner = nil
         RequestSort("sArena layout changed")
     end)

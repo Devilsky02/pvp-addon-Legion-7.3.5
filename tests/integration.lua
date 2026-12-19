@@ -7572,4 +7572,71 @@ test('BigDebuffs arena anchor identity never equates different tokens with absen
     eq(match({},nil,"arena1"),true)
 end)
 
+test('FrameSort retains sArena layout ownership through deferred native writes and explicit restore rejection',function()
+    local previous=sArena
+    local locked,refuse=false,false
+    local changes,restores=0,0
+    local settings={spacing=20,growthDirection=1}
+    local function hook(object,method,callback)
+        local original=object[method]
+        object[method]=function(self,...)
+            local result=original(self,...);callback(self,...);return result
+        end
+    end
+    local a={WoW={Frame={ContainerType={EnemyArena=1},LayoutType={Hard=1}},Events={},
+        Api={InCombatLockdown=function() return locked end,hooksecurefunc=hook}},
+        Providers={All={}},Language={LuaEx={SafeGet=function(_,v,keys) for _,k in ipairs(keys) do if type(v)~="table" then return end;v=v[k] end;return v end}},
+        Logging={Log={Error=function() end,Bug=function() end}}}
+    sArena={db={profile={currentLayout="BlizzArena",layoutSettings={BlizzArena=settings}}},
+        UpdateFrameSettings=function(_,s) eq(s,settings);if locked or refuse then return false end;restores=restores+1;return true end}
+    load("FrameSort/Providers/sArena.lua","FrameSort",a)
+    local provider=a.Providers.sArena
+    provider:RegisterRequestSortCallback(function() changes=changes+1 end)
+    provider:Init()
+    local c=provider:Containers()[1]
+    c.PostSort();locked=true
+    eq(sArena:UpdateFrameSettings(settings),false);eq(changes,1);eq(restores,0)
+    eq(c.RestoreSort(),false)
+    locked=false;refuse=true
+    eq(c.RestoreSort(),false);eq(restores,0);eq(changes,1)
+    refuse=false
+    eq(c.RestoreSort(),true);eq(restores,1);eq(changes,1);eq(c.RestoreSort(),false)
+    c.PostSort();eq(sArena:UpdateFrameSettings(settings),true);eq(changes,2)
+    eq(c.RestoreSort(),false);eq(restores,2)
+    sArena=previous
+end)
+
+test('sArena native frame settings report deferred and applied geometry for all four directions',function()
+    local locked=true
+    local queued,clears=0,0
+    local parent={}
+    local function region()
+        local f={ClassIconCooldown={}}
+        function f:ClearAllPoints() assert(not locked);clears=clears+1;self.point=nil end
+        function f:SetPoint(...) assert(not locked);self.point={...} end
+        function f:SetScale(value) assert(not locked);self.scale=value end
+        return f
+    end
+    local mixin={}
+    aceSlice("sArena/Config.lua","local function ApplySetting(","function sArenaMixin:UpdateCastBarSettings(",
+        "local sArenaMixin,UIParent,InCombatLockdown=...","",mixin,parent,function() return locked end)
+    local owner=setmetatable(region(),{__index=mixin})
+    owner.arena1,owner.arena2,owner.arena3=region(),region(),region()
+    function owner:QueueLayout() queued=queued+1 end
+    local db={posX=10,posY=20,scale=1,spacing=15,growthDirection=1}
+    eq(owner:UpdateFrameSettings(db,{"spacing"},25),false);eq(db.spacing,25);eq(queued,1);eq(clears,0)
+    locked=false
+    local points={{"TOP","BOTTOM",0,-25},{"BOTTOM","TOP",0,25},{"LEFT","RIGHT",25,0},{"RIGHT","LEFT",-25,0}}
+    for dir,want in ipairs(points) do
+        db.growthDirection=dir
+        eq(owner:UpdateFrameSettings(db),true)
+        eq(owner.arena1.point[2],owner)
+        for i=2,3 do
+            local p=owner["arena"..i].point
+            eq(p[1],want[1]);eq(p[2],owner["arena"..(i-1)]);eq(p[3],want[2]);eq(p[4],want[3]);eq(p[5],want[4])
+        end
+    end
+    eq(clears,16);eq(queued,1)
+end)
+
 print('Integration contracts: '..count..' passed')
