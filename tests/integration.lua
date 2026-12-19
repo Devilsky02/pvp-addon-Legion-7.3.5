@@ -3432,7 +3432,7 @@ test('FrameSort disarm preserves inaccessible recovery buttons for a later safe 
         function(k,v) assert(not locked);writes[k]=v end)
     eq(disarm(),false);eq(pending(),2);eq(available.attrs.type,nil)
     locked=false;eq(disarm(),false);eq(pending(),1);eq(available.attrs.type,"focus")
-    eq(available.attrs.FSRecoveryDisabled,nil);eq(blocked.attrs.FSRecoveryDisabled,true);eq(next(writes),nil)
+    eq(available.attrs.FSRecoveryDisabled,nil);eq(blocked.attrs.FSRecoveryDisabled,true);eq(writes.RecoveryBlocked,true);eq(writes.FriendlyCount,nil)
     forbidden=false
     local original=blocked.SetAttribute
     blocked.SetAttribute=function(self,k,v) if k=="FSRecoveryDisabled" then error("transient recovery write") end;original(self,k,v) end
@@ -7349,6 +7349,45 @@ test('FrameSort secure snapshot rejects reparented frames nonfinite geometry and
     eq(run("Friendly"),false);eq(calls,0)
     anchor.relative=anchor;eq(run("Friendly"),false);eq(calls,0)
     anchor.relative=nil;eq(run("Friendly"),false);eq(calls,3)
+end)
+
+test('FrameSort dynamic handoff retains ownership until native or journal recovery succeeds',function()
+    local attrs={DynamicMoved=true,DynamicEnabled=true}
+    local root={}
+    local hidden,attempts,errors=0,0,0
+    local forbidden,fail=true,true
+    local manager={SetAttribute=function(_,k,v) attrs[k]=v end,GetAttribute=function(_,k) return attrs[k] end}
+    local provider,container={},{}
+    local owner={AdoptDynamicAnchors=function(_,r,p,c)
+        eq(r,root);eq(p,provider);eq(c,container);attempts=attempts+1
+        if fail then return false end
+        return true
+    end}
+    local addon={WoW={Frame={IsForbidden=function(_,f) return f==root and forbidden end}},
+        Logging={Log={Error=function() errors=errors+1 end}}}
+    local disarm,state=aceSlice("FrameSort/Modules/Sorting/SecureDynamic.lua","function M:Disarm()","-- Choose only a built-in provider",
+        "local wow,manager,activeRoot,activeProvider,activeContainer,addon,sorting,headers=...;local M={};local activeNativeHeader=false;local active=2",
+        "return M.Disarm,function() return activeRoot,active end",
+        {InCombatLockdown=function() return false end},manager,root,provider,container,addon,
+        {Secure={NoCombat=owner}},{{Hide=function() hidden=hidden+1 end}})
+    eq(disarm(),false);eq(state(),root);eq(attempts,0);eq(attrs.DynamicMoved,true)
+    forbidden=false;eq(disarm(),false);eq(state(),root);eq(attempts,1);eq(hidden,0)
+    fail=false;eq(disarm(),true);eq(state(),nil);eq(attempts,2);eq(hidden,1);eq(attrs.DynamicMoved,false)
+    eq(disarm(),true);eq(attempts,2);eq(errors,0)
+end)
+
+test('FrameSort secure manager blocks rearming after failed dynamic layout recovery',function()
+    local attrs={DynamicMoved=true,FriendlyCount=2,EnemyCount=3,ArenaDynamicEnabled=true}
+    local manager={GetAttribute=function(_,k) return attrs[k] end}
+    local ready=false
+    local calls=0
+    local disarm=aceSlice("FrameSort/Modules/Sorting/SecureInCombat.lua","function M:Disarm()","function M:Prepare()",
+        "local wow,manager,Set,sorting=...;local M={};local recoveryButtons={};local prepared={};local log={Error=function() end}",
+        "return M.Disarm",{InCombatLockdown=function() return false end},manager,
+        function(k,v) attrs[k]=v end,{Secure={Dynamic={Disarm=function() calls=calls+1;return ready end}}})
+    eq(disarm(),false);eq(attrs.RecoveryBlocked,true);eq(attrs.FriendlyCount,2);eq(attrs.EnemyCount,3)
+    ready=true;eq(disarm(),true);eq(attrs.RecoveryBlocked,false);eq(attrs.FriendlyCount,0);eq(attrs.EnemyCount,0)
+    eq(attrs.ArenaDynamicEnabled,false);eq(calls,2)
 end)
 
 print('Integration contracts: '..count..' passed')

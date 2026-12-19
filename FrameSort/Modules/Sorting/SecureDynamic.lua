@@ -395,11 +395,17 @@ local function Header(index, kind, value, filter, nameList, alphabetical)
 end
 
 function M:Disarm()
-    if not manager or wow.InCombatLockdown() then return end
+    if wow.InCombatLockdown() then return false end
+    if not manager then return true end
     manager:SetAttribute("DynamicEnabled",false)
     if activeRoot then
         local moved=manager:GetAttribute("DynamicMoved")
-        if activeNativeHeader and (moved or manager:GetAttribute("DynamicHeaderExpanded")) then
+        local expanded=manager:GetAttribute("DynamicHeaderExpanded")
+        if (moved or expanded) and addon.WoW.Frame:IsForbidden(activeRoot) then return false end
+        if activeNativeHeader and (moved or expanded) then
+            for _,f in ipairs({activeRoot:GetChildren()}) do
+                if addon.WoW.Frame:IsForbidden(f) then return false end
+            end
             -- Return layout ownership to the original header. Its own native
             -- script recomputes child anchors; do not overwrite foreign settings.
             if activeRoot:GetAttribute("FrameSortHasSorted") and activeRoot:GetAttribute("sortMethod")=="NAMELIST"
@@ -412,16 +418,17 @@ function M:Disarm()
             end
             -- These belong to our anchor journal, not the provider's native layout.
             for _,f in ipairs({activeRoot:GetChildren()}) do
-                if not addon.WoW.Frame:IsForbidden(f) and f.GetAttribute and f:GetAttribute("FSCombatMoved") then
+                if addon.WoW.Frame:IsForbidden(f) then return false end
+                if f.GetAttribute and f:GetAttribute("FSCombatMoved") then
                     for _,k in ipairs({"FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedX","FSCombatAppliedY"}) do f:SetAttribute(k,nil) end
                 end
             end
         elseif moved then
             local owner=sorting.Secure.NoCombat
-            if owner and owner.AdoptDynamicAnchors then
-                local ok,err=pcall(owner.AdoptDynamicAnchors,owner,activeRoot,activeProvider,activeContainer)
-                if not ok then addon.Logging.Log:Error("SecureDynamic ownership: %s",tostring(err)) end
-            end
+            if not owner or type(owner.AdoptDynamicAnchors)~="function" then return false end
+            local ok,result=pcall(owner.AdoptDynamicAnchors,owner,activeRoot,activeProvider,activeContainer)
+            if not ok then addon.Logging.Log:Error("SecureDynamic ownership: %s",tostring(result)) end
+            if not ok or result~=true then return false end
         end
     end
     manager:SetAttribute("DynamicMoved",false)
@@ -429,6 +436,7 @@ function M:Disarm()
     activeRoot,activeProvider,activeContainer,activeNativeHeader=nil,nil,nil,nil
     active=0
     for _,h in ipairs(headers) do h:Hide() end
+    return true
 end
 
 -- Choose only a built-in provider's own single flat friendly container.
@@ -463,7 +471,8 @@ end
 
 function M:Prepare(m,frames,expected)
     if wow.InCombatLockdown() then return false end
-    manager=m; M:Disarm()
+    manager=m
+    if M:Disarm()==false then return false end
     local enabled,playerMode,mode,reverse=sorting.Comparer:FriendlySortMode()
     -- The UI intentionally permits all group-mode boxes to be unchecked.
     -- Match Comparer: its empty mode is a lexical token order, not disabled sorting.
