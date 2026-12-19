@@ -591,11 +591,19 @@ function M:Disarm()
     recoveryButtons=remaining
     if #remaining > 0 then
         -- Do not arm a new snapshot while a recovery action may still be disabled.
+        Set("RecoveryBlocked",true)
         log:Error("Secure target recovery pending: %d inaccessible buttons", #remaining)
         return false
     end
+    if sorting.Secure.Dynamic then
+        local ok,result=pcall(sorting.Secure.Dynamic.Disarm,sorting.Secure.Dynamic)
+        if not ok or result==false then
+            Set("RecoveryBlocked",true)
+            log:Error("Secure dynamic layout recovery pending: %s",tostring(result))
+            return false
+        end
+    end
     Set("RecoveryBlocked",false); Set("RecoveryAttempts",0)
-    if sorting.Secure.Dynamic then sorting.Secure.Dynamic:Disarm() end
     Set("FriendlyCount", 0)
     Set("EnemyCount", 0)
     Set("ArenaDynamicEnabled", false)
@@ -639,11 +647,24 @@ function M:Prepare()
     local dynamic = sorting.Secure.Dynamic
     local dynamicReady = false
     if dynamic then
-        local ok, result = pcall(dynamic.Prepare, dynamic, manager, sortedFrames:FriendlyFrames(true), units:FriendlyUnits())
+        local frames
+        local function AbortDynamic()
+            Set("DynamicWatchCount",0)
+            local ok,result=pcall(dynamic.Disarm,dynamic)
+            if not ok or result==false then
+                Set("RecoveryBlocked",true)
+                log:Error("Secure dynamic staging recovery pending: %s",tostring(result))
+                return false
+            end
+            return true
+        end
+        local ok, result = pcall(function()
+            frames=sortedFrames:FriendlyFrames(true)
+            return dynamic:Prepare(manager,frames,units:FriendlyUnits())
+        end)
         dynamicReady = ok and result
         if dynamicReady then
             local watchOK, watchError = pcall(function()
-                local frames = sortedFrames:FriendlyFrames(true)
                 if #frames > 40 then error("too many watched frames") end
                 for i,f in ipairs(frames) do
                     if not Watch(f) then error("frame wrapper unavailable") end
@@ -652,14 +673,14 @@ function M:Prepare()
                 Set("DynamicWatchCount", #frames)
             end)
             if not watchOK then
-                Set("DynamicWatchCount", 0)
-                dynamic:Disarm(); dynamicReady = false
+                dynamicReady = false
                 log:Error("SecureDynamic frame watch failed: %s", tostring(watchError))
+                if not AbortDynamic() then return false end
             end
         end
         if not ok then
-            dynamic:Disarm()
             log:Error("SecureDynamic staging failed: %s", tostring(result))
+            if not AbortDynamic() then return false end
         end
     end
     if not dynamicReady then

@@ -195,17 +195,31 @@ end
 -- write. Preserve R6's original baseline when the secure pass started from
 -- an anchor already owned by R6. Do not adopt external layout changes.
 function M:AdoptDynamicAnchors(root, provider, container)
-    if wow.InCombatLockdown() or not root or fsFrame:IsForbidden(root) then return end
+    if wow.InCombatLockdown() or not root or fsFrame:IsForbidden(root) then return false end
     provider=provider or fsProviders.Blizzard
-    if not provider then return end
+    if not provider then return false end
     local kind=container and container.Type or (wow.IsInRaid() and fsFrame.ContainerType.Raid or fsFrame.ContainerType.Party)
-    local function Visit(parent)
+    -- Discover accessible owners before transferring any records. A retry
+    -- must not discard the only copy of a temporarily inaccessible anchor.
+    local entries,visited = {},{}
+    local function Collect(parent)
+        if visited[parent] or fsFrame:IsForbidden(parent) then return false end
+        visited[parent]=true
         for _,f in ipairs({parent:GetChildren()}) do
+            if fsFrame:IsForbidden(f) then return false end
             local name=f:GetName() or ""
-            if not fsFrame:IsForbidden(f) then
-                if not container and (name:match("^CompactRaidGroup%d+$") or name=="CompactPartyFrame") then
-                    Visit(f)
-                elseif f.GetAttribute and f:GetAttribute("FSCombatMoved") then
+            if not container and (name:match("^CompactRaidGroup%d+$") or name=="CompactPartyFrame") then
+                if not Collect(f) then return false end
+            elseif f.GetAttribute and f:GetAttribute("FSCombatMoved") then
+                entries[#entries+1]={Frame=f,Parent=parent}
+            end
+        end
+        return true
+    end
+    if not Collect(root) then return false end
+    for _,entry in ipairs(entries) do
+        local f,parent=entry.Frame,entry.Parent
+        do
                     local rel=f:GetAttribute("FSCombatOldRel")
                     local oldRelative=rel=="$parent" and parent or rel~="$screen" and _G[rel or ""] or nil
                     local oldPoint=f:GetAttribute("FSCombatOldPoint")
@@ -220,15 +234,15 @@ function M:AdoptDynamicAnchors(root, provider, container)
                         local saved=AnchorJournal(owner,provider,kind)
                         local original={{oldPoint,oldRelative,oldRP,oldX,oldY}}
                         local previous=saved.frames[f]
-                        if previous and previous.parent==parent and SamePoints(previous.applied,original) then original=previous.original end
+                        if previous and previous.parent==parent and (SamePoints(previous.applied,original) or SamePoints(previous.applied,applied)) then original=previous.original end
                         saved.frames[f]={original=original,parent=parent,applied=applied}
                     end
+                    -- Once adopted (or proved foreign), release the ownership
+                    -- marker first. Residual metadata is inert without it.
                     for _,key in ipairs({"FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedX","FSCombatAppliedY"}) do f:SetAttribute(key,nil) end
-                end
-            end
         end
     end
-    Visit(root)
+    return true
 end
 
 local function RestoreAnchors(provider, friendlyEnabled, enemyEnabled)
