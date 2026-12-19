@@ -1555,6 +1555,12 @@ test('FrameSort ElvUI LoadUnits does not duplicate hooks or notify stale frames'
     stale.hooks.OnEvent[1](stale,"GROUP_ROSTER_UPDATE");eq(sorts,0)
     ElvUF_PartyGroup1.hooks.OnEvent[1](ElvUF_PartyGroup1,"GROUP_ROSTER_UPDATE");eq(sorts,1)
     parent.hooks.OnShow[1](parent);eq(sorts,2);eq(#parent.hooks.OnShow,1)
+    E.Options={args={}};plugin.InsertOptions()
+    local toggle=E.Options.args.FrameSort.args.Enabled
+    toggle.set(nil,false);eq(sorts,3);eq(p:Enabled(),false);eq(p:RestoreWhenDisabled(),true)
+    toggle.set(nil,false);eq(sorts,3)
+    ElvUF_PartyGroup1.hooks.OnEvent[1](ElvUF_PartyGroup1,"GROUP_ROSTER_UPDATE");eq(sorts,3)
+    toggle.set(nil,true);eq(sorts,4);eq(p:Enabled(),true);eq(p:RestoreWhenDisabled(),false)
     ElvUI,ElvUF_PartyGroup1,ElvUF_Arena1=oldElv,oldParty,oldArena
 end)
 
@@ -6890,7 +6896,7 @@ test('FrameSort name list restoration preserves nil, foreign layout and disabled
     load("FrameSort/Modules/Sorting/SecureNoCombat.lua","FrameSort",a)
     local m=a.Modules.Sorting.Secure.NoCombat
     eq(m:TrySort(),true);eq(frame.attrs.sortMethod,"NAMELIST");eq(frame.attrs.nameList,"Player,Ally")
-    m:TrySort();eq(frame.attrs.FrameSortPreviousNameList,"Original")
+    local writes=frame.writes;m:TrySort();eq(frame.writes,writes);eq(frame.attrs.FrameSortPreviousNameList,"Original")
     enabled=false;eq(m:TrySort(),true)
     eq(frame.attrs.sortMethod,nil);eq(frame.attrs.nameList,"Original");eq(frame.attrs.groupFilter,"1,2")
     eq(frame.attrs.FrameSortHasSorted,nil)
@@ -6909,6 +6915,10 @@ test('FrameSort name list restoration preserves nil, foreign layout and disabled
     m:TrySort();disabled=true;frame.fail="sortMethod"
     eq(m:TrySort(),false);eq(frame.attrs.nameList,"Native");eq(frame.attrs.FrameSortHasSorted,true)
     frame.fail=nil;eq(m:TrySort(),true);eq(frame.attrs.sortMethod,"INDEX");eq(frame.attrs.FrameSortHasSorted,nil)
+    disabled=false;frame=header({sortMethod="INDEX",groupFilter="2",nameList="Initial"})
+    frame.fail="sortMethod";eq(m:TrySort(),false);eq(frame.attrs.groupFilter,nil)
+    frame.fail=nil;eq(m:TrySort(),true)
+    disabled=true;eq(m:TrySort(),true);eq(frame.attrs.groupFilter,"2");eq(frame.attrs.sortMethod,"INDEX")
 end)
 
 print('Integration contracts: '..count..' passed')

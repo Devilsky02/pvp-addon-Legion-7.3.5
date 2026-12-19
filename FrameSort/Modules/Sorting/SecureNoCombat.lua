@@ -778,26 +778,37 @@ local function SetNameList(container)
     if not saved or saved.provider ~= activeProvider or not frame:GetAttribute("FrameSortHasSorted") then
         saved = { type = container.Type, provider = activeProvider, original = {}, applied = {} }
         ownedHeaders[frame] = saved
-        for _, key in ipairs(keys) do saved.original[key] = frame:GetAttribute(key) end
+        for _, key in ipairs(keys) do
+            local current = frame:GetAttribute(key)
+            saved.original[key], saved.applied[key] = current, current
+        end
     else
         for _, key in ipairs(keys) do
             local current = frame:GetAttribute(key)
             if current ~= saved.applied[key] then saved.original[key] = current end
+            saved.applied[key] = current
         end
     end
     saved.type = container.Type
-    frame:SetAttribute("FrameSortPreviousSortMethod", saved.original.sortMethod)
-    frame:SetAttribute("FrameSortPreviousGroupFilter", saved.original.groupFilter)
-    frame:SetAttribute("FrameSortPreviousNameList", saved.original.nameList)
-    frame:SetAttribute("FrameSortHasSorted", true)
+    local function SetIfChanged(key, value)
+        if frame:GetAttribute(key) ~= value then frame:SetAttribute(key, value) end
+    end
+    SetIfChanged("FrameSortPreviousSortMethod", saved.original.sortMethod)
+    SetIfChanged("FrameSortPreviousGroupFilter", saved.original.groupFilter)
+    SetIfChanged("FrameSortPreviousNameList", saved.original.nameList)
+    SetIfChanged("FrameSortHasSorted", true)
 
     -- groupFilter must be set to nil for nameList to be used
     local changed = false
     if container.Frame:GetAttribute("groupFilter") ~= nil then
-        container.Frame:SetAttribute("groupFilter", nil); changed = true
+        frame:SetAttribute("groupFilter", nil)
+        saved.applied.groupFilter = frame:GetAttribute("groupFilter")
+        changed = true
     end
     if container.Frame:GetAttribute("sortMethod") ~= "NAMELIST" then
-        container.Frame:SetAttribute("sortMethod", "NAMELIST"); changed = true
+        frame:SetAttribute("sortMethod", "NAMELIST")
+        saved.applied.sortMethod = frame:GetAttribute("sortMethod")
+        changed = true
     end
 
     local unitNames = fsEnumerable
