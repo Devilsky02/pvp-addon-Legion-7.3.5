@@ -8,6 +8,7 @@ local fsConfig = addon.Configuration
 local fsFrame = addon.WoW.Frame
 local fsProviders = addon.Providers
 local fsSortedUnits = addon.Modules.Sorting.SortedUnits
+local fsLog = addon.Logging.Log
 local wow = addon.WoW.Api
 
 ---@class ApiV2
