@@ -4,7 +4,6 @@ local fsCompare = addon.Modules.Sorting.Comparer
 local fsFrame = addon.WoW.Frame
 local fsUnit = addon.WoW.Unit
 local wowEx = addon.WoW.WowEx
-local fsEnumerable = addon.Collections.Enumerable
 local fsInspector = addon.Modules.Inspector
 local fsConfig = addon.Configuration
 local fsSortedFrames = addon.Modules.Sorting.SortedFrames
@@ -81,13 +80,16 @@ local function FriendlyUnitsFromFrames()
     -- When sorting is disabled (including SortGroup ownership), macros and API
     -- must agree with the actual visible order, not the container enumeration.
     local frames = fsSortedFrames:FriendlyFrames(true)
-    local units = fsEnumerable
-        :From(frames)
-        :Map(function(x)
-            return fsFrame:GetFrameUnit(x)
-        end)
-        :ToTable()
-
+    local units,seen={},{}
+    for _,frame in ipairs(frames) do
+        local ok,unit=pcall(fsFrame.GetFrameUnit,fsFrame,frame)
+        if ok and type(unit)=="string" and unit~="" and not seen[unit] then
+            units[#units+1]=unit
+            seen[unit]=true
+        elseif not ok then
+            fsLog:Error("Visual unit read failed: %s",tostring(unit))
+        end
+    end
     return units
 end
 
@@ -290,6 +292,12 @@ end
 
 ---@return string[]
 function M:ArenaUnits()
+    -- Never expose a previous arena cache outside the arena.
+    if not wowEx.IsInstanceArena() then
+        InvalidateEnemyCache()
+        cachedEnemyUnits={}
+        return {}
+    end
     local hit = false
     local units
 
@@ -305,8 +313,9 @@ function M:ArenaUnits()
             local available, seen, visual = {}, {}, {}
             for _, unit in ipairs(units) do available[unit] = true end
             for _, frame in ipairs(fsSortedFrames:ArenaFrames()) do
-                local unit = fsFrame:GetFrameUnit(frame)
-                if unit and available[unit] and not seen[unit] then
+                local ok,unit = pcall(fsFrame.GetFrameUnit,fsFrame,frame)
+                if not ok then fsLog:Error("Visual arena unit read failed: %s",tostring(unit)) end
+                if ok and unit and available[unit] and not seen[unit] then
                     visual[#visual + 1] = unit; seen[unit] = true
                 end
             end
@@ -321,8 +330,8 @@ function M:ArenaUnits()
     -- so just retry EnemyUnits() on next attempt
     if cacheEnabled then
         cachedEnemyUnits = units
-        -- an empty result is only provisional in an arena, where the opponents may not exist yet
-        enemyCacheValid = #units > 0 or not wowEx.IsInstanceArena()
+        -- An empty result is provisional while arena opponents load.
+        enemyCacheValid = #units > 0
 
         if hit then
             enemyCacheHits = enemyCacheHits + 1
