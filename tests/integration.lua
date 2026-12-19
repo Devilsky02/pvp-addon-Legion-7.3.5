@@ -3328,7 +3328,7 @@ test('FrameSort macro changes coalesce into a full rescan of current slots',func
         end,
         hooksecurefunc=function(name,fn) eq(name,"EditMacro");editHook=fn end,
         CreateFrame=function() return {SetScript=function(_,_,fn) eventHook=fn end,RegisterEvent=function() end} end}
-    local a={WoW={Api=wow,Events={UPDATE_MACROS="UPDATE_MACROS"},Unit={IsPet=function() return false end}},
+    local a={WoW={Api=wow,Events={UPDATE_MACROS="UPDATE_MACROS"},Unit={IsPet=function() return false end,IsRaidTarget=function() return false end}},
         Collections={},Scheduling={Scheduler={RunNextFrame=function(_,fn) queued=queued+1;nextFrame=fn end}},
         Modules={Macro={Parser={IsFrameSortMacro=function(_,body) return body:sub(1,2)=="FS" end,
             GetNewBody=function() return "FS correct" end,CombatDependencies=function() return true,false end}},
@@ -6647,6 +6647,56 @@ test('FrameSort secure arena layout and nine bindings agree for all ranks, visib
     end
     eq(cases,384)
     FSJournalInput=nil
+end)
+
+test('FrameSort raid position macros and target buttons ignore auxiliary target chains and pets',function()
+    local friendly={"raid3","raid3target","raidpet3","raid1","raid3targettarget","raid2","raid5","raid4target","raid4","raidpet4"}
+    local enemy={"arena2","arenapet2","arena1","arenapet1"}
+    local buttons,macro={}, "FS"
+    local captured
+    local noop=function() end
+    local wow={MAX_PARTY_MEMBERS=4,MAX_RAID_MEMBERS=40,UIParent={},InCombatLockdown=function() return false end,
+        GetCVarBool=function() return false end,GetTimePreciseSec=function() return 1 end,
+        issecretvalue=function() return false end,UnitIsUnit=function(a,b) return a==b end,
+        CreateFrame=function(_,name)
+            local b={attrs={},RegisterForClicks=noop}
+            function b:SetAttribute(k,v) self.attrs[k]=v end
+            function b:GetAttribute(k) return self.attrs[k] end
+            buttons[name]=b;return b
+        end,SecureHandlerSetFrameRef=noop,SecureHandlerWrapScript=noop,
+        GetMacroInfo=function() return nil,nil,macro end}
+    local a={WoW={Api=wow,WowEx={Role={Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u)
+        return u=="raid1" and "HEALER" or "DAMAGER"
+    end},Capabilities={}},Collections={},Scheduling={},
+        Modules={Sorting={SortedUnits={FriendlyUnits=function() return friendly end,ArenaUnits=function() return enemy end}},
+            Macro={Parser={IsFrameSortMacro=function() return true end,
+                GetNewBody=function(_,body,f,e) captured={table.concat(f,","),table.concat(e,",")};return body end,
+                CombatDependencies=function() return true,false end}}},
+        Logging={Log={Debug=noop,Error=noop}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/WoW/Unit.lua","FrameSort",a)
+    load("FrameSort/Modules/Targeting.lua","FrameSort",a)
+    load("FrameSort/Modules/Macro/Macro.lua","FrameSort",a)
+    a.Modules.Macro.MaxMacros=1
+    local function verify(expected,enemies)
+        a.Modules.Targeting:Run();a.Modules.Macro:Run()
+        eq(captured[1],table.concat(expected,","));eq(captured[2],table.concat(enemies,","))
+        assert(a.Modules.Targeting:CheckPreparedOrder("Friendly",expected))
+        assert(a.Modules.Targeting:CheckPreparedOrder("Enemy",enemies))
+        for i=1,5 do
+            local u=expected[i] or "none"
+            eq(buttons["FSTarget"..i]:GetAttribute("unit"),u)
+            eq(buttons["FSTargetPet"..i]:GetAttribute("unit"),a.WoW.Unit:PetFor(u))
+        end
+        eq(buttons.FSTargetBottom:GetAttribute("unit"),expected[#expected] or "none")
+        eq(buttons.FSCycleNextFrame:GetAttribute("FSUnitsCount"),#expected)
+    end
+    verify({"raid3","raid1","raid2","raid5","raid4"},{"arena2","arena1"})
+    friendly={"raid2target","raid2","raid1","raidpet2","raid1targettarget"}
+    enemy={}
+    verify({"raid2","raid1"},{})
+    friendly={"raid1target","raid1targettarget","raidpet1"}
+    verify({},{})
 end)
 
 print('Integration contracts: '..count..' passed')
