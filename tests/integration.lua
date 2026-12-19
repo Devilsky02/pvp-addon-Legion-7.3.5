@@ -7211,4 +7211,33 @@ test('FrameSort late API providers initialize and subscribe once after combat',f
     p.request(p,"roster");frame.update();eq(runs,2);eq(frame.update,nil)
 end)
 
+test('FrameSort disabled and broken providers cannot bypass full or targeted secure passes',function()
+    local a=providerFixture()
+    local reads,restores,errors=0,0,0
+    local good={Name=function() return "Good" end}
+    local disabled={Name=function() return "Disabled" end,Containers=function() error("disabled provider read") end}
+    local broken={Name=function() return "Broken" end,Containers=function() error("broken containers") end}
+    local managed={IsSelfManaged=true,Containers=function() error("self-managed provider read") end}
+    local root={IsVisible=function() return false end,GetName=function() return "Root" end}
+    function good:Containers()
+        reads=reads+1
+        return {false,{Frame=root,Type=1,RestoreSort=function() restores=restores+1;return true end}}
+    end
+    a.Providers.IsEnabled=function(_,p) return p~=disabled end
+    a.Providers.EnabledNotSelfManaged=function() return {broken,disabled,managed,good} end
+    a.WoW.Api.InCombatLockdown=function() return false end
+    a.WoW.Api.GetTimePreciseSec=function() return 0 end
+    a.WoW.SortGroupActive=function() return false end
+    a.WoW.Frame.IsForbidden=function() return false end
+    a.Modules.Sorting.Comparer.FriendlySortMode=function() return true end
+    a.Modules.Sorting.Comparer.EnemySortMode=function() return false end
+    a.Modules.Sorting.Secure={}
+    a.Logging.Log.Debug=function() end
+    a.Logging.Log.Error=function() errors=errors+1 end
+    load("FrameSort/Modules/Sorting/SecureNoCombat.lua","FrameSort",a)
+    local m=a.Modules.Sorting.Secure.NoCombat
+    eq(m:TrySort(disabled),false);eq(m:TrySort(managed),false);eq(errors,0)
+    eq(m:TrySort(),true);eq(reads,2);eq(restores,1);eq(errors,2)
+end)
+
 print('Integration contracts: '..count..' passed')

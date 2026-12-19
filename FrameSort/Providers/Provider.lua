@@ -24,6 +24,21 @@ local function ProviderEnabled(provider)
     return not not value
 end
 
+function M:IsEnabled(provider)
+    return ProviderEnabled(provider)
+end
+
+function M:CanRequestSort(provider)
+    if type(provider) ~= "table" or pending[provider] then return false end
+    if ProviderEnabled(provider) then return true end
+    -- Explicit opt-out integrations may need a final restoration pass.
+    if type(provider.RestoreWhenDisabled) == "function" then
+        local ok, restore = pcall(provider.RestoreWhenDisabled, provider)
+        return ok and restore == true
+    end
+    return false
+end
+
 function M:Enabled()
     return fsEnumerable
         :From(self.All)

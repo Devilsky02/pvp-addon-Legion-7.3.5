@@ -63,6 +63,7 @@ local function ScheduleSort(provider)
 end
 
 local function OnProviderRequestedSort(provider, reason)
+    if type(fsProviders.CanRequestSort) == "function" and not fsProviders:CanRequestSort(provider) then return end
     local name = "nil"
     if provider then
         local ok, value = pcall(function() return provider:Name() end)
@@ -212,8 +213,13 @@ function M:AttachProvider(provider)
     if not timerFrame or type(provider) ~= "table" then return false end
     if subscribedProviders[provider] then return true end
     if type(provider.RegisterRequestSortCallback) ~= "function" then return true end
-    subscribedProviders[provider] = true
-    local ok, result = pcall(provider.RegisterRequestSortCallback, provider, OnProviderRequestedSort)
+    local token = {}
+    subscribedProviders[provider] = token
+    local function OnRequest(_, reason)
+        -- Ignore callbacks retained after a failed registration.
+        if subscribedProviders[provider] == token then OnProviderRequestedSort(provider, reason) end
+    end
+    local ok, result = pcall(provider.RegisterRequestSortCallback, provider, OnRequest)
     if not ok or result == false then
         subscribedProviders[provider] = nil
         fsLog:Error("Provider sort callback registration failed: %s", tostring(result))
