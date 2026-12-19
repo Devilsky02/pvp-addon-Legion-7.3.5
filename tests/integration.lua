@@ -7808,4 +7808,34 @@ test('FrameSort inactive dynamic headers cannot trigger secure layout refresh',f
     attrs.DynamicEnabled=false;callback(h);eq(writes,1)
 end)
 
+test('FrameSort incomplete modern namespaces preserve Legion options and addon enable-state fallbacks',function()
+    local oldEnable,oldMenu=GetAddOnEnableState,MenuUtil
+    local legacy,modern=0,0
+    GetAddOnEnableState=function(character,name) eq(character,"Player");eq(name,"ATT");return 2 end
+    MenuUtil={CreateRadioMenu=true}
+    local api={CreateFrame=function() return {} end,C_AddOns={GetAddOnEnableState=true},
+        Settings={RegisterCanvasLayoutCategory=function() modern=modern+1 end},
+        InterfaceOptions_AddCategory=function() legacy=legacy+1 end,
+        C_TooltipInfo={GetUnit=function() end},Enum={},
+        EditModeManagerFrame={UseRaidStylePartyFrames=true,GetSettingValue=true},EventRegistry={}}
+    local a={WoW={Api=api}}
+    load("FrameSort/WoW/Shims.lua","FrameSort",a)
+    load("FrameSort/WoW/Capabilities.lua","FrameSort",a)
+    eq(api.GetAddOnEnableState("ATT","Player"),2)
+    local cap=a.WoW.Capabilities
+    eq(cap.HasModernDropdown(),false);eq(cap.HasC_TooltipInfo(),false);eq(cap.HasEditMode(),false)
+    api.Enum.TooltipDataLineType={None=0};eq(cap.HasC_TooltipInfo(),true)
+    local root,child={name="Root"},{name="Child"}
+    local add,sub=aceSlice("FrameSort/Configuration/Options.lua","local function HasModernSettings()","function fsConfig:RegisterConfigurationChangedCallback(",
+        "local wow=...;local fsLog={Critical=function() error('unexpected registration failure') end}",
+        "return AddCategory,AddSubCategory",api)
+    eq(add(root),root);sub(root,child);eq(legacy,2);eq(modern,0)
+    api.Settings.RegisterCanvasLayoutCategory=function() modern=modern+1;return root end
+    api.Settings.RegisterAddOnCategory=function(category) eq(category,root);modern=modern+1 end
+    api.Settings.RegisterCanvasLayoutSubcategory=function(category,panel) eq(category,root);eq(panel,child);modern=modern+1 end
+    api.Settings.OpenToCategory=function() end
+    eq(add(root),root);sub(root,child);eq(legacy,2);eq(modern,3)
+    GetAddOnEnableState,MenuUtil=oldEnable,oldMenu
+end)
+
 print('Integration contracts: '..count..' passed')

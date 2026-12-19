@@ -13,13 +13,23 @@ fsConfig.HorizontalSpacing = 50
 fsConfig.TextMaxWidth = 600
 fsConfig.DiscordUrl = "https://discord.gg/bF3XkyuU3E"
 
+-- A partial modern Settings namespace must not disable Legion's native
+-- InterfaceOptions registration and navigation.
+local function HasModernSettings()
+    local settings=wow.Settings
+    return type(settings)=="table" and type(settings.RegisterCanvasLayoutCategory)=="function"
+        and type(settings.RegisterAddOnCategory)=="function"
+        and type(settings.RegisterCanvasLayoutSubcategory)=="function"
+        and type(settings.OpenToCategory)=="function"
+end
+
 local function AddCategory(panel)
-    if wow.Settings and wow.Settings.RegisterCanvasLayoutCategory then
+    if HasModernSettings() then
         local category = wow.Settings.RegisterCanvasLayoutCategory(panel, panel.name)
         wow.Settings.RegisterAddOnCategory(category)
 
         return category
-    elseif wow.InterfaceOptions_AddCategory then
+    elseif type(wow.InterfaceOptions_AddCategory) == "function" then
         wow.InterfaceOptions_AddCategory(panel)
 
         return panel
@@ -31,10 +41,10 @@ local function AddCategory(panel)
 end
 
 local function AddSubCategory(parentCategory, panel)
-    if wow.Settings and wow.Settings.RegisterCanvasLayoutCategory then
+    if HasModernSettings() then
         assert(parentCategory)
         wow.Settings.RegisterCanvasLayoutSubcategory(parentCategory, panel, panel.name)
-    elseif wow.InterfaceOptions_AddCategory then
+    elseif type(wow.InterfaceOptions_AddCategory) == "function" then
         wow.InterfaceOptions_AddCategory(panel)
     else
         fsLog:Critical("Unable to add options sub category.")
@@ -244,7 +254,7 @@ function fsConfig:Init()
             return
         end
         if wow.InCombatLockdown() then fsLog:NotifyCombatLockdown(); return end
-        if wow.Settings and wow.Settings.RegisterCanvasLayoutCategory then
+        if HasModernSettings() then
             assert(category)
 
             if not wow.InCombatLockdown() or capabilities.CanOpenOptionsDuringCombat() then
@@ -252,7 +262,7 @@ function fsConfig:Init()
             else
                 fsLog:NotifyCombatLockdown()
             end
-        elseif wow.InterfaceOptionsFrame_OpenToCategory then
+        elseif type(wow.InterfaceOptionsFrame_OpenToCategory) == "function" then
             -- workaround the classic bug where the first call opens the Game interface
             -- and a second call is required
             wow.InterfaceOptionsFrame_OpenToCategory(panel)
