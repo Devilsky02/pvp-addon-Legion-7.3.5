@@ -7757,4 +7757,55 @@ test('FrameSort Runner defers nested API runs and releases both cache scopes aft
     eq(passes,3);eq(layouts,3);eq(targets,2);eq(prepares,2);eq(errors,2)
 end)
 
+test('FrameSort Blizzard coalesces CVar bursts and rejects deferred events from a previous world',function()
+    local queued,timers={},{}
+    local notices,containerChanges=0,0
+    local arena=true
+    local a=providerFixture()
+    a.WoW.Events.CVAR_UPDATE="cvar";a.WoW.Events.PLAYER_ENTERING_WORLD="world";a.WoW.Events.START_TIMER="timer"
+    a.WoW.WowEx.IsInstanceArena=function() return arena end
+    a.Scheduling.Scheduler={RunNextFrame=function(_,fn) queued[#queued+1]=fn end,
+        RunAfter=function(_,delay,fn) timers[#timers+1]={delay=delay,fn=fn} end}
+    load("FrameSort/Providers/Blizzard.lua","FrameSort",a)
+    local p=a.Providers.Blizzard
+    p:RegisterRequestSortCallback(function() notices=notices+1 end)
+    p:RegisterContainersChangedCallback(function() containerChanges=containerChanges+1 end)
+    for i=1,20 do p:ProcessEvent("cvar","raidOptionDisplayPets") end
+    p:ProcessEvent("cvar","unrelated")
+    eq(#queued,1);eq(notices,0)
+    queued[1]();eq(notices,1)
+    p:ProcessEvent("cvar","activeCUFProfile")
+    eq(containerChanges,1);eq(#queued,2)
+    p:ProcessEvent("timer",TIMER_TYPE_PVP or 1,30)
+    eq(#timers,1);eq(timers[1].delay,30)
+    p:ProcessEvent("world")
+    p:ProcessEvent("cvar","raidOptionDisplayPets")
+    eq(#queued,3)
+    queued[2]();timers[1].fn();eq(notices,1)
+    queued[3]();eq(notices,2)
+    p:ProcessEvent("timer",TIMER_TYPE_PVP or 1,15)
+    p:ProcessEvent("timer",TIMER_TYPE_PVP or 1,10)
+    timers[2].fn();eq(notices,2)
+    timers[3].fn();eq(notices,3)
+    arena=false;p:ProcessEvent("timer",TIMER_TYPE_PVP or 1,10);eq(#timers,3)
+end)
+
+test('FrameSort inactive dynamic headers cannot trigger secure layout refresh',function()
+    local source=read("FrameSort/Modules/Sorting/SecureDynamic.lua")
+    local body=assert(source:match("local Initial = %[%=%[(.-)%]%=%]"))
+    local attrs,writes={},0
+    local manager={GetAttribute=function(_,k) return attrs[k] end,
+        SetAttribute=function(_,k,v) eq(k,"state-framesort-run");eq(v,"dirty");writes=writes+1 end}
+    local noop=function() end
+    local h={attrs={},SetWidth=noop,SetHeight=noop,EnableMouse=noop}
+    function h:SetAttribute(k,v) self.attrs[k]=v end
+    function h:GetAttribute(k) return self.attrs[k] end
+    assert(loadstring("local self,Manager=...\n"..body))(h,manager)
+    local callback=assert(loadstring("local self=...\n"..h.attrs.refreshUnitChange))
+    callback(h);eq(writes,0)
+    attrs.DynamicEnabled=true;attrs.Busy=true;callback(h);eq(writes,0)
+    attrs.Busy=false;callback(h);eq(writes,1)
+    attrs.DynamicEnabled=false;callback(h);eq(writes,1)
+end)
+
 print('Integration contracts: '..count..' passed')
