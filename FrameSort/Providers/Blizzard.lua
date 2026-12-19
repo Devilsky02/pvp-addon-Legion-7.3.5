@@ -66,13 +66,13 @@ end
 local function OnRaidContainerSizeChanged()
     RequestUpdateContainers()
 
-    if addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure then
+    if (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Secure then
         RequestSort("CompactRaidFrameContainer_OnSizeChanged hook")
     end
 end
 
 local function OnRaidLayoutFrames()
-    if addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Secure then
+    if (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Secure then
         -- only fire if we are using secure mode, otherwise we can end up in an infinite loop
         -- i.e. in traditional: layout frames -> request sort -> setflowfunc -> layout frames -> repeat
         RequestSort("CompactRaidFrameContainer_LayoutFrames hook")

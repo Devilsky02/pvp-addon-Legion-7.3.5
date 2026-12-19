@@ -613,7 +613,7 @@ end
 ---@return boolean? reverse whether the sorting is reversed.
 function M:EnemySortMode()
     -- Traditional sorts only Blizzard friendly containers; do not predict an enemy order it cannot apply.
-    if addon.DB.Options.Sorting.Method == fsConfig.SortingMethod.Traditional then return false, nil, false end
+    if (addon.ActiveSortingMethod or addon.DB.Options.Sorting.Method) == fsConfig.SortingMethod.Traditional then return false, nil, false end
     if wowEx.IsInstanceArena() then
         local config = addon.DB.Options.Sorting.EnemyArena
         return config.Enabled, config.GroupSortMode, config.Reverse
