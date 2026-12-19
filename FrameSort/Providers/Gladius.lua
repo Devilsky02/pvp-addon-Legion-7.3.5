@@ -139,8 +139,8 @@ function M:Containers()
                 Vertical = fsLuaEx:SafeGet(profile, { "bottomMargin" }) or 20,
             }
         end,
-        PostSort = function()
-            if not GladiusButtonBackground then
+        PostSort = function(_, layout)
+            if not layout or not GladiusButtonBackground then
                 return
             end
 
@@ -159,7 +159,9 @@ function M:Containers()
 
             -- refer to Gladius.lua:632
             local padding = fsLuaEx:SafeGet(Gladius, { "db", "backgroundPadding" }) or 0
-            GladiusButtonBackground:SetPoint("TOPLEFT", topFrame, -padding + left, padding)
+            layout:ApplyDecorationAnchors(GladiusButtonBackground, {
+                TOPLEFT = {"TOPLEFT", topFrame, "TOPLEFT", -padding + left, padding},
+            })
         end,
     }
 

@@ -19,6 +19,7 @@ addon.Modules.Sorting.Secure.NoCombat = M
 local owned = setmetatable({}, { __mode = "k" })
 local activeContainer, activeProvider
 local ownedHeaders = setmetatable({}, { __mode = "k" })
+local ownedDecorations = setmetatable({}, { __mode = "k" })
 
 local function ProviderDisabled(provider)
     if not provider or type(provider.RestoreWhenDisabled) ~= "function" then return false end
@@ -40,10 +41,118 @@ end
 local function SamePoints(a, b)
     if #a ~= #b then return false end
     for i = 1, #a do
-        for j = 1, 5 do if a[i][j] ~= b[i][j] then return false end end
+        for j = 1, 5 do
+            local x, y = a[i][j], b[i][j]
+            if j >= 4 and type(x) == "number" and type(y) == "number" then
+                if x ~= x or y ~= y or math.abs(x) == math.huge or math.abs(y) == math.huge
+                    or math.abs(x - y) > 0.01 then return false end
+            elseif x ~= y then return false end
+        end
     end
     return true
 end
+local function DecorationState(frame, kind)
+    if kind == "shown" then return not not frame:IsShown() end
+    return Points(frame)
+end
+
+local function SameDecoration(kind, a, b)
+    if kind == "shown" then return a == b end
+    return SamePoints(a, b)
+end
+
+local function WriteDecoration(frame, kind, state)
+    if kind == "shown" then
+        if state then frame:Show() else frame:Hide() end
+        return
+    end
+    frame:ClearAllPoints()
+    for _, point in ipairs(state) do frame:SetPoint(unpack(point, 1, 5)) end
+end
+
+local function DecorationParent(frame)
+    return frame.GetParent and frame:GetParent()
+end
+
+local function ApplyDecoration(frame, kind, state)
+    if not activeContainer or not activeProvider or wow.InCombatLockdown() or not frame
+        or fsFrame:IsForbidden(frame) then return false end
+    local ok, current = pcall(DecorationState, frame, kind)
+    if not ok then return false end
+    local parent = DecorationParent(frame)
+    local previous = ownedDecorations[frame]
+    if previous and (previous.kind ~= kind or previous.parent ~= parent
+        or not SameDecoration(kind, previous.applied, current)) then
+        previous = nil
+        ownedDecorations[frame] = nil
+    end
+    if previous and (previous.provider ~= activeProvider or previous.owner ~= activeContainer.Frame) then
+        return false
+    end
+    if SameDecoration(kind, current, state) then return false end
+    local entry = previous or { original = current, parent = parent, kind = kind,
+        provider = activeProvider, owner = activeContainer.Frame, type = activeContainer.Type }
+    local wrote, err = pcall(WriteDecoration, frame, kind, state)
+    if not wrote then
+        local rolled = pcall(WriteDecoration, frame, kind, current)
+        if not rolled then ownedDecorations[frame] = nil end
+        fsLog:Error("Unable to apply provider decoration: %s", tostring(err))
+        return false
+    end
+    entry.applied = DecorationState(frame, kind)
+    entry.type = activeContainer.Type
+    ownedDecorations[frame] = entry
+    return true
+end
+
+-- Replace only the requested anchor points; retain all other native anchors.
+function M:ApplyDecorationAnchors(frame, replacements)
+    if not frame or wow.InCombatLockdown() or fsFrame:IsForbidden(frame) then return false end
+    local ok, current = pcall(Points, frame)
+    if not ok then return false end
+    local points, used = {}, {}
+    for _, point in ipairs(current) do
+        local replacement = replacements[point[1]]
+        points[#points + 1] = replacement or point
+        used[point[1]] = true
+    end
+    -- Explicit order keeps multi-point writes reproducible.
+    for _, key in ipairs({"TOPLEFT", "BOTTOMRIGHT"}) do
+        if replacements[key] and not used[key] then points[#points + 1] = replacements[key] end
+    end
+    return ApplyDecoration(frame, "anchors", points)
+end
+
+function M:HideDecoration(frame)
+    return ApplyDecoration(frame, "shown", false)
+end
+
+local function RestoreDecorations(provider, friendlyEnabled, enemyEnabled)
+    local changed = false
+    for frame, entry in pairs(ownedDecorations) do
+        if ShouldRestore(entry, provider, friendlyEnabled, enemyEnabled)
+            and not fsFrame:IsForbidden(frame) then
+            local readable, current = pcall(DecorationState, frame, entry.kind)
+            if readable then
+                if DecorationParent(frame) ~= entry.parent or not SameDecoration(entry.kind, current, entry.applied) then
+                    ownedDecorations[frame] = nil
+                else
+                    local ok, err = pcall(WriteDecoration, frame, entry.kind, entry.original)
+                    if ok then
+                        ownedDecorations[frame] = nil
+                        changed = true
+                    else
+                        local rolled = pcall(WriteDecoration, frame, entry.kind, current)
+                        if not rolled then ownedDecorations[frame] = nil end
+                        fsLog:Error("Unable to restore provider decoration: %s", tostring(err))
+                    end
+                end
+            end
+        end
+    end
+    return changed
+end
+
 local function Remember(frame, original)
     if not activeContainer or activeContainer.RestoreSort then return end
     local owner = activeContainer.Frame
@@ -108,14 +217,20 @@ local function RestoreAnchors(provider, friendlyEnabled, enemyEnabled)
         if ShouldRestore(saved, provider, friendlyEnabled, enemyEnabled) then
             -- If even one frame has been reparented/repositioned by its owner, the
             -- old chain may no longer be safe. Leave that new layout alone.
-            local valid = not fsFrame:IsForbidden(owner)
+            local inaccessible = fsFrame:IsForbidden(owner)
+            local foreign = false
             local entries = {}
             for frame, entry in pairs(saved.frames) do
-                if fsFrame:IsForbidden(frame) or (frame.GetParent and frame:GetParent()) ~= entry.parent
-                    or not SamePoints(Points(frame), entry.applied) then valid = false; break end
+                if fsFrame:IsForbidden(frame) then inaccessible = true; break end
+                local ok, current = pcall(Points, frame)
+                if not ok then inaccessible = true; break end
+                if (frame.GetParent and frame:GetParent()) ~= entry.parent
+                    or not SamePoints(current, entry.applied) then foreign = true; break end
                 entries[#entries + 1] = {frame = frame, entry = entry}
             end
-            if valid and #entries > 0 then
+            if foreign then
+                owned[owner] = nil
+            elseif not inaccessible and #entries > 0 then
                 local function Apply(key)
                     for _, item in ipairs(entries) do item.frame:ClearAllPoints() end
                     for _, item in ipairs(entries) do
@@ -123,13 +238,15 @@ local function RestoreAnchors(provider, friendlyEnabled, enemyEnabled)
                     end
                 end
                 local ok, err = pcall(Apply, "original")
-                if ok then changed = true
+                if ok then
+                    changed = true
+                    owned[owner] = nil
                 else
-                    pcall(Apply, "applied")
+                    local rolled = pcall(Apply, "applied")
+                    if not rolled then owned[owner] = nil end
                     fsLog:Error("Unable to restore frame anchors: %s", tostring(err))
                 end
             end
-            owned[owner] = nil
         end
     end
     return changed
@@ -987,7 +1104,7 @@ local function TrySortContainer(container)
     end
 
     if sorted and container.PostSort then
-        container:PostSort()
+        container:PostSort(M)
     end
 
     return sorted, frames
@@ -1144,6 +1261,7 @@ function M:TrySort(provider)
     -- independently of the currently enumerated containers.
     local friendlyOwnedElsewhere = friendlyEnabled or addon.WoW.SortGroupActive()
     sorted = RestoreAnchors(provider, friendlyOwnedElsewhere, enemyEnabled)
+    sorted = RestoreDecorations(provider, friendlyOwnedElsewhere, enemyEnabled) or sorted
     sorted = RestoreNameLists(provider, friendlyOwnedElsewhere, enemyEnabled) or sorted
     if not enemyEnabled then
         sorted = ClearSorting(providers, friendlyOwnedElsewhere, enemyEnabled) or sorted
