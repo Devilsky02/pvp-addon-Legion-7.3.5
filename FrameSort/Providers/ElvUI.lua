@@ -68,6 +68,12 @@ function M:Enabled()
     return ElvUiEnabled() and IntegrationEnabled()
 end
 
+-- Unlike a hidden frame, an explicitly disabled integration must release
+-- layout ownership even when global sorting remains enabled.
+function M:RestoreWhenDisabled()
+    return ElvUiEnabled() and not IntegrationEnabled()
+end
+
 function M:RegisterRequestSortCallback(callback)
     if type(callback) ~= "function" then
         fsLog:Bug("ElvUI:RegisterRequestSortCallback() - callback must be a function.")
@@ -303,7 +309,9 @@ function M:Init()
                         return E.db.FrameSort.Enabled
                     end,
                     set = function(_, value)
+                        if E.db.FrameSort.Enabled == value then return end
                         E.db.FrameSort.Enabled = value
+                        RequestSort("ElvUI integration changed")
                     end,
                 },
             },

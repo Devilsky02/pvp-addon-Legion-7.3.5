@@ -1555,6 +1555,12 @@ test('FrameSort ElvUI LoadUnits does not duplicate hooks or notify stale frames'
     stale.hooks.OnEvent[1](stale,"GROUP_ROSTER_UPDATE");eq(sorts,0)
     ElvUF_PartyGroup1.hooks.OnEvent[1](ElvUF_PartyGroup1,"GROUP_ROSTER_UPDATE");eq(sorts,1)
     parent.hooks.OnShow[1](parent);eq(sorts,2);eq(#parent.hooks.OnShow,1)
+    E.Options={args={}};plugin.InsertOptions()
+    local toggle=E.Options.args.FrameSort.args.Enabled
+    toggle.set(nil,false);eq(sorts,3);eq(p:Enabled(),false);eq(p:RestoreWhenDisabled(),true)
+    toggle.set(nil,false);eq(sorts,3)
+    ElvUF_PartyGroup1.hooks.OnEvent[1](ElvUF_PartyGroup1,"GROUP_ROSTER_UPDATE");eq(sorts,3)
+    toggle.set(nil,true);eq(sorts,4);eq(p:Enabled(),true);eq(p:RestoreWhenDisabled(),false)
     ElvUI,ElvUF_PartyGroup1,ElvUF_Arena1=oldElv,oldParty,oldArena
 end)
 
@@ -6847,6 +6853,72 @@ test('FrameSort Cell raid headers and SUF party fallback track independent lifec
     SUFHeaderparty=failing;suf:ProcessEvent("roles");eq(sufCalls,6)
     SUFHeaderarena=nil;suf:ProcessEvent("opponent");eq(sufCalls,7)
     for _,key in ipairs(keys) do _G[key]=saved[key] end
+end)
+
+test('FrameSort name list restoration preserves nil, foreign layout and disabled provider ownership',function()
+    local a=providerFixture()
+    local enabled,enemy,locked,sortGroup=true,true,false,false
+    local disabled=false
+    local names={player="Player",party1="Ally"}
+    local function header(attrs)
+        local f={attrs=attrs,writes=0}
+        function f:GetAttribute(k) return self.attrs[k] end
+        function f:SetAttribute(k,v)
+            assert(not locked,"protected mutation")
+            if self.fail==k then error("injected restore failure") end
+            self.attrs[k]=v;self.writes=self.writes+1
+        end
+        function f:IsVisible() return true end
+        function f:GetName() return "TestHeader" end
+        return f
+    end
+    local frame=header({groupFilter="1,2",nameList="Original"})
+    local p={}
+    function p:Name() return "TestProvider" end
+    function p:RestoreWhenDisabled() return disabled end
+    function p:Containers() return {{Frame=frame,Type=2,LayoutType=3}} end
+    a.Providers.EnabledNotSelfManaged=function() return disabled and {} or {p} end
+    a.WoW.Frame.LayoutType.NameList=3
+    a.WoW.Frame.IsForbidden=function(_,f) return f.forbidden end
+    a.WoW.Unit={FriendlyUnits=function() return {"player","party1"} end,ArenaUnits=function() return {} end,
+        IsRaidTarget=function() return false end,IsPet=function() return false end}
+    a.WoW.Api.InCombatLockdown=function() return locked end
+    a.WoW.Api.UnitExists=function() return true end
+    a.WoW.Api.GetUnitName=function(u) return names[u] end
+    a.WoW.Api.issecretvalue=function() return false end
+    a.WoW.Api.GetTimePreciseSec=function() return 0 end
+    a.WoW.SortGroupActive=function() return sortGroup end
+    a.Logging.Log.Debug=function() end
+    a.Modules.Sorting.Comparer.FriendlySortMode=function() return enabled end
+    a.Modules.Sorting.Comparer.EnemySortMode=function() return enemy end
+    a.Modules.Sorting.SortedUnits={Sort=function(_,units) return units end}
+    a.Modules.Sorting.Secure={}
+    load("FrameSort/Modules/Sorting/SecureNoCombat.lua","FrameSort",a)
+    local m=a.Modules.Sorting.Secure.NoCombat
+    eq(m:TrySort(),true);eq(frame.attrs.sortMethod,"NAMELIST");eq(frame.attrs.nameList,"Player,Ally")
+    local writes=frame.writes;m:TrySort();eq(frame.writes,writes);eq(frame.attrs.FrameSortPreviousNameList,"Original")
+    enabled=false;eq(m:TrySort(),true)
+    eq(frame.attrs.sortMethod,nil);eq(frame.attrs.nameList,"Original");eq(frame.attrs.groupFilter,"1,2")
+    eq(frame.attrs.FrameSortHasSorted,nil)
+    enabled=true;m:TrySort()
+    local old=frame;frame=header({sortMethod="NAME",groupFilter="3"})
+    m:TrySort()
+    disabled=true;locked=true;eq(m:TrySort(p),false);eq(old.attrs.sortMethod,"NAMELIST")
+    locked=false;sortGroup=true;m:TrySort();eq(old.attrs.sortMethod,"NAMELIST")
+    sortGroup=false;eq(m:TrySort(),true)
+    eq(old.attrs.sortMethod,nil);eq(old.attrs.groupFilter,"1,2")
+    eq(frame.attrs.sortMethod,"NAME");eq(frame.attrs.groupFilter,"3");eq(frame.attrs.nameList,nil)
+    disabled=false;m:TrySort();frame.attrs.nameList="Foreign"
+    disabled=true;eq(m:TrySort(p),false);eq(frame.attrs.nameList,"Foreign")
+    eq(frame.attrs.FrameSortHasSorted,nil)
+    disabled=false;frame=header({sortMethod="INDEX",nameList="Native"})
+    m:TrySort();disabled=true;frame.fail="sortMethod"
+    eq(m:TrySort(),false);eq(frame.attrs.nameList,"Native");eq(frame.attrs.FrameSortHasSorted,true)
+    frame.fail=nil;eq(m:TrySort(),true);eq(frame.attrs.sortMethod,"INDEX");eq(frame.attrs.FrameSortHasSorted,nil)
+    disabled=false;frame=header({sortMethod="INDEX",groupFilter="2",nameList="Initial"})
+    frame.fail="sortMethod";eq(m:TrySort(),false);eq(frame.attrs.groupFilter,nil)
+    frame.fail=nil;eq(m:TrySort(),true)
+    disabled=true;eq(m:TrySort(),true);eq(frame.attrs.groupFilter,"2");eq(frame.attrs.sortMethod,"INDEX")
 end)
 
 print('Integration contracts: '..count..' passed')
