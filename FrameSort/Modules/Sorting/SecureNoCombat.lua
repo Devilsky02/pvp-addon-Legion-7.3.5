@@ -226,7 +226,7 @@ function M:AdoptDynamicAnchors(root, provider, container)
                     local oldRP=f:GetAttribute("FSCombatOldRelPoint")
                     local oldX,oldY=f:GetAttribute("FSCombatOldX"),f:GetAttribute("FSCombatOldY")
                     local applied=Points(f)
-                    local want={{"TOPLEFT",parent,"BOTTOMLEFT",f:GetAttribute("FSCombatAppliedX"),f:GetAttribute("FSCombatAppliedY")}}
+                    local want={{f:GetAttribute("FSCombatAppliedPoint") or "TOPLEFT",parent,"BOTTOMLEFT",f:GetAttribute("FSCombatAppliedX"),f:GetAttribute("FSCombatAppliedY")}}
                     if f:GetParent()==parent and f:GetAttribute("FSCombatParent")==parent:GetName() and SamePoints(applied,want)
                        and oldPoint and oldRP and type(oldX)=="number" and type(oldY)=="number"
                        and (rel=="$screen" or oldRelative and not fsFrame:IsForbidden(oldRelative) and (oldRelative==parent or oldRelative:GetParent()==parent)) then
@@ -239,7 +239,7 @@ function M:AdoptDynamicAnchors(root, provider, container)
                     end
                     -- Once adopted (or proved foreign), release the ownership
                     -- marker first. Residual metadata is inert without it.
-                    for _,key in ipairs({"FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedX","FSCombatAppliedY"}) do f:SetAttribute(key,nil) end
+                    for _,key in ipairs({"FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedPoint","FSCombatAppliedX","FSCombatAppliedY"}) do f:SetAttribute(key,nil) end
         end
     end
     return true

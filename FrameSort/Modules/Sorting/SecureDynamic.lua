@@ -302,7 +302,12 @@ local Run = [=[
     for _,p in ipairs(plans) do
         if p.Move then
             local e=p.Entry; local f=e.Frame
-            if not f:GetAttribute("FSCombatMoved") or e.Point~="TOPLEFT" or e.Rel~="$parent" or e.RelPoint~="BOTTOMLEFT" or e.DX~=f:GetAttribute("FSCombatAppliedX") or e.DY~=f:GetAttribute("FSCombatAppliedY") or f:GetAttribute("FSCombatParent")~=e.Parent:GetName() then
+            local ax,ay=f:GetAttribute("FSCombatAppliedX"),f:GetAttribute("FSCombatAppliedY")
+            local ap=f:GetAttribute("FSCombatAppliedPoint") or "TOPLEFT"
+            local owned=f:GetAttribute("FSCombatMoved") and e.Point==ap and e.Rel=="$parent" and e.RelPoint=="BOTTOMLEFT"
+                and type(ax)=="number" and type(ay)=="number" and math.abs(e.DX-ax)<=0.01 and math.abs(e.DY-ay)<=0.01
+                and f:GetAttribute("FSCombatParent")==e.Parent:GetName()
+            if not owned then
                 f:SetAttribute("FSCombatOldPoint",e.Point)
                 f:SetAttribute("FSCombatOldRel",e.Rel)
                 f:SetAttribute("FSCombatOldRelPoint",e.RelPoint)
@@ -310,8 +315,9 @@ local Run = [=[
             end
             f:SetAttribute("FSCombatParent",e.Parent:GetName())
             f:SetAttribute("FSCombatMoved",true)
-            f:SetAttribute("FSCombatAppliedX",p.Slot.X-p.Slot.PX)
-            f:SetAttribute("FSCombatAppliedY",p.Slot.Y-p.Slot.PY)
+            f:SetAttribute("FSCombatAppliedPoint",p.NewPoint)
+            f:SetAttribute("FSCombatAppliedX",p.NewX)
+            f:SetAttribute("FSCombatAppliedY",p.NewY)
             self:SetAttribute("DynamicMoved",true)
         end
     end
@@ -412,15 +418,18 @@ function M:Disarm()
                 and activeRoot:GetAttribute("nameList")==manager:GetAttribute("DynamicNativeNames") then
                 if manager:GetAttribute("DynamicHeaderExpanded") and activeRoot:GetAttribute("groupFilter")=="1,2,3,4,5,6,7,8" then
                     activeRoot:SetAttribute("groupFilter",nil)
+                    if activeRoot:GetAttribute("groupFilter")~=nil then return false end
                 elseif activeRoot:GetAttribute("groupFilter")==nil then
-                    activeRoot:SetAttribute("FSCombatRefresh",(activeRoot:GetAttribute("FSCombatRefresh") or 0)+1)
+                    local refresh=(activeRoot:GetAttribute("FSCombatRefresh") or 0)+1
+                    activeRoot:SetAttribute("FSCombatRefresh",refresh)
+                    if activeRoot:GetAttribute("FSCombatRefresh")~=refresh then return false end
                 end
             end
             -- These belong to our anchor journal, not the provider's native layout.
             for _,f in ipairs({activeRoot:GetChildren()}) do
                 if addon.WoW.Frame:IsForbidden(f) then return false end
                 if f.GetAttribute and f:GetAttribute("FSCombatMoved") then
-                    for _,k in ipairs({"FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedX","FSCombatAppliedY"}) do f:SetAttribute(k,nil) end
+                    for _,k in ipairs({"FSCombatMoved","FSCombatParent","FSCombatOldPoint","FSCombatOldRel","FSCombatOldRelPoint","FSCombatOldX","FSCombatOldY","FSCombatAppliedPoint","FSCombatAppliedX","FSCombatAppliedY"}) do f:SetAttribute(k,nil) end
                 end
             end
         elseif moved then
