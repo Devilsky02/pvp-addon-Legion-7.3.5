@@ -273,18 +273,55 @@ local OnState = [=[
 ]=]
 
 local DirtyUnit = [=[
-    if name == "unit" and not control:GetAttribute("Busy") then
-        control:SetAttribute("state-framesort-run", "dirty")
+    if name ~= "unit" or control:GetAttribute("Busy") then return end
+    local member=false
+    for i=1,(control:GetAttribute("FriendlyCount") or 0) do
+        if control:GetFrameRef("FriendlyFrame"..i)==self then member=true end
     end
+    for i=1,(control:GetAttribute("EnemyCount") or 0) do
+        if control:GetFrameRef("EnemyFrame"..i)==self then member=true end
+    end
+    if control:GetAttribute("DynamicEnabled") then
+        for i=1,(control:GetAttribute("DynamicWatchCount") or 0) do
+            if control:GetFrameRef("DynamicWatch"..i)==self then member=true end
+        end
+    end
+    local arenaMember=false
+    if control:GetAttribute("ArenaDynamicEnabled") then
+        for i=1,3 do
+            if control:GetFrameRef("ArenaDynamicFrame"..i)==self then arenaMember=true end
+        end
+    end
+    if not member and not arenaMember then return end
+    control:SetAttribute("state-framesort-run", "dirty")
 ]=]
 local DirtyVisibility = [=[
+    local member=false
+    for i=1,(control:GetAttribute("FriendlyCount") or 0) do
+        if control:GetFrameRef("FriendlyFrame"..i)==self then member=true end
+    end
+    for i=1,(control:GetAttribute("EnemyCount") or 0) do
+        if control:GetFrameRef("EnemyFrame"..i)==self then member=true end
+    end
+    if control:GetAttribute("DynamicEnabled") then
+        for i=1,(control:GetAttribute("DynamicWatchCount") or 0) do
+            if control:GetFrameRef("DynamicWatch"..i)==self then member=true end
+        end
+    end
+    local arenaMember=false
+    if control:GetAttribute("ArenaDynamicEnabled") then
+        for i=1,3 do
+            if control:GetFrameRef("ArenaDynamicFrame"..i)==self then arenaMember=true end
+        end
+    end
+    if not member and not arenaMember then return end
     -- A visibility change must never start a second journal over a failed move.
     if control:GetAttribute("JournalPending") then
         control:SetAttribute("state-framesort-run", "dirty")
         return
     end
     if not control:GetAttribute("Busy") and not control:GetAttribute("RecoveryBlocked") then
-        if control:GetAttribute("ArenaDynamicEnabled") and strmatch(self:GetName() or "", "^sArenaEnemyFrame%d+$") and SecureCmdOptionParse("[combat] combat; peace")=="combat" then
+        if arenaMember and SecureCmdOptionParse("[combat] combat; peace")=="combat" then
             -- Native OnShow/OnHide runs after visibility changes. Keep secure
             -- enemy target buttons aligned immediately, not one tick later.
             control:SetAttribute("Busy", true)
@@ -484,9 +521,18 @@ function M:Disarm()
         local b=entry.Button
         if frameUtil:IsForbidden(b) then
             remaining[#remaining+1] = entry
-        elseif b:GetAttribute("FSRecoveryDisabled") then
-            if b:GetAttribute("type")==nil then b:SetAttribute("type",entry.Type) end
-            b:SetAttribute("FSRecoveryDisabled",nil)
+        else
+            local ok, err = pcall(function()
+                if b:GetAttribute("FSRecoveryDisabled") then
+                    if b:GetAttribute("type")==nil then b:SetAttribute("type",entry.Type) end
+                    b:SetAttribute("FSRecoveryDisabled",nil)
+                    if b:GetAttribute("FSRecoveryDisabled") then error("recovery marker remains") end
+                end
+            end)
+            if not ok then
+                remaining[#remaining+1] = entry
+                log:Error("Secure target recovery failed: %s", tostring(err))
+            end
         end
     end
     recoveryButtons=remaining
@@ -500,6 +546,9 @@ function M:Disarm()
     Set("FriendlyCount", 0)
     Set("EnemyCount", 0)
     Set("ArenaDynamicEnabled", false)
+    Set("DynamicWatchCount", 0)
+    Set("FriendlyRecoveryButtonCount", 0)
+    Set("EnemyRecoveryButtonCount", 0)
     Set("Busy", false)
     prepared.Friendly, prepared.Enemy = 0, 0
     return true
@@ -512,7 +561,8 @@ function M:Prepare()
     if not addon.Modules.Macro:IsReadyForCombat() then return false end
     local targeting=addon.Modules.Targeting
     for _,side in ipairs({"Friendly","Enemy"}) do
-        local getter=side=="Friendly" and targeting.CombatButtons or targeting.CombatEnemyButtons
+        local getter
+        if side=="Friendly" then getter=targeting.CombatButtons else getter=targeting.CombatEnemyButtons end
         local count=0
         if type(getter)=="function" then
             for _,b in ipairs(getter(targeting)) do
@@ -540,9 +590,16 @@ function M:Prepare()
         dynamicReady = ok and result
         if dynamicReady then
             local watchOK, watchError = pcall(function()
-                for _,f in ipairs(sortedFrames:FriendlyFrames(true)) do if not Watch(f) then error("frame wrapper unavailable") end end
+                local frames = sortedFrames:FriendlyFrames(true)
+                if #frames > 40 then error("too many watched frames") end
+                for i,f in ipairs(frames) do
+                    if not Watch(f) then error("frame wrapper unavailable") end
+                    wow.SecureHandlerSetFrameRef(manager,"DynamicWatch"..i,f)
+                end
+                Set("DynamicWatchCount", #frames)
             end)
             if not watchOK then
+                Set("DynamicWatchCount", 0)
                 dynamic:Disarm(); dynamicReady = false
                 log:Error("SecureDynamic frame watch failed: %s", tostring(watchError))
             end
