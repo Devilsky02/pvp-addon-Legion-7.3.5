@@ -6991,6 +6991,19 @@ test('FrameSort provider decorations restore native anchors and visibility witho
     enemy=false;m:TrySort();eq(border.points[1][4],99);eq(title.shown,true)
     enemy=true;m:TrySort();border.forbidden=true;enemy=false;m:TrySort()
     border.forbidden=false;eq(m:TrySort(),true);eq(border.points[1][4],99)
+
+    -- Different providers (and sides) can share UIParent as their root.
+    -- A friendly sort must not overwrite the enemy provider's journal.
+    local f1=frame("party1",{{"CENTER",root,"CENTER",300,0}})
+    local f2=frame("party2",{{"CENTER",root,"CENTER",400,0}})
+    local p2={}
+    function p2:Name() return "FriendlySharedRoot" end
+    function p2:Containers() return {{Frame=root,Type=2,LayoutType=1,Frames=function() return {f1,f2} end}} end
+    a.Providers.EnabledNotSelfManaged=function() return {p,p2} end
+    enemy=true;friend=true;eq(m:TrySort(),true)
+    eq(first.points[1][4],0);eq(f1.points[1][4],0)
+    enemy=false;eq(m:TrySort(),true);eq(first.points[1][4],100);eq(f1.points[1][4],0)
+    friend=false;eq(m:TrySort(),true);eq(f1.points[1][4],300);eq(f2.points[1][4],400)
 end)
 
 print('Integration contracts: '..count..' passed')

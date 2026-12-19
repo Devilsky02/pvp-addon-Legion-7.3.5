@@ -153,15 +153,24 @@ local function RestoreDecorations(provider, friendlyEnabled, enemyEnabled)
     return changed
 end
 
+-- Providers can share UIParent as their layout root. Keep independent
+-- journals for each provider and container side, not just the root frame.
+local function AnchorJournal(owner, provider, kind)
+    local byProvider = owned[owner]
+    if not byProvider then byProvider = {}; owned[owner] = byProvider end
+    local bySide = byProvider[provider]
+    if not bySide then bySide = {}; byProvider[provider] = bySide end
+    local side = kind == fsFrame.ContainerType.EnemyArena and "enemy" or "friendly"
+    local saved = bySide[side]
+    if not saved then saved = { type = kind, provider = provider, frames = {} }; bySide[side] = saved end
+    saved.type = kind
+    return saved
+end
+
 local function Remember(frame, original)
-    if not activeContainer or activeContainer.RestoreSort then return end
+    if not activeContainer or not activeProvider or activeContainer.RestoreSort then return end
     local owner = activeContainer.Frame
-    local saved = owned[owner]
-    if not saved then
-        saved = { type = activeContainer.Type, provider = activeProvider, frames = {} }
-        owned[owner] = saved
-    end
-    saved.type = activeContainer.Type
+    local saved = AnchorJournal(owner, activeProvider, activeContainer.Type)
     local entry = saved.frames[frame]
     local parent = frame.GetParent and frame:GetParent()
     if not entry or entry.parent ~= parent or not SamePoints(entry.applied, original) then
@@ -196,8 +205,7 @@ function M:AdoptDynamicAnchors(root, provider, container)
                        and oldPoint and oldRP and type(oldX)=="number" and type(oldY)=="number"
                        and (rel=="$screen" or oldRelative and not fsFrame:IsForbidden(oldRelative) and (oldRelative==parent or oldRelative:GetParent()==parent)) then
                         local owner=container and root or (parent:GetName()=="CompactPartyFrame" and parent or root)
-                        local saved=owned[owner]
-                        if not saved then saved={type=kind,provider=provider,frames={}}; owned[owner]=saved end
+                        local saved=AnchorJournal(owner,provider,kind)
                         local original={{oldPoint,oldRelative,oldRP,oldX,oldY}}
                         local previous=saved.frames[f]
                         if previous and previous.parent==parent and SamePoints(previous.applied,original) then original=previous.original end
@@ -213,41 +221,47 @@ end
 
 local function RestoreAnchors(provider, friendlyEnabled, enemyEnabled)
     local changed = false
-    for owner, saved in pairs(owned) do
-        if ShouldRestore(saved, provider, friendlyEnabled, enemyEnabled) then
-            -- If even one frame has been reparented/repositioned by its owner, the
-            -- old chain may no longer be safe. Leave that new layout alone.
-            local inaccessible = fsFrame:IsForbidden(owner)
-            local foreign = false
-            local entries = {}
-            for frame, entry in pairs(saved.frames) do
-                if fsFrame:IsForbidden(frame) then inaccessible = true; break end
-                local ok, current = pcall(Points, frame)
-                if not ok then inaccessible = true; break end
-                if (frame.GetParent and frame:GetParent()) ~= entry.parent
-                    or not SamePoints(current, entry.applied) then foreign = true; break end
-                entries[#entries + 1] = {frame = frame, entry = entry}
-            end
-            if foreign then
-                owned[owner] = nil
-            elseif not inaccessible and #entries > 0 then
-                local function Apply(key)
-                    for _, item in ipairs(entries) do item.frame:ClearAllPoints() end
-                    for _, item in ipairs(entries) do
-                        for _, point in ipairs(item.entry[key]) do item.frame:SetPoint(unpack(point, 1, 5)) end
+    for owner, byProvider in pairs(owned) do
+        for journalProvider, bySide in pairs(byProvider) do
+            for side, saved in pairs(bySide) do
+                if ShouldRestore(saved, provider, friendlyEnabled, enemyEnabled) then
+                    -- If even one frame has been reparented/repositioned by its owner, the
+                    -- old chain may no longer be safe. Leave that new layout alone.
+                    local inaccessible = fsFrame:IsForbidden(owner)
+                    local foreign = false
+                    local entries = {}
+                    for frame, entry in pairs(saved.frames) do
+                        if fsFrame:IsForbidden(frame) then inaccessible = true; break end
+                        local ok, current = pcall(Points, frame)
+                        if not ok then inaccessible = true; break end
+                        if (frame.GetParent and frame:GetParent()) ~= entry.parent
+                            or not SamePoints(current, entry.applied) then foreign = true; break end
+                        entries[#entries + 1] = {frame = frame, entry = entry}
+                    end
+                    if foreign then
+                        bySide[side] = nil
+                    elseif not inaccessible and #entries > 0 then
+                        local function Apply(key)
+                            for _, item in ipairs(entries) do item.frame:ClearAllPoints() end
+                            for _, item in ipairs(entries) do
+                                for _, point in ipairs(item.entry[key]) do item.frame:SetPoint(unpack(point, 1, 5)) end
+                            end
+                        end
+                        local ok, err = pcall(Apply, "original")
+                        if ok then
+                            changed = true
+                            bySide[side] = nil
+                        else
+                            local rolled = pcall(Apply, "applied")
+                            if not rolled then bySide[side] = nil end
+                            fsLog:Error("Unable to restore frame anchors: %s", tostring(err))
+                        end
                     end
                 end
-                local ok, err = pcall(Apply, "original")
-                if ok then
-                    changed = true
-                    owned[owner] = nil
-                else
-                    local rolled = pcall(Apply, "applied")
-                    if not rolled then owned[owner] = nil end
-                    fsLog:Error("Unable to restore frame anchors: %s", tostring(err))
-                end
             end
+            if not next(bySide) then byProvider[journalProvider] = nil end
         end
+        if not next(byProvider) then owned[owner] = nil end
     end
     return changed
 end
