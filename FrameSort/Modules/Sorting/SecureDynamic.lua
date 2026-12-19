@@ -19,7 +19,7 @@ local Initial = [=[
     self:SetAttribute("FSManager", Manager)
     self:SetAttribute("refreshUnitChange", [[
         local m = self:GetAttribute("FSManager")
-        if m and not m:GetAttribute("Busy") then
+        if m and m:GetAttribute("DynamicEnabled") and not m:GetAttribute("Busy") then
             m:SetAttribute("state-framesort-run", "dirty")
         end
     ]])

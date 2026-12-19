@@ -15,6 +15,7 @@ local capabilities = addon.WoW.Capabilities
 local M = {}
 local layoutEventFrame = nil
 local timerGeneration = 0
+local pendingCvarSort
 local sortCallbacks = {}
 local containersChangedCallbacks = {}
 local cvarsToUpdateContainer = {
@@ -99,10 +100,17 @@ local function OnCvarUpdate(name)
 
     for _, pattern in ipairs(cvarsPatternsToRunSort) do
         if string.match(name, pattern:lower()) then
-            -- run next frame to allow cvars to take effect
-            fsScheduler:RunNextFrame(function()
-                RequestSort(string.format("CVar %s changed", name))
-            end)
+            -- Wait for the client to apply settings, but schedule only one
+            -- notification for a burst of CVar changes in the same frame.
+            if not pendingCvarSort then
+                local token = {}
+                pendingCvarSort = token
+                fsScheduler:RunNextFrame(function()
+                    if pendingCvarSort ~= token then return end
+                    pendingCvarSort = nil
+                    RequestSort(string.format("CVar %s changed", name))
+                end)
+            end
             break
         end
     end
@@ -457,6 +465,7 @@ end
 function M:ProcessEvent(event, ...)
     if event == events.PLAYER_ENTERING_WORLD then
         timerGeneration = timerGeneration + 1
+        pendingCvarSort = nil
     elseif event == events.GROUP_ROSTER_UPDATE then
         RequestSort(event)
     elseif event == events.PLAYER_ROLES_ASSIGNED then
