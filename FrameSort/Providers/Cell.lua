@@ -10,6 +10,7 @@ local events = addon.WoW.Events
 local M = {}
 local hookedHeaders = setmetatable({}, { __mode = "k" })
 local sortCallbacks = {}
+local previousPartyHeader, previousRaidHeader
 
 fsProviders.Cell = M
 table.insert(fsProviders.All, M)
@@ -22,7 +23,7 @@ local function RequestSort(reason)
 end
 
 local function OnHook(frame, event)
-    if frame ~= CellPartyFrameHeader then return end
+    if frame ~= CellPartyFrameHeader and frame ~= CellRaidFrameHeader0 then return end
     if M:Enabled() then RequestSort(event) end
 end
 
@@ -39,8 +40,15 @@ local function HookHeader(frame)
 end
 
 local function RefreshHeaders()
-    local ready0, added0 = HookHeader(CellPartyFrameHeader)
-    return ready0, added0
+    local party, raid = CellPartyFrameHeader, CellRaidFrameHeader0
+    local changed = party ~= previousPartyHeader or raid ~= previousRaidHeader
+    previousPartyHeader, previousRaidHeader = party, raid
+    local partyReady, partyAdded = HookHeader(party)
+    local raidReady, raidAdded = HookHeader(raid)
+    -- An existing but unhookable header needs the normal event fallback,
+    -- even when the other header was hooked successfully.
+    local ready = (party or raid) and (not party or partyReady) and (not raid or raidReady)
+    return ready, changed or partyAdded or raidAdded
 end
 
 function M:Name()

@@ -6795,4 +6795,58 @@ test('FrameSort cyclic targeting refresh resets stale cursor only on ordered ros
     end
 end)
 
+test('FrameSort Cell raid headers and SUF party fallback track independent lifecycles',function()
+    local a=providerFixture()
+    local ev=a.WoW.Events
+    ev.GROUP_ROSTER_UPDATE="roster";ev.PLAYER_ROLES_ASSIGNED="roles"
+    ev.PLAYER_SPECIALIZATION_CHANGED="spec";ev.UNIT_PET="pet"
+    ev.PLAYER_ENTERING_WORLD="world";ev.ARENA_PREP_OPPONENT_SPECIALIZATIONS="prep"
+    local keys={"CellPartyFrameHeader","CellRaidFrameHeader0","SUFHeaderparty","SUFHeaderarena","ShadowUF"}
+    local saved={}
+    for _,key in ipairs(keys) do saved[key]=_G[key];_G[key]=nil end
+    local function frame()
+        return {hooks={},HookScript=function(self,event,fn) eq(event,"OnEvent");self.hooks[#self.hooks+1]=fn end}
+    end
+    local party,raid=frame(),frame()
+    CellPartyFrameHeader,CellRaidFrameHeader0=party,raid
+    load("FrameSort/Providers/Cell.lua","FrameSort",a)
+    local cell=a.Providers.Cell
+    local calls=0
+    cell:RegisterRequestSortCallback(function() calls=calls+1 end)
+    cell:Init();cell:Init()
+    eq(#party.hooks,1);eq(#raid.hooks,1)
+    raid.hooks[1](raid,"roster");eq(calls,1)
+    cell:ProcessEvent("roster");eq(calls,1)
+    local replacement=frame()
+    CellRaidFrameHeader0=replacement;cell:ProcessEvent("roster")
+    eq(calls,2);eq(#replacement.hooks,1)
+    raid.hooks[1](raid,"roster");eq(calls,2)
+    replacement.hooks[1](replacement,"roles");eq(calls,3)
+    CellRaidFrameHeader0=nil;cell:ProcessEvent("roster");eq(calls,4)
+    cell:ProcessEvent("roster");eq(calls,4)
+    local failing={HookScript=function() error("unavailable") end}
+    CellRaidFrameHeader0=failing;cell:ProcessEvent("roster");eq(calls,5)
+    cell:ProcessEvent("roles");eq(calls,6)
+    CellPartyFrameHeader=nil;CellRaidFrameHeader0=frame()
+    cell:ProcessEvent("roster");eq(calls,7)
+    cell:ProcessEvent("roster");eq(calls,7)
+    CellRaidFrameHeader0.hooks[1](CellRaidFrameHeader0,"roster");eq(calls,8)
+    SUFHeaderarena=frame()
+    load("FrameSort/Providers/Suf.lua","FrameSort",a)
+    local suf=a.Providers.Suf
+    local sufCalls=0
+    suf:RegisterRequestSortCallback(function() sufCalls=sufCalls+1 end)
+    suf:Init()
+    suf:ProcessEvent("roster");eq(sufCalls,1)
+    suf:ProcessEvent("roles");eq(sufCalls,2)
+    suf:ProcessEvent("opponent");eq(sufCalls,2)
+    SUFHeaderparty=frame();suf:ProcessEvent("roster");eq(sufCalls,3)
+    suf:ProcessEvent("roster");eq(sufCalls,3)
+    SUFHeaderparty.hooks[1](SUFHeaderparty,"roster");eq(sufCalls,4)
+    SUFHeaderparty=nil;suf:ProcessEvent("roster");eq(sufCalls,5)
+    SUFHeaderparty=failing;suf:ProcessEvent("roles");eq(sufCalls,6)
+    SUFHeaderarena=nil;suf:ProcessEvent("opponent");eq(sufCalls,7)
+    for _,key in ipairs(keys) do _G[key]=saved[key] end
+end)
+
 print('Integration contracts: '..count..' passed')

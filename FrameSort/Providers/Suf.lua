@@ -76,6 +76,9 @@ function M:ProcessEvent(event)
     local ready, added = RefreshHeaders()
     if event == events.ARENA_OPPONENT_UPDATE or event == events.ARENA_PREP_OPPONENT_SPECIALIZATIONS then
         ready = SUFHeaderarena and hookedHeaders[SUFHeaderarena]
+    else
+        -- An arena header cannot deliver party roster/role notifications.
+        ready = SUFHeaderparty and hookedHeaders[SUFHeaderparty]
     end
     -- A header created after initialization may have missed this event.
     if not ready or added or event == events.PLAYER_ENTERING_WORLD then RequestSort(event) end
