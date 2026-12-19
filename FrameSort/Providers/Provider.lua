@@ -4,6 +4,9 @@ local fsEnumerable = addon.Collections.Enumerable
 local fsLog = addon.Logging.Log
 local fsScheduler = addon.Scheduling.Scheduler
 local M = addon.Providers
+local initialized = false
+local pending = setmetatable({}, { __mode = "k" })
+local initializedProviders = setmetatable({}, { __mode = "k" })
 
 function M:SafeName(provider)
     if type(provider) ~= "table" then return "<invalid provider>" end
@@ -15,7 +18,7 @@ function M:SafeName(provider)
 end
 
 local function ProviderEnabled(provider)
-    if type(provider) ~= "table" or type(provider.Enabled) ~= "function" then return false end
+    if type(provider) ~= "table" or pending[provider] or type(provider.Enabled) ~= "function" then return false end
     local ok, value = pcall(provider.Enabled, provider)
     if not ok then fsLog:ErrorOnce("Provider %s enabled check failed: %s", M:SafeName(provider), tostring(value)); return false end
     return not not value
@@ -48,6 +51,22 @@ function M:EnabledSelfManaged()
         :ToTable()
 end
 
+local function InitializeProvider(provider)
+    if initializedProviders[provider] then return end
+    initializedProviders[provider] = true
+    if type(provider.Init) ~= "function" then return end
+    local ok, err = pcall(provider.Init, provider)
+    if not ok then fsLog:Error("Provider %s initialization failed: %s", M:SafeName(provider), tostring(err)) end
+end
+
+local function ActivateProvider(provider)
+    local runner = addon.Modules
+    if runner and type(runner.AttachProvider) == "function" then runner:AttachProvider(provider) end
+    InitializeProvider(provider)
+    pending[provider] = nil
+    if runner and type(runner.RequestProviderRefresh) == "function" then runner:RequestProviderRefresh() end
+end
+
 function M:RegisterFrameProvider(provider, isExternal)
     if type(provider) ~= "table" then
         fsLog:Error("Provider:RegisterFrameProvider() - provider must be a table.")
@@ -70,6 +89,12 @@ function M:RegisterFrameProvider(provider, isExternal)
 
     provider.IsExternal = not not isExternal
     self.All[#self.All + 1] = provider
+
+    -- API v3 may register after startup. Defer hooks and initialization in combat.
+    if initialized then
+        pending[provider] = true
+        fsScheduler:RunWhenCombatEnds(function() ActivateProvider(provider) end)
+    end
 
     fsLog:Debug("Frame provider '%s' was registered, external = %s, enabled = %s.", M:SafeName(provider), tostring(isExternal or false), tostring(ProviderEnabled(provider)))
 
@@ -102,12 +127,12 @@ function M:RequestSelfManagedProvidersSort()
 end
 
 function M:Init()
-    for _, provider in pairs(self.All) do
-        local ok, err = pcall(provider.Init, provider)
-        if not ok then
-            fsLog:Error("Provider %s initialization failed: %s", M:SafeName(provider), tostring(err))
-        end
-    end
+    if initialized then return end
+    initialized = true
+    -- Snapshot startup registrations; new registrations have a separate path.
+    local initial = {}
+    for _, provider in ipairs(self.All) do initial[#initial + 1] = provider end
+    for _, provider in ipairs(initial) do InitializeProvider(provider) end
 
     fsLog:Debug("Initialised the providers module.")
 

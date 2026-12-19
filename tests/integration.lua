@@ -7141,4 +7141,74 @@ test('FrameSort API v2 and v3 spacing snapshots and provider enumeration isolate
     eq(errors,4)
 end)
 
+test('FrameSort Traditional restores native comparator with retry and preserves foreign ownership',function()
+    local locked,enabled=false,true
+    local original=function() return false end
+    local comparator=function() return true end
+    local foreign=function() return false end
+    local errors,writes=0,0
+    local raid={flowSortFunc=original,IsVisible=function() return true end}
+    local party={IsVisible=function() return true end}
+    local function setter(frame,fn)
+        assert(not locked)
+        writes=writes+1
+        if frame.fail then error("injected setter failure") end
+        frame.flowSortFunc=fn
+        if frame.failAfter then error("injected post-write failure") end
+    end
+    party.SetFlowSortFunction=setter
+    local wow={CompactRaidFrameContainer=raid,CompactPartyFrame=party,CompactRaidFrameContainer_SetFlowSortFunction=setter,
+        InCombatLockdown=function() return locked end,GetTimePreciseSec=function() return 0 end}
+    local a={WoW={Api=wow,Frame={IsForbidden=function(_,f) return f.forbidden end}},
+        Logging={Log={Debug=function() end,Error=function() errors=errors+1 end}},
+        Modules={Sorting={Comparer={FriendlySortMode=function() return enabled end,SortFunction=function() return comparator end}}}}
+    load("FrameSort/Modules/Sorting/Traditional.lua","FrameSort",a)
+    local m=a.Modules.Sorting.Traditional
+    eq(m:TrySort(),true);eq(raid.flowSortFunc,comparator);eq(party.flowSortFunc,nil);eq(writes,1)
+    eq(m:TrySort(),false);eq(writes,1)
+    locked=true;enabled=false;eq(m:TrySort(),false);eq(raid.flowSortFunc,comparator)
+    locked=false;raid.forbidden=true;eq(m:TrySort(),false);raid.forbidden=false
+    raid.fail=true;eq(m:TrySort(),false);eq(errors,1);eq(raid.flowSortFunc,comparator)
+    raid.fail=false;eq(m:TrySort(),true);eq(raid.flowSortFunc,original)
+    enabled=true;raid.failAfter=true;eq(m:TrySort(),true);eq(errors,2)
+    enabled=false;eq(m:TrySort(),true);eq(raid.flowSortFunc,original);eq(errors,3)
+    raid.failAfter=false;enabled=true;m:TrySort();raid.flowSortFunc=foreign
+    enabled=false;eq(m:TrySort(),false);eq(raid.flowSortFunc,foreign)
+    enabled=true;wow.CompactPartyFrame=raid;local before=writes;m:TrySort();eq(writes,before+1)
+    enabled=false;m:TrySort();eq(raid.flowSortFunc,foreign)
+end)
+
+test('FrameSort late API providers initialize and subscribe once after combat',function()
+    local function noop() end
+    local locked=false
+    local frame={SetScript=function(self,_,fn) self.update=fn end}
+    local modules={Sorting={SortedUnits={Init=noop},Init=noop,Comparer={}},AutoLeader={Init=noop},HidePlayer={Init=noop},
+        Targeting={Init=noop},Macro={Init=noop,Parser={}},Nameplates={Init=noop},Inspector={Init=noop,RegisterCallback=noop}}
+    local a={Api={},Providers={All={}},Scheduling={},Modules=modules,Collections={},Configuration={},
+        WoW={Api={CreateFrame=function() return frame end,InCombatLockdown=function() return locked end},
+            Events={PLAYER_REGEN_ENABLED="peace",PLAYER_REGEN_DISABLED="combat",PLAYER_ENTERING_WORLD="world"},
+            Capabilities={},Unit={},Frame={},SortGroupActive=function() return false end},
+        Logging={Log={Debug=noop,Error=function(_,msg) error(msg) end,ErrorOnce=noop}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/Scheduling/Scheduler.lua","FrameSort",a)
+    load("FrameSort/Providers/Provider.lua","FrameSort",a)
+    load("FrameSort/Modules/Runner.lua","FrameSort",a)
+    load("FrameSort/Api/v3.lua","FrameSort",a)
+    local api=a.Api.v3.Sorting
+    local init,attach,runs=0,0,0
+    local p={Name=function() return "Late" end,Enabled=function() return true end,IsVisible=function() return true end}
+    function p:RegisterRequestSortCallback(fn) assert(not locked);attach=attach+1;self.request=fn end
+    function p:Init() assert(not locked);init=init+1;self.request(self,"init") end
+    modules:Init();a.Providers:Init();a.Providers:Init()
+    modules.Run=function(_,providers) runs=runs+1;if runs==1 then eq(providers,nil) else eq(providers[1],p) end end
+    locked=true;eq(api:RegisterFrameProvider(p),true);eq(api:RegisterFrameProvider(p),true)
+    eq(#a.Providers.All,1);eq(#a.Providers:Enabled(),0);eq(attach,0);eq(init,0);eq(frame.update,nil)
+    a.Scheduling.Scheduler:ProcessEvent("peace");eq(init,0)
+    locked=false;a.Scheduling.Scheduler:ProcessEvent("peace")
+    eq(init,1);eq(attach,1);eq(#a.Providers:Enabled(),1)
+    frame.update();eq(runs,1)
+    eq(api:RegisterFrameProvider(p),true);eq(init,1);eq(attach,1)
+    p.request(p,"roster");frame.update();eq(runs,2);eq(frame.update,nil)
+end)
+
 print('Integration contracts: '..count..' passed')

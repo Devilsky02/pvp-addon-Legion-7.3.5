@@ -16,6 +16,7 @@ local runAll = false
 ---@type { [FrameProvider]: boolean }
 local runProviders = {}
 local runOrder = {}
+local subscribedProviders = setmetatable({}, { __mode = "k" })
 
 local function Run(forceRunAll)
     local ok, result = pcall(function()
@@ -206,6 +207,25 @@ function M:Run(providers)
     end, "Runner")
 end
 
+-- Used for both built-in and API-registered providers.
+function M:AttachProvider(provider)
+    if not timerFrame or type(provider) ~= "table" then return false end
+    if subscribedProviders[provider] then return true end
+    if type(provider.RegisterRequestSortCallback) ~= "function" then return true end
+    subscribedProviders[provider] = true
+    local ok, result = pcall(provider.RegisterRequestSortCallback, provider, OnProviderRequestedSort)
+    if not ok or result == false then
+        subscribedProviders[provider] = nil
+        fsLog:Error("Provider sort callback registration failed: %s", tostring(result))
+        return false
+    end
+    return true
+end
+
+function M:RequestProviderRefresh()
+    if timerFrame then ScheduleSort() end
+end
+
 ---Initialises all modules.
 function M:Init()
     if timerFrame then return end
@@ -222,12 +242,7 @@ function M:Init()
 
     addon.Modules.Nameplates:Init()
 
-    for _, provider in ipairs(fsProviders.All) do
-        if type(provider.RegisterRequestSortCallback) == "function" then
-            local ok, err = pcall(provider.RegisterRequestSortCallback, provider, OnProviderRequestedSort)
-            if not ok then fsLog:Error("Provider sort callback registration failed: %s", tostring(err)) end
-        end
-    end
+    for _, provider in ipairs(fsProviders.All) do M:AttachProvider(provider) end
 
     fsInspector:RegisterCallback(OnInspectorInfo)
 end

@@ -16,29 +16,48 @@ end
 
 local function Apply(frame, comparator)
     local setter = Setter(frame)
-    if not setter then return false end
+    if type(setter) ~= "function" then return false end
+    local current = frame.flowSortFunc
     local previous = owned[frame]
-    if not previous or frame.flowSortFunc ~= previous.applied then
-        previous = { original = frame.flowSortFunc }
+    if not previous or current ~= previous.applied then
+        owned[frame] = nil
+        -- Do not acquire ownership before the native comparator is initialized.
+        if type(current) ~= "function" then return false end
+        previous = { original = current }
     end
-    setter(frame, comparator)
-    previous.applied = comparator
-    owned[frame] = previous
-    return true
+    if current == comparator then return false end
+    local ok, err = pcall(setter, frame, comparator)
+    if frame.flowSortFunc == comparator then
+        previous.applied = comparator
+        owned[frame] = previous
+    elseif frame.flowSortFunc ~= current then
+        owned[frame] = nil
+    end
+    if not ok then fsLog:Error("Unable to apply traditional sorting: %s", tostring(err)) end
+    return frame.flowSortFunc == comparator
 end
 
 function M:Restore()
     if wow.InCombatLockdown() then return false end
     local changed = false
     for frame, saved in pairs(owned) do
-        if not fsFrame:IsForbidden(frame) and frame.flowSortFunc == saved.applied then
-            local setter = Setter(frame)
-            if setter and type(saved.original) == "function" then
-                setter(frame, saved.original)
-                changed = true
+        if not fsFrame:IsForbidden(frame) then
+            if frame.flowSortFunc ~= saved.applied then
+                owned[frame] = nil
+            else
+                local setter = Setter(frame)
+                if type(setter) == "function" then
+                    local ok, err = pcall(setter, frame, saved.original)
+                    if frame.flowSortFunc == saved.original then
+                        owned[frame] = nil
+                        changed = true
+                    elseif frame.flowSortFunc ~= saved.applied then
+                        owned[frame] = nil
+                    end
+                    if not ok then fsLog:Error("Unable to restore traditional sorting: %s", tostring(err)) end
+                end
             end
         end
-        owned[frame] = nil
     end
     return changed
 end
@@ -59,8 +78,11 @@ function M:TrySort()
         return false
     end
 
+    local seen = {}
     for _, frame in pairs({wow.CompactRaidFrameContainer, wow.CompactPartyFrame}) do
-        if not fsFrame:IsForbidden(frame) and frame:IsVisible() then
+        if frame and not seen[frame] and not fsFrame:IsForbidden(frame)
+            and type(frame.IsVisible) == "function" and frame:IsVisible() then
+            seen[frame] = true
             sorted = Apply(frame, sortFunction) or sorted
         end
     end
