@@ -4,7 +4,10 @@ Run from the repository root with Python 3.9+ and Lua 5.1.5:
 
 ```sh
 python3 tools/check_addons.py
+python3 tests/test_framesort_load_order.py
 lua5.1 tests/integration.lua .
+lua5.1 tests/cooldown_data.lua .
+lua5.1 tests/bigdebuffs_data.lua .
 ```
 
 The static checker compiles Lua and XML script fragments, parses XML, validates
@@ -25,6 +28,23 @@ must be outside the addon folders. Each ZIP contains only its corresponding
 addon folder and is reopened to verify its member list, TOC and CRC integrity.
 CI builds these packages in a temporary directory without publishing them.
 Respect the original addons' distribution permissions.
+
+## Cumulative FrameSort release candidate
+
+R45 is a metadata-only release candidate based on the merged R44 code
+(`f2005916baf8cd5638674f8d9f22b42790979f5f`). R44's merged-main CI run 50472733939
+passed 285 integration contracts and six ordered-load validator cases, the
+separate cooldown and BigDebuffs data checks, and repeat ZIP builds for all
+five addons. Those results apply to R44; rerun CI for the R45 revision.
+
+Version labels also record previously merged cross-addon fixes: ATT r32
+(R36 shared specialization freshness), BigDebuffs RC71 (R37 arena rebind)
+and sArena Iterative44 (R38 deferred layout recovery). OmniBar retains its
+existing version because R36–R44 did not change its runtime code.
+
+Release candidate means static and mocked regression checks have passed
+for the corresponding revision, not a claim of native-client secure
+execution, server-specific behavior, or a new spell-database audit.
 
 ## Release candidate build
 
