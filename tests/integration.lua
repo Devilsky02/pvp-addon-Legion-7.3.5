@@ -6723,4 +6723,76 @@ test('FrameSort raid position macros and target buttons ignore auxiliary target 
     verify({},{})
 end)
 
+test('FrameSort cyclic targeting refresh resets stale cursor only on ordered roster changes',function()
+    local roster={"party2","player","party1"}
+    local roles={party2="DAMAGER",player="HEALER",party1="DAMAGER"}
+    local buttons,clicks={},{}
+    local noop=function() end
+    local wow={MAX_PARTY_MEMBERS=4,MAX_RAID_MEMBERS=40,UIParent={},
+        InCombatLockdown=function() return false end,GetCVarBool=function() return false end,
+        GetTimePreciseSec=function() return 1 end,UnitIsUnit=function(a,b) return a==b end,
+        issecretvalue=function() return false end,
+        CreateFrame=function(_,name)
+            local b={attrs={},refs={},RegisterForClicks=noop}
+            function b:SetAttribute(k,v) self.attrs[k]=v end
+            function b:GetAttribute(k) return self.attrs[k] end
+            function b:GetFrameRef(k) return self.refs[k] end
+            function b:RunAttribute(k,...)
+                local fn=assert(loadstring("local self=...;local args={select(2,...)};local function invoke(...)\n"..self.attrs[k].."\nend;return invoke(unpack(args))"))
+                return fn(self,...)
+            end
+            buttons[name]=b;return b
+        end,
+        SecureHandlerSetFrameRef=function(b,k,v) b.refs[k]=v end,
+        SecureHandlerWrapScript=function(b,event,control,body)
+            eq(event,"OnClick")
+            local fn=assert(loadstring("local self,min,max=...;\n"..body))
+            clicks[b]=function() return fn(b,math.min,math.max) end
+        end}
+    local a={WoW={Api=wow,WowEx={Role={Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function(u) return roles[u] end},Capabilities={}},
+        Collections={},Modules={Sorting={SortedUnits={FriendlyUnits=function() return roster end,ArenaUnits=function() return {} end}}},
+        Logging={Log={Debug=noop,Error=noop}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/WoW/Unit.lua","FrameSort",a)
+    load("FrameSort/Modules/Targeting.lua","FrameSort",a)
+    local m=a.Modules.Targeting
+    local names={"FSTargetNextFrame","FSTargetPreviousFrame","FSCycleNextFrame","FSCyclePreviousFrame","FSCycleNextDpsFrame","FSCyclePreviousDpsFrame"}
+    local function click(i,expected)
+        local b=buttons[names[i]]
+        clicks[b]()
+        eq(b:GetAttribute("unit"),expected)
+    end
+    local function reset()
+        for _,name in ipairs(names) do
+            eq(buttons[name]:GetAttribute("FSIndex"),0)
+            eq(buttons[name]:GetAttribute("unit"),"none")
+        end
+    end
+    m:Init();reset()
+    m:Run();reset()
+    click(3,"party2");click(3,"player")
+    m:Run();eq(buttons[names[3]]:GetAttribute("FSIndex"),2)
+    click(3,"party1");click(3,"party2");click(4,"party1")
+    click(1,"party1");click(2,"player")
+    click(5,"party2");click(6,"party1")
+    roster={"party1","player","party2"};m:Run();reset()
+    click(1,"party1");click(2,"party1");click(4,"party2")
+    roles.party1="HEALER";roles.party2="HEALER";m:Run();reset()
+    for i=5,6 do
+        local b=buttons[names[i]]
+        eq(b:GetAttribute("FSUnit1"),nil);eq(b:GetAttribute("FSUnit2"),nil)
+        b:SetAttribute("unit","stale");click(i,"none")
+    end
+    roster={"player"};m:Run();reset()
+    eq(buttons[names[1]]:GetAttribute("FSUnit2"),nil)
+    eq(buttons[names[1]]:GetAttribute("FSUnit3"),nil)
+    for i=1,4 do click(i,"player") end
+    roster={};m:Run();reset()
+    for i=1,6 do
+        local b=buttons[names[i]]
+        eq(b:GetAttribute("FSUnitsCount"),0);eq(b:GetAttribute("FSUnit1"),nil)
+        b:SetAttribute("unit","stale");click(i,"none")
+    end
+end)
+
 print('Integration contracts: '..count..' passed')
