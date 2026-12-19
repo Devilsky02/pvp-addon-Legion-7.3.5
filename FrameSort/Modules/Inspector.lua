@@ -482,18 +482,16 @@ function M:FriendlyUnitSpec(unit)
         return nil
     end
 
+    -- Exclude auxiliary tokens before UnitIsUnit: a main tank's target
+    -- can be the player but is still not a group member.
+    if fsUnit:IsPet(unit) or fsUnit:IsRaidTarget(unit) then
+        return nil
+    end
+
     if (unit == "player" or wow.UnitIsUnit("player", unit)) and wow.GetSpecialization and wow.GetSpecializationInfo then
         local index = wow.GetSpecialization()
         local id = index and wow.GetSpecializationInfo(index)
         return id
-    end
-
-    if fsUnit:IsPet(unit) then
-        return nil
-    end
-
-    if fsUnit:IsRaidTarget(unit) then
-        return nil
     end
 
     local guid = wowEx.UnitGUIDSafe(unit)
