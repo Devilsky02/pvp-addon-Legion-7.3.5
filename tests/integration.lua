@@ -7209,6 +7209,28 @@ test('FrameSort late API providers initialize and subscribe once after combat',f
     frame.update();eq(runs,1)
     eq(api:RegisterFrameProvider(p),true);eq(init,1);eq(attach,1)
     p.request(p,"roster");frame.update();eq(runs,2);eq(frame.update,nil)
+    -- Disabled hooks must not schedule a new pass; explicit restoration still can.
+    p.Enabled=function() return false end
+    p.request(p,"disabled");eq(frame.update,nil)
+    p.RestoreWhenDisabled=function() return true end
+    p.request(p,"restore");frame.update();eq(runs,3)
+    p.RestoreWhenDisabled=nil
+
+    -- A failed subscription may have installed a callback before returning false.
+    local broken={Name=function() return "Retry" end,Enabled=function() return true end,IsVisible=function() return true end}
+    local callbacks,errors={},0
+    a.Logging.Log.Error=function() errors=errors+1 end
+    function broken:RegisterRequestSortCallback(fn)
+        callbacks[#callbacks+1]=fn
+        return #callbacks>1
+    end
+    modules.Run=function(_,providers) runs=runs+1;if providers then eq(providers[1],broken) end end
+    eq(api:RegisterFrameProvider(broken),true);eq(errors,1)
+    frame.update();eq(runs,4)
+    callbacks[1](broken,"stale");eq(frame.update,nil)
+    eq(modules:AttachProvider(broken),true);eq(modules:AttachProvider(broken),true);eq(#callbacks,2)
+    callbacks[1](broken,"stale");eq(frame.update,nil)
+    callbacks[2](p,"wrong caller");frame.update();eq(runs,5);eq(frame.update,nil)
 end)
 
 test('FrameSort disabled and broken providers cannot bypass full or targeted secure passes',function()
