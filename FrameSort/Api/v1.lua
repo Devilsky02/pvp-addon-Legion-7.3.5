@@ -99,7 +99,7 @@ function M.Sorting:RegisterPostSortCallback(callback)
         return
     end
 
-    fsSort:RegisterPostSortCallback(callback)
+    return fsSort:RegisterPostSortCallback(callback)
 end
 
 ---Returns a collection of Blizzard party frames ordered by their visual representation.

@@ -7475,4 +7475,35 @@ test('FrameSort Traditional releases only its comparator when SortGroup takes ow
     active=true;eq(m:Run(),false);eq(frame.flowSortFunc,foreign)
 end)
 
+test('FrameSort public resolver agrees with position macros and pets in every API callback version',function()
+    local friendly={"raid3","raid3target","raidpet3","raid1","raid3targettarget","raid2","raid5","raid4target","raid4","raidpet4"}
+    local enemy={"arena2","arenapet2","arena1","arenapet1"}
+    local noop=function() end
+    local registered={}
+    local a={Api={},WoW={Api={MAX_PARTY_MEMBERS=4,MAX_RAID_MEMBERS=40,issecretvalue=function() return false end,UnitIsUnit=function(x,y) return x==y end},
+        WowEx={Role={Dps="DAMAGER"},UnitGroupRolesAssignedSafe=function() return "DAMAGER" end},Capabilities={HasRoleAssignments=function() return true end},
+        Frame={}},Collections={},Configuration={},Providers={},Logging={Log={Error=noop,Debug=noop,Bug=noop}},
+        Modules={Macro={},Inspector={},Sorting={Comparer={},SortedUnits={FriendlyUnits=function() return friendly end,ArenaUnits=function() return enemy end},
+            RegisterPostSortCallback=function(_,fn) registered[#registered+1]=fn;return false end}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/WoW/Unit.lua","FrameSort",a)
+    load("FrameSort/Modules/Macro/Parser.lua","FrameSort",a)
+    for _,v in ipairs({"v1","v2","v3"}) do
+        load("FrameSort/Api/"..v..".lua","FrameSort",a)
+        eq(a.Api[v].Sorting:RegisterPostSortCallback(noop),false)
+    end
+    eq(#registered,3)
+    local api=a.Api.v3.Unit
+    local parser=a.Modules.Macro.Parser
+    local f={"raid3","raid1","raid2","raid5","raid4"}
+    local e={"arena2","arena1"}
+    for _,selector in ipairs({"F1","F2","F3","F5","F6","FP2","BF","BFM1","EF1","EF2","EF3","EFP2","F2TG","D2"}) do
+        eq(api:ResolveVariable(selector),parser:UnitForSelector(selector,f,e))
+    end
+    eq(api:ResolveVariable("F2"),"raid1");eq(api:ResolveVariable("EF2"),"arena1")
+    eq(#friendly,10);eq(#enemy,4)
+    friendly={"raid1target","raidpet1"};enemy={"arenapet2"}
+    eq(api:ResolveVariable("F1"),"none");eq(api:ResolveVariable("EF1"),"none")
+end)
+
 print('Integration contracts: '..count..' passed')
