@@ -7390,4 +7390,38 @@ test('FrameSort secure manager blocks rearming after failed dynamic layout recov
     eq(attrs.ArenaDynamicEnabled,false);eq(calls,2)
 end)
 
+test('FrameSort visual provider reads isolate faults and arena cache cannot cross zone boundaries',function()
+    local arena=true
+    local errors,reads=0,0
+    local blizzard,broken,good={},{},{}
+    local function f(unit,rank)
+        return {unit=unit,rank=rank,IsVisible=function() return true end}
+    end
+    local ally={f("party1",1),f("player",2),f("party1",3),f("party2",4)}
+    local enemy={f("arena2",1),f("arena1",2)}
+    local a={WoW={Api={},WowEx={IsInstanceArena=function() return arena end},
+        Frame={RaidFrames=function(_,p) if p==blizzard then error("native read") end;return {} end,
+            PartyFrames=function(_,p) if p==broken then error("provider read") end;return ally end,
+            ArenaFrames=function(_,p) if p~=good then error("arena read") end;return enemy end,
+            GetFrameUnit=function(_,frame) if frame==ally[4] then error("unit read") end;return frame.unit end},
+        Unit={ArenaUnits=function() reads=reads+1;return {"arena1","arena2","arenapet1","arenapet2"} end,
+            FriendlyUnits=function() return {"player"} end},Capabilities={},Events={PLAYER_ENTERING_WORLD="world"}},
+        Providers={Blizzard=blizzard,EnabledNotSelfManaged=function() return {broken,good,blizzard} end},
+        Collections={},Configuration={},Logging={Log={Error=function() errors=errors+1 end,Debug=function() end}},
+        Modules={Inspector={},Sorting={Comparer={CompareTopLeftFuzzy=function(_,x,y) return x.rank<y.rank end,
+            EnemySortMode=function() return false end}}}}
+    load("FrameSort/Collections/Enumerable.lua","FrameSort",a)
+    load("FrameSort/Modules/Sorting/SortedFrames.lua","FrameSort",a)
+    load("FrameSort/Modules/Sorting/SortedUnits.lua","FrameSort",a)
+    local m=a.Modules.Sorting.SortedUnits
+    eq(table.concat(m:FriendlyUnits(),","),"party1,player")
+    eq(table.concat(m:ArenaUnits(),","),"arena2,arena1,arenapet1,arenapet2");eq(reads,1)
+    eq(table.concat(m:ArenaUnits(),","),"arena2,arena1,arenapet1,arenapet2");eq(reads,1)
+    arena=false;eq(#m:ArenaUnits(),0);eq(reads,1)
+    arena=true;enemy={f("arena1",1),f("arena2",2)}
+    eq(table.concat(m:ArenaUnits(),","),"arena1,arena2,arenapet1,arenapet2");eq(reads,2)
+    m:ProcessEvent("world");eq(table.concat(m:ArenaUnits(),","),"arena1,arena2,arenapet1,arenapet2");eq(reads,3)
+    assert(errors>=5)
+end)
+
 print('Integration contracts: '..count..' passed')
