@@ -6633,6 +6633,7 @@ test('FrameSort secure arena layout and nine bindings agree for all ranks, visib
                         ArenaDynamicCycleCount=cycle,ArenaDynamicCycle1DAMAGER=true,ArenaDynamicCycle1=1,
                         ArenaDynamicRole1="DAMAGER",ArenaDynamicRole2="HEALER",ArenaDynamicRole3="DAMAGER"}
                     local refs,frames,buttons,parent={}, {}, {}, {}
+                    refs.ArenaDynamicParent=parent
                     local function protected() return true,true end
                     local function region(i)
                         local f={unit="arena"..i,x=999,y=999,visible=math.floor(mask/2^(i-1))%2==1,points=1}
@@ -6703,6 +6704,21 @@ test('FrameSort secure arena layout and nine bindings agree for all ranks, visib
                         eq(frames[i].unit,"arena"..i)
                     end
                     eq(run(manager,function() return {} end),false)
+                    if cases==0 then
+                        local original=frames[1].GetParent
+                        frames[1].GetParent=function() return {} end
+                        eq(run(manager,function() return {} end),false);eq(journal,nil)
+                        frames[1].GetParent=original
+                        local width=frames[1].GetWidth
+                        frames[1].GetWidth=function() return 0/0 end
+                        eq(run(manager,function() return {} end),false);eq(journal,nil)
+                        frames[1].GetWidth=width
+                        attrs.ArenaDynamicGap=math.huge
+                        eq(run(manager,function() return {} end),false);eq(journal,nil)
+                        attrs.ArenaDynamicGap=10
+                        attrs.ArenaDynamicRank2=attrs.ArenaDynamicRank1
+                        eq(run(manager,function() return {} end),false);eq(journal,nil)
+                    end
                     cases=cases+1
                 end
             end
@@ -7290,6 +7306,49 @@ test('FrameSort disabled and broken providers cannot bypass full or targeted sec
     local m=a.Modules.Sorting.Secure.NoCombat
     eq(m:TrySort(disabled),false);eq(m:TrySort(managed),false);eq(errors,0)
     eq(m:TrySort(),true);eq(reads,2);eq(restores,1);eq(errors,2)
+end)
+
+test('FrameSort secure snapshot rejects reparented frames nonfinite geometry and cyclic anchors before writes',function()
+    local parent={}
+    local refs={FriendlyParent=parent}
+    local attrs={FriendlyCount=2,FriendlyWidth=100,FriendlyHeight=20,FriendlyScale=1}
+    local calls=0
+    local manager={GetFrameRef=function(_,k) return refs[k] end,GetAttribute=function(_,k) return attrs[k] end,
+        RunAttribute=function(_,k) calls=calls+1;if k=="JournalAdd" then return false end end}
+    local frames={}
+    for i=1,2 do
+        local token=i==1 and "player" or "party1"
+        local f={parent=parent,x=0,y=i*30,w=100,h=20,scale=1}
+        function f:IsProtected() return true,true end
+        function f:IsVisible() return true end
+        function f:GetParent() return self.parent end
+        function f:GetNumPoints() return 1 end
+        function f:GetRect() return self.x,self.y,self.w,self.h end
+        function f:GetEffectiveScale() return self.scale end
+        function f:GetAttribute(k) if k=="unit" then return token end end
+        refs["FriendlyFrame"..i]=f;refs["FriendlyTarget"..i]=f;frames[i]=f
+        attrs["FriendlyUnit"..i]=token;attrs["FriendlyPoint"..i]="TOPLEFT";attrs["FriendlyRelativePoint"..i]="TOPLEFT"
+        attrs["FriendlyX"..i]=0;attrs["FriendlyY"..i]=i*30;attrs["FriendlyRelative"..i]="parent"
+    end
+    local env={self=manager,newtable=function() return {} end,strlower=string.lower,strfind=string.find,
+        UnitExists=function() return true end,UnitHasVehicleUI=function() return false end}
+    local run=secureSnippet("SortSnapshot",env)
+    eq(run("Friendly"),false);eq(calls,3) -- reaches journal; injected add rejection
+    calls=0
+    frames[1].parent={};eq(run("Friendly"),false);eq(calls,0);frames[1].parent=parent
+    for _,bad in ipairs({0/0,math.huge,-math.huge}) do
+        frames[1].x=bad;eq(run("Friendly"),false);eq(calls,0);frames[1].x=0
+        frames[1].scale=bad;eq(run("Friendly"),false);eq(calls,0);frames[1].scale=1
+    end
+    attrs.FriendlyRelative1=2;attrs.FriendlyRelative2=1
+    eq(run("Friendly"),false);eq(calls,0)
+    attrs.FriendlyRelative1="external";attrs.FriendlyRelative2="parent"
+    local anchor={IsProtected=function() return true,true end,GetNumPoints=function() return 1 end}
+    function anchor:GetPoint() return "TOPLEFT",self.relative end
+    refs.FriendlyAnchor1=anchor;anchor.relative=frames[2]
+    eq(run("Friendly"),false);eq(calls,0)
+    anchor.relative=anchor;eq(run("Friendly"),false);eq(calls,0)
+    anchor.relative=nil;eq(run("Friendly"),false);eq(calls,3)
 end)
 
 print('Integration contracts: '..count..' passed')

@@ -136,7 +136,12 @@ local JournalCommit = [[ self:SetAttribute("JournalPending",false); self:SetAttr
 local SortSnapshot = [=[
     local prefix = ...
     local count = self:GetAttribute(prefix .. "Count") or 0
-    if count < 2 or count > 5 then return false end
+    if count < 2 or count > (prefix=="Enemy" and 3 or 5) then return false end
+    local parent = self:GetFrameRef(prefix .. "Parent")
+    if not parent then return false end
+    local width,height,scale = self:GetAttribute(prefix.."Width"),self:GetAttribute(prefix.."Height"),self:GetAttribute(prefix.."Scale")
+    if type(width)~="number" or type(height)~="number" or type(scale)~="number" or width~=width or height~=height or scale~=scale
+        or width<=0 or height<=0 or scale<=0 or width==math.huge or height==math.huge or scale==math.huge then return false end
 
     local frames = newtable()
     local byUnit = newtable()
@@ -145,7 +150,9 @@ local SortSnapshot = [=[
     local round = math.floor
     for i = 1, count do
         local f = self:GetFrameRef(prefix .. "Frame" .. i)
-        if not f or not f:IsProtected() or not f:IsVisible() or f:GetNumPoints() ~= 1 then
+        if not f then return false end
+        local protected,explicit = f:IsProtected()
+        if not protected or not explicit or f:GetParent()~=parent or not f:IsVisible() or f:GetNumPoints() ~= 1 then
             return false
         end
         local token = f:GetAttribute("unit")
@@ -155,10 +162,11 @@ local SortSnapshot = [=[
         if token == "pet" or strfind(token, "pet", 1, true) or UnitHasVehicleUI(token) then return false end
         if byUnit[token] then return false end
         local x, y, w, h = f:GetRect()
-        if not x or not y or not w or not h or w <= 0 or h <= 0 then return false end
-        if math.abs(w - self:GetAttribute(prefix .. "Width")) > 0.01 or
-           math.abs(h - self:GetAttribute(prefix .. "Height")) > 0.01 or
-           math.abs(f:GetEffectiveScale() - self:GetAttribute(prefix .. "Scale")) > 0.0001 then return false end
+        local fs = f:GetEffectiveScale()
+        if type(x)~="number" or type(y)~="number" or type(w)~="number" or type(h)~="number" or type(fs)~="number"
+            or x~=x or y~=y or w~=w or h~=h or fs~=fs or math.abs(x)==math.huge or math.abs(y)==math.huge
+            or w<=0 or h<=0 or fs<=0 or w==math.huge or h==math.huge or fs==math.huge or math.abs(y+h)==math.huge then return false end
+        if math.abs(w-width)>0.01 or math.abs(h-height)>0.01 or math.abs(fs-scale)>0.0001 then return false end
         local p = newtable()
         p.X = round(x + 0.5)
         p.Y = round(y + h + 0.5)
@@ -174,7 +182,9 @@ local SortSnapshot = [=[
         local frame = token and byUnit[token]
         if not frame or seen[frame] then return false end
         local button = self:GetFrameRef(prefix .. "Target" .. i)
-        if not button or not button:IsProtected() or button:GetAttribute("unit") ~= token then return false end
+        if not button then return false end
+        local protected,explicit = button:IsProtected()
+        if not protected or not explicit or button:GetAttribute("unit") ~= token then return false end
         if prefix == "Friendly" and not UnitExists(token) then return false end
         seen[frame] = true
         order[i] = frame
@@ -206,7 +216,35 @@ local SortSnapshot = [=[
             p.Relative = "$screen"
         elseif relative == "external" then
             p.Relative = self:GetFrameRef(prefix .. "Anchor" .. i)
-            if not p.Relative or not p.Relative:IsProtected() then return false end
+            if not p.Relative then return false end
+            local protected,explicit=p.Relative:IsProtected()
+            if not protected or not explicit then return false end
+            -- External anchors may have changed since staging. Walk their
+            -- current dependency graph without closures in restricted Lua.
+            local stack,visits=newtable(),newtable()
+            local first=newtable(); first.Frame=p.Relative; first.Next=1; stack[1]=first
+            local edges=0
+            while #stack>0 do
+                local node=stack[#stack]; local anchor=node.Frame
+                if seen[anchor] then return false end
+                visits[anchor]=1
+                local n=anchor:GetNumPoints()
+                if n<0 or n>64 or #stack>64 then return false end
+                if node.Next>n then
+                    visits[anchor]=2; stack[#stack]=nil
+                else
+                    local _,nextAnchor=anchor:GetPoint(node.Next)
+                    node.Next=node.Next+1; edges=edges+1
+                    if edges>256 then return false end
+                    if nextAnchor then
+                        if seen[nextAnchor] or visits[nextAnchor]==1 then return false end
+                        if visits[nextAnchor]~=2 then
+                            local child=newtable(); child.Frame=nextAnchor; child.Next=1
+                            stack[#stack+1]=child
+                        end
+                    end
+                end
+            end
         elseif type(relative) == "number" then
             p.Relative = order[relative]
             if not p.Relative or p.Relative == order[i] then return false end
@@ -215,6 +253,14 @@ local SortSnapshot = [=[
         end
         if not p.Point or not p.RelativePoint or type(p.X) ~= "number" or type(p.Y) ~= "number" then return false end
         plan[i] = p
+    end
+    -- Recheck the translated sibling graph before starting the journal.
+    for i=1,count do
+        local path=newtable(); local j=i
+        while type(j)=="number" do
+            if path[j] or not plan[j] then return false end
+            path[j]=true; j=self:GetAttribute(prefix.."Relative"..j)
+        end
     end
 
     -- Do not change frame.unit, visibility, secure actions or macro text.
@@ -381,6 +427,10 @@ local function ProviderFrames(frames,side)
     end
 end
 
+local function Finite(value)
+    return type(value)=="number" and value==value and math.abs(value)<math.huge
+end
+
 local function BuildSnapshot(frames, expected, side)
     if #frames < 2 or #frames > (side == "Friendly" and 5 or 3) then return nil end
     local clean = {}
@@ -413,11 +463,11 @@ local function BuildSnapshot(frames, expected, side)
         if raw == nil then fixed = FixedUnit(f, u); if not fixed then return nil end
         elseif type(raw) ~= "string" or raw:lower() ~= u then return nil end
         local fp, w, h, s = f:GetParent(), f:GetWidth(), f:GetHeight(), f:GetEffectiveScale()
-        if not fp or type(w) ~= "number" or type(h) ~= "number" or type(s) ~= "number" or w <= 0 or h <= 0 or s <= 0 then return nil end
+        if not fp or not Finite(w) or not Finite(h) or not Finite(s) or w <= 0 or h <= 0 or s <= 0 then return nil end
         if i == 1 then parent, width, height, scale = fp, w, h, s end
         if fp ~= parent or math.abs(w-width) > 0.01 or math.abs(h-height) > 0.01 or math.abs(s-scale) > 0.0001 then return nil end
         local p, r, rp, x, y = f:GetPoint(1)
-        if not validPoints[p] or not validPoints[rp] or type(x) ~= "number" or type(y) ~= "number" then return nil end
+        if not validPoints[p] or not validPoints[rp] or not Finite(x) or not Finite(y) or math.abs(x)>100000 or math.abs(y)>100000 then return nil end
         slots[i] = { Frame=f, Unit=u, Fixed=fixed, Point=p, RelativeFrame=r, RelativePoint=rp, X=x, Y=y }
         byFrame[f], seen[u] = i, true
     end
@@ -426,13 +476,15 @@ local function BuildSnapshot(frames, expected, side)
     local function independent(anchor, visited, depth)
         if not anchor then return true end
         if byFrame[anchor] or depth > 64 or frameUtil:IsForbidden(anchor) then return false end
-        if visited[anchor] then return true end
-        visited[anchor] = true
+        if visited[anchor] == 1 then return false end
+        if visited[anchor] == 2 then return true end
+        visited[anchor] = 1
         if type(anchor.GetNumPoints) ~= "function" or type(anchor.GetPoint) ~= "function" then return false end
         for i = 1, anchor:GetNumPoints() do
             local _, relative = anchor:GetPoint(i)
             if relative and not independent(relative, visited, depth+1) then return false end
         end
+        visited[anchor] = 2
         return true
     end
     for _, slot in ipairs(slots) do
@@ -455,7 +507,7 @@ local function BuildSnapshot(frames, expected, side)
     local targets = addon.Modules.Targeting:CheckPreparedOrder(side, clean)
     if not targets then return nil end
     for i = 1, #slots do if not Protected(targets[i]) then return nil end end
-    return { Slots=slots, Targets=targets, Width=width, Height=height, Scale=scale }
+    return { Slots=slots, Targets=targets, Parent=parent, Width=width, Height=height, Scale=scale }
 end
 
 local function Set(name, value)
@@ -481,6 +533,7 @@ local function Publish(side, snapshot)
     if not snapshot then return end
     local slots = snapshot.Slots
     for _, slot in ipairs(slots) do if not Watch(slot.Frame) then return end end
+    wow.SecureHandlerSetFrameRef(manager, side .. "Parent", snapshot.Parent)
     Set(side .. "Width", snapshot.Width)
     Set(side .. "Height", snapshot.Height)
     Set(side .. "Scale", snapshot.Scale)
