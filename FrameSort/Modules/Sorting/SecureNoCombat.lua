@@ -18,6 +18,20 @@ addon.Modules.Sorting.Secure.NoCombat = M
 -- layout at any time; do not restore anchors after another owner has changed them.
 local owned = setmetatable({}, { __mode = "k" })
 local activeContainer, activeProvider
+local ownedHeaders = setmetatable({}, { __mode = "k" })
+
+local function ProviderDisabled(provider)
+    if not provider or type(provider.RestoreWhenDisabled) ~= "function" then return false end
+    local ok, disabled = pcall(provider.RestoreWhenDisabled, provider)
+    return ok and disabled == true
+end
+
+local function ShouldRestore(saved, provider, friendlyEnabled, enemyEnabled)
+    if provider and saved.provider ~= provider then return false end
+    local enemy = saved.type == fsFrame.ContainerType.EnemyArena
+    if not enemy and addon.WoW.SortGroupActive() then return false end
+    return ProviderDisabled(saved.provider) or (enemy and not enemyEnabled) or (not enemy and not friendlyEnabled)
+end
 local function Points(frame)
     local result = {}
     for i = 1, frame:GetNumPoints() do result[i] = {frame:GetPoint(i)} end
@@ -91,8 +105,7 @@ end
 local function RestoreAnchors(provider, friendlyEnabled, enemyEnabled)
     local changed = false
     for owner, saved in pairs(owned) do
-        local enemy = saved.type == fsFrame.ContainerType.EnemyArena
-        if (not provider or saved.provider == provider) and ((enemy and not enemyEnabled) or (not enemy and not friendlyEnabled)) then
+        if ShouldRestore(saved, provider, friendlyEnabled, enemyEnabled) then
             -- If even one frame has been reparented/repositioned by its owner, the
             -- old chain may no longer be safe. Leave that new layout alone.
             local valid = not fsFrame:IsForbidden(owner)
@@ -756,13 +769,27 @@ local function SetNameList(container)
             :ToTable()
     end
 
-    -- Keep the original header settings across repeated sorts, not NAMELIST/nil.
-    if not container.Frame:GetAttribute("FrameSortHasSorted") then
-        container.Frame:SetAttribute("FrameSortPreviousSortMethod", container.Frame:GetAttribute("sortMethod"))
-        container.Frame:SetAttribute("FrameSortPreviousGroupFilter", container.Frame:GetAttribute("groupFilter"))
-        container.Frame:SetAttribute("FrameSortPreviousNameList", container.Frame:GetAttribute("nameList"))
-        container.Frame:SetAttribute("FrameSortHasSorted", true)
+    -- Save nil as nil; the Lua record distinguishes an absent value from an
+    -- absent snapshot. Retain the baseline across repeated sorts, but adopt
+    -- attributes changed independently by the provider before the next sort.
+    local frame = container.Frame
+    local saved = ownedHeaders[frame]
+    local keys = {"sortMethod", "groupFilter", "nameList"}
+    if not saved or saved.provider ~= activeProvider or not frame:GetAttribute("FrameSortHasSorted") then
+        saved = { type = container.Type, provider = activeProvider, original = {}, applied = {} }
+        ownedHeaders[frame] = saved
+        for _, key in ipairs(keys) do saved.original[key] = frame:GetAttribute(key) end
+    else
+        for _, key in ipairs(keys) do
+            local current = frame:GetAttribute(key)
+            if current ~= saved.applied[key] then saved.original[key] = current end
+        end
     end
+    saved.type = container.Type
+    frame:SetAttribute("FrameSortPreviousSortMethod", saved.original.sortMethod)
+    frame:SetAttribute("FrameSortPreviousGroupFilter", saved.original.groupFilter)
+    frame:SetAttribute("FrameSortPreviousNameList", saved.original.nameList)
+    frame:SetAttribute("FrameSortHasSorted", true)
 
     -- groupFilter must be set to nil for nameList to be used
     local changed = false
@@ -788,12 +815,12 @@ local function SetNameList(container)
     local names = table.concat(unitNames, ",")
     local existingNameList = container.Frame:GetAttribute("nameList")
 
-    if existingNameList == names then
-        return changed
+    if existingNameList ~= names then
+        frame:SetAttribute("nameList", names)
+        changed = true
     end
-
-    container.Frame:SetAttribute("nameList", names)
-    return true
+    for _, key in ipairs(keys) do saved.applied[key] = frame:GetAttribute(key) end
+    return changed
 end
 
 ---Determines the offset to use for the ungrouped portion of the raid frames.
@@ -1048,55 +1075,44 @@ local function ClearSorting(providers, friendlyEnabled, enemyEnabled)
             end
         end
     end
-    ---@type FrameContainer
-    local nameListContainers = fsEnumerable
-        :From(providers)
-        :Map(function(provider)
-            return (provider.Containers and provider:Containers()) or {}
-        end)
-        :Flatten()
-        :Where(function(container)
-            if (container.Type == fsFrame.ContainerType.Party or container.Type == fsFrame.ContainerType.Raid) and friendlyEnabled then
-                return false
+    return restored
+end
+
+local function RestoreNameLists(provider, friendlyEnabled, enemyEnabled)
+    local changed = false
+    for frame, saved in pairs(ownedHeaders) do
+        if ShouldRestore(saved, provider, friendlyEnabled, enemyEnabled) and not fsFrame:IsForbidden(frame) then
+            local ok, result = pcall(function()
+                local touched = frame:GetAttribute("FrameSortHasSorted")
+                local keys = {"nameList", "sortMethod", "groupFilter"}
+                -- If the provider changed any of the layout attributes since
+                -- our last write, do not overwrite that new layout.
+                local matches = touched
+                for _, key in ipairs(keys) do
+                    if frame:GetAttribute(key) ~= saved.applied[key] then matches = false end
+                end
+                if matches then
+                    for _, key in ipairs(keys) do
+                        frame:SetAttribute(key, saved.original[key])
+                        -- Preserve retryability if a later write fails.
+                        saved.applied[key] = frame:GetAttribute(key)
+                    end
+                end
+                frame:SetAttribute("FrameSortHasSorted", nil)
+                frame:SetAttribute("FrameSortPreviousSortMethod", nil)
+                frame:SetAttribute("FrameSortPreviousGroupFilter", nil)
+                frame:SetAttribute("FrameSortPreviousNameList", nil)
+                return not not matches
+            end)
+            if ok then
+                ownedHeaders[frame] = nil
+                changed = result or changed
+            else
+                fsLog:Error("Unable to restore name list: %s", tostring(result))
             end
-
-            if container.Type == fsFrame.ContainerType.EnemyArena and enemyEnabled then
-                return false
-            end
-
-            -- after exiting an arena, elvui retains the nameList property
-            -- so we want to clear it if they've disabled sorting in the world
-            if container.LayoutType ~= fsFrame.LayoutType.NameList then
-                return false
-            end
-
-            if not container.Frame or fsFrame:IsForbidden(container.Frame) then
-                return false
-            end
-
-            local hasTouched = container.Frame:GetAttribute("FrameSortHasSorted") or false
-            return hasTouched
-        end)
-        :ToTable()
-
-    for _, container in ipairs(nameListContainers) do
-        if container.Frame then
-            local previousSortMethod = container.Frame:GetAttribute("FrameSortPreviousSortMethod") or "INDEX"
-            local previousGroupFilter = container.Frame:GetAttribute("FrameSortPreviousGroupFilter")
-
-            container.Frame:SetAttribute("nameList", container.Frame:GetAttribute("FrameSortPreviousNameList"))
-            container.Frame:SetAttribute("sortMethod", previousSortMethod)
-            container.Frame:SetAttribute("groupFilter", previousGroupFilter)
-            container.Frame:SetAttribute("FrameSortHasSorted", nil)
-            container.Frame:SetAttribute("FrameSortPreviousSortMethod", nil)
-            container.Frame:SetAttribute("FrameSortPreviousGroupFilter", nil)
-            container.Frame:SetAttribute("FrameSortPreviousNameList", nil)
-
-            fsLog:Debug("Cleared sorting on container %s.", container.Frame:GetName() or "")
         end
     end
-
-    return restored or #nameListContainers > 0
+    return changed
 end
 
 ---@param provider FrameProvider?
@@ -1112,12 +1128,16 @@ function M:TrySort(provider)
     local enemyEnabled, _, _ = fsCompare:EnemySortMode()
     local providers = (provider and { provider }) or fsProviders:EnabledNotSelfManaged() or {}
 
-    if not friendlyEnabled or not enemyEnabled then
-        -- SortGroup owns friendly layout; do not touch its anchors/attributes.
-        local friendlyOwnedElsewhere = friendlyEnabled or addon.WoW.SortGroupActive()
-        sorted = RestoreAnchors(provider, friendlyOwnedElsewhere, enemyEnabled)
+    -- A disabled integration may disappear from EnabledNotSelfManaged(),
+    -- including after a combat-deferred full pass. Restore tracked ownership
+    -- independently of the currently enumerated containers.
+    local friendlyOwnedElsewhere = friendlyEnabled or addon.WoW.SortGroupActive()
+    sorted = RestoreAnchors(provider, friendlyOwnedElsewhere, enemyEnabled)
+    sorted = RestoreNameLists(provider, friendlyOwnedElsewhere, enemyEnabled) or sorted
+    if not enemyEnabled then
         sorted = ClearSorting(providers, friendlyOwnedElsewhere, enemyEnabled) or sorted
     end
+    if provider and ProviderDisabled(provider) then return sorted end
 
     if not friendlyEnabled and not enemyEnabled then
         return sorted
