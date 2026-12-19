@@ -7682,4 +7682,41 @@ test('FrameSort failed dynamic preparation cannot fall through after unsuccessfu
     eq(prep(),false);eq(cleaned,1);eq(preparedSide,0);eq(attrs.RecoveryBlocked,true)
 end)
 
+test('FrameSort invalidates all pass caches before continuing after internal container and provider errors',function()
+    local a=providerFixture()
+    local epoch,metadata,units,errors,reads=0,0,0,0,0
+    local expected=0
+    local frame={IsVisible=function() return true end,GetName=function() return "Visible" end}
+    local good={Frame=frame,Type=a.WoW.Frame.ContainerType.Party,LayoutType=a.WoW.Frame.LayoutType.Hard,
+        Frames=function()
+            reads=reads+1
+            eq(epoch,expected);eq(metadata,expected);eq(units,expected)
+            return {}
+        end}
+    local bad={Frame=frame,Type=good.Type,LayoutType=good.LayoutType,
+        Frames=function() expected=expected+1;error("partial container mutation") end}
+    local first={Name=function() return "First" end,Containers=function() return {bad,good} end}
+    local broken={Name=function() return "Broken" end,Containers=function() expected=expected+1;error("partial provider mutation") end}
+    local last={Name=function() return "Last" end,Containers=function() return {good} end}
+    a.Providers.EnabledNotSelfManaged=function() return {first,broken,last} end
+    a.WoW.Api.InCombatLockdown=function() return false end
+    a.WoW.Api.GetTimePreciseSec=function() return 0 end
+    a.WoW.SortGroupActive=function() return false end
+    a.WoW.Frame.IsForbidden=function() return false end
+    a.WoW.Frame.InvalidatePass=function() epoch=epoch+1 end
+    a.Modules.Sorting.Comparer.FriendlySortMode=function() return true end
+    a.Modules.Sorting.Comparer.EnemySortMode=function() return true end
+    a.Modules.Sorting.Comparer.InvalidateUnitMetadata=function() metadata=metadata+1 end
+    a.Modules.Sorting.SortedUnits={InvalidateCache=function() units=units+1 end}
+    a.Modules.Sorting.Secure={}
+    a.Logging.Log.Debug=function() end
+    a.Logging.Log.Error=function() errors=errors+1 end
+    load("FrameSort/Modules/Sorting/SecureNoCombat.lua","FrameSort",a)
+    local m=a.Modules.Sorting.Secure.NoCombat
+    eq(m:TrySort(),false)
+    eq(expected,2);eq(epoch,2);eq(metadata,2);eq(units,2);eq(errors,2);eq(reads,2)
+    eq(m:TrySort(first),false)
+    eq(expected,3);eq(epoch,3);eq(metadata,3);eq(units,3);eq(errors,3);eq(reads,3)
+end)
+
 print('Integration contracts: '..count..' passed')

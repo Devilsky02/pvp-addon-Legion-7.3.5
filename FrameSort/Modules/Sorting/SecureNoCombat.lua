@@ -21,6 +21,15 @@ local activeContainer, activeProvider
 local ownedHeaders = setmetatable({}, { __mode = "k" })
 local ownedDecorations = setmetatable({}, { __mode = "k" })
 
+-- A protected call may fail after moving frames or changing a secure
+-- header's units. Discard the pass's old observations before another
+-- container, targeting, or a macro can consume them.
+local function InvalidateFailedLayout()
+    if type(fsFrame.InvalidatePass) == "function" then fsFrame:InvalidatePass() end
+    if type(fsCompare.InvalidateUnitMetadata) == "function" then fsCompare:InvalidateUnitMetadata() end
+    if fsSortedUnits and type(fsSortedUnits.InvalidateCache) == "function" then fsSortedUnits:InvalidateCache() end
+end
+
 local function ProviderDisabled(provider)
     if not provider or type(provider.RestoreWhenDisabled) ~= "function" then return false end
     local ok, disabled = pcall(provider.RestoreWhenDisabled, provider)
@@ -1243,11 +1252,17 @@ local function ClearSorting(providers, friendlyEnabled, enemyEnabled)
                             and type(container.RestoreSort) == "function" then
                             local success, result = pcall(container.RestoreSort, container)
                             if success then restored = result or restored
-                            else fsLog:Error("Provider restore failed: %s", tostring(result)) end
+                            else
+                                InvalidateFailedLayout()
+                                fsLog:Error("Provider restore failed: %s", tostring(result))
+                            end
                         end
                     end
                 end)
-                if not ok then fsLog:Error("Provider restore enumeration failed: %s", tostring(err)) end
+                if not ok then
+                    InvalidateFailedLayout()
+                    fsLog:Error("Provider restore enumeration failed: %s", tostring(err))
+                end
             end
         end
     end
@@ -1284,6 +1299,7 @@ local function RestoreNameLists(provider, friendlyEnabled, enemyEnabled)
                 ownedHeaders[frame] = nil
                 changed = result or changed
             else
+                InvalidateFailedLayout()
                 fsLog:Error("Unable to restore name list: %s", tostring(result))
             end
         end
@@ -1373,6 +1389,7 @@ function M:TrySort(provider)
             end)
             activeContainer, activeProvider = nil, nil
             if not ok then
+                InvalidateFailedLayout()
                 fsLog:Error("Container sorting failed: %s", tostring(result))
                 containerSorted = false
             else containerSorted = result end
@@ -1394,7 +1411,10 @@ function M:TrySort(provider)
     for _, p in ipairs(providers) do
         local ok, err = pcall(SortProvider, p)
         activeContainer, activeProvider = nil, nil
-        if not ok then fsLog:Error("Provider %s sorting failed: %s", ProviderName(p), tostring(err)) end
+        if not ok then
+            InvalidateFailedLayout()
+            fsLog:Error("Provider %s sorting failed: %s", ProviderName(p), tostring(err))
+        end
     end
     return sorted
 end
