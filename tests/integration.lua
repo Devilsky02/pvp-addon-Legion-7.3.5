@@ -1165,6 +1165,30 @@ test('FrameSort anchor journal refuses to overwrite independently changed anchor
     eq(f.points[4],99);eq(c.attrs.JournalPending,true);eq(#env.FSJournal,1)
 end)
 
+
+test('FrameSort journal recovery accepts native rounding but rejects foreign or invalid anchors',function()
+    local c,f,b,env,r=journalFixture()
+    -- JournalVerify accepts this coordinate as the applied destination.
+    f.points[4],f.points[5]=10.005,-0.005
+    eq(r.JournalVerify(),true)
+    local original=f.SetPoint
+    function f:SetPoint(p,rel,rp,x,y) original(self,p,rel,rp,x+0.005,y-0.005) end
+    eq(r.JournalRecover(),true)
+    eq(c.attrs.JournalPending,false);eq(env.FSJournal,nil)
+    eq(f.points[4],0.005);eq(f.points[5],-0.005)
+    for _,offset in ipairs({0.02,-0.02,math.huge,0/0}) do
+        c,f,b,env,r=journalFixture()
+        f.points[4]=10+offset
+        eq(r.JournalVerify(),false)
+        eq(r.JournalRecover(),false)
+        eq(c.attrs.JournalPending,true)
+        if offset==offset then eq(f.points[4],10+offset) else assert(f.points[4]~=f.points[4]) end
+    end
+    c,f,b,env,r=journalFixture()
+    f.points[4]=10.005;f.points[1]="TOP"
+    eq(r.JournalRecover(),false);eq(f.points[1],"TOP")
+end)
+
 -- Real macro parser, role rotation and Legion specialization table.
 local roles={player="DAMAGER",party1="HEALER",party2="DAMAGER",party3="HEALER",party4="TANK"}
 local enemySpecs={arena1=65,arena2=63,arena3=73}
