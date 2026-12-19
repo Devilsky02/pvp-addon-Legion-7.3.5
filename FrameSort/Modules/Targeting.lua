@@ -69,11 +69,13 @@ local function UpdateAdjacentTargets(friendlyUnits)
     end
 end
 
-local function FilterPets(units)
+-- Position selectors address group members, not their pets or auxiliary
+-- main-tank/assist target chains. Keep the visual order of actual members.
+local function FilterPlayerFrames(units)
     return fsEnumerable
         :From(units)
         :Where(function(x)
-            return not fsUnit:IsPet(x)
+            return not fsUnit:IsPet(x) and not fsUnit:IsRaidTarget(x)
         end)
         :ToTable()
 end
@@ -81,7 +83,7 @@ end
 local function UpdateTargets()
     local updatedCount = 0
     local start = wow.GetTimePreciseSec()
-    local friendlyUnits = FilterPets(FriendlyUnits())
+    local friendlyUnits = FilterPlayerFrames(FriendlyUnits())
 
     -- if units has less than 5 items it's still fine as units[i] will just be nil
     for i, btn in ipairs(targetFrames) do
@@ -124,7 +126,7 @@ local function UpdateTargets()
         end
     end
 
-    local enemyUnits = FilterPets(fsSortedUnits:ArenaUnits())
+    local enemyUnits = FilterPlayerFrames(fsSortedUnits:ArenaUnits())
 
     for i, btn in ipairs(targetEnemyFrames) do
         local new = enemyUnits[i] or "none"
