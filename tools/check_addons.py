@@ -14,6 +14,72 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 ADDONS = ('ATT', 'BigDebuffs', 'FrameSort', 'OmniBar', 'sArena')
 
 
+def check_ordered_load(root, entry, references, expected, dependencies, bindings):
+    """Model the TOC/XML file expansion, preserving order and repeated loads."""
+    errors, order, visited, active = [], [], set(), set()
+
+    def walk(path):
+        label = path.relative_to(root).as_posix()
+        if path in active:
+            errors.append(f'Load cycle: {label}')
+            return
+        if path in visited:
+            errors.append(f'Duplicate load: {label}')
+            return
+        visited.add(path)
+        active.add(path)
+        if path == bindings:
+            errors.append('Bindings.xml is automatically loaded and must not be included in TOC/XML')
+        if path.suffix.lower() == '.lua':
+            order.append(path.relative_to(entry.parent).as_posix())
+        for child in references.get(path, ()):
+            walk(child)
+        active.remove(path)
+
+    walk(entry)
+    for path in sorted(expected - visited - {bindings}):
+        errors.append(f'Unloaded FrameSort script: {path.relative_to(root)}')
+    index = {path: i for i, path in enumerate(order)}
+    for consumer, requirements in dependencies.items():
+        for requirement in requirements:
+            if consumer not in index or requirement not in index or index[requirement] >= index[consumer]:
+                errors.append(f'Load order: {requirement} must precede {consumer}')
+    if not order or order[0] != 'Namespace.lua' or order[-1] != 'Init.lua':
+        errors.append('FrameSort must load Namespace.lua first and Init.lua last')
+    return errors, order
+
+
+FRAMESORT_LOAD_DEPENDENCIES = {
+    'WoW/Shims.lua': ('WoW/WoW.lua',),
+    'WoW/Capabilities.lua': ('WoW/Shims.lua',),
+    'WoW/WowEx.lua': ('WoW/Capabilities.lua',),
+    'Logging/Log.lua': ('WoW/Shims.lua', 'WoW/Events.lua'),
+    'WoW/Unit.lua': ('WoW/WowEx.lua', 'Logging/Log.lua'),
+    'Locales/Locale.lua': ('Locales/enUS.lua', 'Logging/Log.lua'),
+    'Scheduling/Scheduler.lua': ('WoW/Events.lua', 'Logging/Log.lua'),
+    'WoW/Frame.lua': ('WoW/Unit.lua', 'Collections/Enumerable.lua'),
+    'Modules/Inspector.lua': ('Configuration/Spec.lua', 'Scheduling/Scheduler.lua', 'WoW/Unit.lua'),
+    'Modules/Macro/Parser.lua': ('Modules/Inspector.lua', 'Collections/Enumerable.lua'),
+    'Modules/Sorting/Comparer.lua': ('Modules/Inspector.lua', 'Configuration/Spec.lua', 'Numerics/Math.lua'),
+    'Modules/Sorting/SortedFrames.lua': ('Modules/Sorting/Comparer.lua', 'WoW/Frame.lua'),
+    'Modules/Sorting/SortedUnits.lua': ('Modules/Sorting/SortedFrames.lua', 'Modules/Inspector.lua'),
+    'Providers/Blizzard.lua': ('Providers/Provider.lua', 'Modules/Sorting/Comparer.lua'),
+    'Providers/sArena.lua': ('Providers/Provider.lua', 'Language/LuaEx.lua'),
+    'Health/HealthCheck.lua': ('Providers/Blizzard.lua', 'Providers/sArena.lua'),
+    'Modules/Sorting/SecureNoCombat.lua': ('Modules/Sorting/Secure.lua', 'Modules/Sorting/SortedUnits.lua'),
+    'Modules/Sorting/SecureInCombat.lua': ('Modules/Sorting/SecureDynamic.lua', 'Modules/Sorting/SecureArena.lua', 'Modules/Sorting/SortedUnits.lua'),
+    'Modules/Sorting/Sorting.lua': ('Modules/Sorting/Traditional.lua', 'Modules/Sorting/SecureInCombat.lua'),
+    'Modules/Targeting.lua': ('Modules/Sorting/SortedUnits.lua',),
+    'Modules/Macro/Macro.lua': ('Modules/Macro/Parser.lua', 'Modules/Sorting/SortedUnits.lua'),
+    'Modules/Runner.lua': ('Modules/Targeting.lua', 'Modules/Macro/Macro.lua', 'Modules/Nameplates.lua', 'Modules/Sorting/Sorting.lua'),
+    'Modules/EventDispatcher.lua': ('Modules/Runner.lua', 'Providers/Provider.lua'),
+    'Api/v3.lua': ('Api/Api.lua', 'Modules/Runner.lua', 'Modules/Macro/Parser.lua'),
+    'Configuration/Defaults.lua': ('Configuration/SortingMethod.lua', 'Configuration/SortMode.lua'),
+    'Configuration/Upgrader.lua': ('Configuration/Defaults.lua',),
+    'Init.lua': ('Modules/EventDispatcher.lua', 'Api/v3.lua', 'Configuration/Options.lua', 'Configuration/Upgrader.lua'),
+}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--luac', default='luac5.1')
@@ -25,6 +91,7 @@ def main():
     errors, counts = [], collections.Counter()
     graph = {}
     load_graph = collections.defaultdict(set)
+    ordered_references = collections.defaultdict(list)
     addon_files = {}
     addon_versions = {}
     version = subprocess.run([args.luac, '-v'], capture_output=True, text=True, check=True)
@@ -42,6 +109,7 @@ def main():
             errors.append(f'{source.relative_to(ROOT)}: missing/unsafe reference {value}')
         else:
             load_graph[source].add(target)
+            ordered_references[source].append(target)
 
     with tempfile.TemporaryDirectory() as temp:
         snippet = pathlib.Path(temp) / 'snippet.lua'
@@ -120,6 +188,13 @@ def main():
                 pending.extend(load_graph[current] - reachable)
             unreferenced = [file.relative_to(ROOT).as_posix() for file in addon_files[name]
                             if file.suffix.lower() in ('.lua', '.xml') and file not in reachable]
+            if name == 'FrameSort':
+                expected_scripts = {file for file in addon_files[name] if file.suffix.lower() in ('.lua', '.xml')}
+                order_errors, order = check_ordered_load(ROOT, toc, ordered_references, expected_scripts,
+                                                        FRAMESORT_LOAD_DEPENDENCIES, bindings)
+                errors.extend(order_errors)
+                counts['framesort_ordered_lua'] = len(order)
+                print(f'FrameSort ordered load: {len(order)} Lua scripts, Bindings.xml separate')
             counts['unreferenced_scripts'] += len(unreferenced)
             for path in unreferenced:
                 print(f'  Review unreferenced Lua/XML (not deleted): {path}')
