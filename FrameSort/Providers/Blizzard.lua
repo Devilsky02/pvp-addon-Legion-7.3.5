@@ -222,7 +222,8 @@ function M:Containers()
             FramesOffset = function()
                 return GetOffset(wow.CompactPartyFrame)
             end,
-            PostSort = function()
+            PostSort = function(_, layout)
+                if not layout then return end
                 -- CompactPartyFrameBorderFrame is anchored to the original first/last party frame positions,
                 -- so once we sort the frames around the border ends up misaligned
                 local border = CompactPartyFrameBorderFrame
@@ -248,8 +249,10 @@ function M:Containers()
                     return fsCompare:CompareTopLeftFuzzy(x, y)
                 end)
 
-                border:SetPoint("TOPLEFT", frames[1], "TOPLEFT", -2, 2)
-                border:SetPoint("BOTTOMRIGHT", frames[#frames], "BOTTOMRIGHT", 2, -3)
+                layout:ApplyDecorationAnchors(border, {
+                    TOPLEFT = {"TOPLEFT", frames[1], "TOPLEFT", -2, 2},
+                    BOTTOMRIGHT = {"BOTTOMRIGHT", frames[#frames], "BOTTOMRIGHT", 2, -3},
+                })
             end,
         }
 
@@ -387,14 +390,15 @@ function M:Containers()
                     Y = -titleHeight,
                 }
             end,
-            PostSort = function()
+            PostSort = function(_, layout)
+                if not layout then return end
                 -- this is anchored to CompactArenaFrameMember1 by default which can move around
                 -- so just hide the title
                 if not CompactArenaFrameTitle or not CompactArenaFrameTitle.Hide then
                     return
                 end
 
-                CompactArenaFrameTitle:Hide()
+                layout:HideDecoration(CompactArenaFrameTitle)
             end,
         }
 

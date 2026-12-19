@@ -6921,4 +6921,89 @@ test('FrameSort name list restoration preserves nil, foreign layout and disabled
     disabled=true;eq(m:TrySort(),true);eq(frame.attrs.groupFilter,"2");eq(frame.attrs.sortMethod,"INDEX")
 end)
 
+test('FrameSort provider decorations restore native anchors and visibility without overwriting foreign layouts',function()
+    local a=providerFixture()
+    local locked,friend,enemy,sortGroup=false,true,true,false
+    local errors=0
+    a.Logging.Log.Error=function() errors=errors+1 end
+    a.Logging.Log.Debug=function() end
+    a.WoW.Api.InCombatLockdown=function() return locked end
+    a.WoW.Api.GetTimePreciseSec=function() return 0 end
+    a.WoW.SortGroupActive=function() return sortGroup end
+    a.WoW.Frame.IsForbidden=function(_,f) return f.forbidden end
+    a.WoW.Frame.GetFrameUnit=function(_,f) return f.unit end
+    a.WoW.Unit={NormaliseUnit=function(_,u) return u end}
+    a.Modules.Sorting.Comparer.DecimalSanity=2
+    a.Modules.Sorting.Comparer.FriendlySortMode=function() return friend end
+    a.Modules.Sorting.Comparer.EnemySortMode=function() return enemy end
+    a.Modules.Sorting.SortedUnits={Sort=function(_,units) table.sort(units);return units end}
+    a.Modules.Sorting.Secure={}
+    a.Numerics.Math={Round=function(_,v) return v end}
+    local root={}
+    function root:IsVisible() return true end
+    function root:GetName() return "Root" end
+    local function frame(unit,points)
+        local f={unit=unit,points=points,shown=true}
+        function f:GetParent() return root end
+        function f:GetName() return self.unit end
+        function f:GetHeight() return 20 end
+        function f:GetWidth() return 50 end
+        function f:IsVisible() return self.shown end
+        function f:IsShown() return self.shown end
+        function f:Hide() assert(not locked);self.shown=false end
+        function f:Show() assert(not locked);self.shown=true end
+        function f:GetNumPoints() return #self.points end
+        function f:GetPoint(i) return unpack(self.points[i]) end
+        function f:ClearAllPoints() assert(not locked);self.points={} end
+        function f:SetPoint(p,r,rp,x,y)
+            assert(not locked)
+            if self.failX==x then self.failX=nil;error("injected anchor failure") end
+            self.points[#self.points+1]={p,r,rp,x,y}
+        end
+        return f
+    end
+    local first=frame("arena1",{{"CENTER",root,"CENTER",100,0}})
+    local second=frame("arena2",{{"CENTER",root,"CENTER",200,0}})
+    local border=frame("Border",{{"TOPLEFT",first,"TOPLEFT",10,11},{"BOTTOMRIGHT",second,"BOTTOMRIGHT",12,13},{"LEFT",root,"LEFT",14,15}})
+    local title=frame("Title",{})
+    local p={}
+    function p:Name() return "Decorations" end
+    local other={}
+    local container={Frame=root,Type=1,LayoutType=1,Frames=function() return {first,second} end}
+    function container:PostSort(layout)
+        layout:ApplyDecorationAnchors(border,{
+            TOPLEFT={"TOPLEFT",second,"TOPLEFT",-2,2},
+            BOTTOMRIGHT={"BOTTOMRIGHT",first,"BOTTOMRIGHT",2,-3}})
+        layout:HideDecoration(title)
+    end
+    function p:Containers() return {container} end
+    a.Providers.EnabledNotSelfManaged=function() return {p} end
+    load("FrameSort/Modules/Sorting/SecureNoCombat.lua","FrameSort",a)
+    local m=a.Modules.Sorting.Secure.NoCombat
+    eq(m:TrySort(),true);eq(title.shown,false);eq(border.points[1][2],second);eq(border.points[3][4],14)
+    enemy=false;locked=true;eq(m:TrySort(),false);eq(title.shown,false)
+    locked=false;eq(m:TrySort(other),false);eq(title.shown,false)
+    border.failX=10;first.failX=100
+    m:TrySort();eq(errors,3);eq(border.points[1][4],-2);eq(first.points[1][4],0);eq(title.shown,true)
+    eq(m:TrySort(),true);eq(border.points[1][4],10);eq(border.points[2][4],12);eq(first.points[1][4],100)
+    enemy=true;eq(m:TrySort(),true)
+    border.points[1][4]=99;title:Show()
+    enemy=false;m:TrySort();eq(border.points[1][4],99);eq(title.shown,true)
+    enemy=true;m:TrySort();border.forbidden=true;enemy=false;m:TrySort()
+    border.forbidden=false;eq(m:TrySort(),true);eq(border.points[1][4],99)
+
+    -- Different providers (and sides) can share UIParent as their root.
+    -- A friendly sort must not overwrite the enemy provider's journal.
+    local f1=frame("party1",{{"CENTER",root,"CENTER",300,0}})
+    local f2=frame("party2",{{"CENTER",root,"CENTER",400,0}})
+    local p2={}
+    function p2:Name() return "FriendlySharedRoot" end
+    function p2:Containers() return {{Frame=root,Type=2,LayoutType=1,Frames=function() return {f1,f2} end}} end
+    a.Providers.EnabledNotSelfManaged=function() return {p,p2} end
+    enemy=true;friend=true;eq(m:TrySort(),true)
+    eq(first.points[1][4],0);eq(f1.points[1][4],0)
+    enemy=false;eq(m:TrySort(),true);eq(first.points[1][4],100);eq(f1.points[1][4],0)
+    friend=false;eq(m:TrySort(),true);eq(f1.points[1][4],300);eq(f2.points[1][4],400)
+end)
+
 print('Integration contracts: '..count..' passed')
