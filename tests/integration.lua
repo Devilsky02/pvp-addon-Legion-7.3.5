@@ -1377,6 +1377,9 @@ local function comparerFixture()
     f.c=addon.Modules.Sorting.Comparer
     f.unit=addon.WoW.Unit
     f.config=addon.DB.Options.Sorting
+    f.addon=addon
+    f.originalFriendlySortMode=f.c.FriendlySortMode
+    f.originalEnemySortMode=f.c.EnemySortMode
     f.c.FriendlySortMode=function() return true,f.playerMode,f.mode,f.reverse end
     f.c.EnemySortMode=function() return true,f.mode,f.reverse end
     return f
@@ -7004,6 +7007,78 @@ test('FrameSort provider decorations restore native anchors and visibility witho
     eq(first.points[1][4],0);eq(f1.points[1][4],0)
     enemy=false;eq(m:TrySort(),true);eq(first.points[1][4],100);eq(f1.points[1][4],0)
     friend=false;eq(m:TrySort(),true);eq(f1.points[1][4],300);eq(f2.points[1][4],400)
+end)
+
+test('FrameSort zone rules and all player/group/reverse combinations preserve comparator contracts',function()
+    local f=comparerFixture()
+    local a=f.addon
+    local inInstance,zone,size,sortGroup=false,"none",0,false
+    a.WoW.SortGroupActive=function() return sortGroup end
+    a.WoW.WowEx.IsInInstance=function() return inInstance,zone end
+    a.WoW.WowEx.IsInstanceArena=function() return inInstance and zone=="arena" end
+    a.WoW.WowEx.GroupMembersCount=function() return size end
+    f.c.FriendlySortMode=f.originalFriendlySortMode
+    f.c.EnemySortMode=f.originalEnemySortMode
+    local cfg=f.config
+    local cases={{false,"none",0,cfg.World},{true,"arena",2,cfg.Arena.Twos},
+        {true,"arena",3,cfg.Arena.Default},{true,"arena",5,cfg.Arena.Default},
+        {true,"party",5,cfg.Dungeon},{true,"scenario",3,cfg.Dungeon},
+        {true,"raid",40,cfg.Raid},{true,"pvp",10,cfg.Raid}}
+    local n=0
+    for _,case in ipairs(cases) do
+        inInstance,zone,size=case[1],case[2],case[3]
+        local selected=case[4]
+        selected.Enabled=false;eq(f.c:FriendlySortMode(),false);eq(f.c:SortFunction({"player"}),nil)
+        selected.Enabled=true
+        for _,player in ipairs({"None","Top","Middle","Bottom","Hidden"}) do
+            for _,group in ipairs({"Group","Role","Alphabetical"}) do
+                for _,reverse in ipairs({false,true}) do
+                    selected.PlayerSortMode,selected.GroupSortMode,selected.Reverse=player,group,reverse
+                    local enabled,p,g,r=f.c:FriendlySortMode()
+                    eq(enabled,true);eq(p,player);eq(g,group);eq(r,reverse)
+                    local roster={"party2","player","party1","party3"}
+                    local compare=assert(f.c:SortFunction(roster))
+                    strictOrder(compare,roster);table.sort(roster,compare)
+                    if player=="Top" then eq(roster[1],"player") end
+                    if player=="Bottom" then eq(roster[#roster],"player") end
+                    if player=="Middle" then eq(roster[2],"player") end
+                    n=n+1
+                end
+            end
+        end
+        sortGroup=true;eq(f.c:FriendlySortMode(),false);sortGroup=false
+        cfg.EnemyArena.Enabled=true
+        cfg.Method="Secure";eq(f.c:EnemySortMode(),zone=="arena")
+        cfg.Method="Traditional";eq(f.c:EnemySortMode(),false)
+        cfg.Method="Secure"
+    end
+    eq(n,240)
+end)
+
+test('FrameSort batch publishes only final layout and isolates failed provider requests',function()
+    local function noop() end
+    local p1,p2,bad={},{},{}
+    local trace,errors,notices,invalidations,external,traditional={},0,0,0,0,0
+    local pending,sortGroup,locked=false,false,false
+    local a={WoW={Api={InCombatLockdown=function() return locked end},Capabilities={HasEditMode=function() return false end},
+        Frame={InvalidatePass=function() invalidations=invalidations+1 end},SortGroupActive=function() return sortGroup end},
+        Logging={Log={Debug=noop,Error=function() errors=errors+1 end}},Configuration={SortingMethod={Secure="Secure",Traditional="Traditional"}},
+        Providers={RequestSelfManagedProvidersSort=function() external=external+1;return true end},
+        DB={Options={Sorting={Method="Secure"}}},Modules={Sorting={
+            Secure={TrySort=function(_,p) if p==bad then error("injected provider") end;trace[#trace+1]=p;return true end,
+                InCombat={TakePendingNotification=function() local v=pending;pending=false;return v end}},
+            Traditional={TrySort=function() traditional=traditional+1;return true end},
+            Comparer={InvalidateUnitMetadata=noop},SortedUnits={InvalidateCache=noop}}}}
+    load("FrameSort/Modules/Sorting/Sorting.lua","FrameSort",a)
+    local m=a.Modules.Sorting
+    m:RegisterPostSortCallback(function() notices=notices+1;eq(trace[1],p1);eq(trace[2],p2) end)
+    eq(m:Run(nil,{p1,bad,p2,p1}),true)
+    eq(#trace,2);eq(errors,1);eq(external,1);eq(notices,1);eq(invalidations,4)
+    a.DB.Options.Sorting.Method="Traditional";eq(m:Run(nil,{p1,p2}),true)
+    eq(traditional,1);eq(external,2);eq(notices,2)
+    sortGroup=true;eq(m:Run(nil,{p1,p2}),false);eq(traditional,1);eq(external,2)
+    pending=true;eq(m:Run(),true);eq(notices,3)
+    locked=true;m:Run(nil,{p1,p2});eq(notices,3);eq(errors,2)
 end)
 
 print('Integration contracts: '..count..' passed')
