@@ -491,7 +491,7 @@ local function ApplySetting(self, db, info, val)
 end
 
 function sArenaMixin:UpdateFrameSettings(db, info, val)
-    if not ApplySetting(self, db, info, val) then return end
+    if not ApplySetting(self, db, info, val) then return false end
 
     self:ClearAllPoints()
     self:SetPoint("CENTER", UIParent, "CENTER", db.posX, db.posY)
@@ -518,6 +518,7 @@ function sArenaMixin:UpdateFrameSettings(db, info, val)
         elseif ( growthDirection == 4 ) then frame:SetPoint("RIGHT", prevFrame, "LEFT", -spacing, 0)
         end
     end
+    return true
 end
 
 function sArenaMixin:UpdateCastBarSettings(db, info, val)
