@@ -40,19 +40,6 @@ local function UpdateAdjacentTargets(friendlyUnits)
     assert(cycleNextDpsFrame)
     assert(cyclePreviousDpsFrame)
 
-    cycleNextFrame:SetAttribute("FSUnitsCount", #friendlyUnits)
-    cyclePreviousFrame:SetAttribute("FSUnitsCount", #friendlyUnits)
-    targetNextFrame:SetAttribute("FSUnitsCount", #friendlyUnits)
-    targetPreviousFrame:SetAttribute("FSUnitsCount", #friendlyUnits)
-
-    for index, unit in ipairs(friendlyUnits) do
-        -- need to prefix as Unit1/2/3 is reserved
-        cycleNextFrame:SetAttribute("FSUnit" .. index, unit)
-        cyclePreviousFrame:SetAttribute("FSUnit" .. index, unit)
-        targetNextFrame:SetAttribute("FSUnit" .. index, unit)
-        targetPreviousFrame:SetAttribute("FSUnit" .. index, unit)
-    end
-
     local dpsUnits = fsEnumerable
         :From(friendlyUnits)
         :Where(function(unit)
@@ -60,12 +47,35 @@ local function UpdateAdjacentTargets(friendlyUnits)
         end)
         :ToTable()
 
-    cycleNextDpsFrame:SetAttribute("FSUnitsCount", #dpsUnits)
-    cyclePreviousDpsFrame:SetAttribute("FSUnitsCount", #dpsUnits)
-
-    for index, unit in ipairs(dpsUnits) do
-        cycleNextDpsFrame:SetAttribute("FSUnit" .. index, unit)
-        cyclePreviousDpsFrame:SetAttribute("FSUnit" .. index, unit)
+    -- Match the restricted dynamic sorter: invalidate the shared cursor
+    -- only when either ordered list changes, not on every runner pass.
+    local buttons = {targetNextFrame, targetPreviousFrame, cycleNextFrame,
+        cyclePreviousFrame, cycleNextDpsFrame, cyclePreviousDpsFrame}
+    local changed = false
+    for i, button in ipairs(buttons) do
+        local list = i >= 5 and dpsUnits or friendlyUnits
+        local old = button:GetAttribute("FSUnitsCount") or 0
+        local differs = old ~= #list
+        for j, unit in ipairs(list) do
+            local key = "FSUnit" .. j
+            if button:GetAttribute(key) ~= unit then
+                button:SetAttribute(key, unit)
+                differs = true
+            end
+        end
+        for j = #list + 1, math.min(old, 40) do
+            button:SetAttribute("FSUnit" .. j, nil)
+        end
+        if differs then
+            button:SetAttribute("FSUnitsCount", #list)
+            changed = true
+        end
+    end
+    if changed then
+        for _, button in ipairs(buttons) do
+            button:SetAttribute("FSIndex", 0)
+            button:SetAttribute("unit", "none")
+        end
     end
 end
 
@@ -186,6 +196,9 @@ local function InitAdjacentTargeting()
     for _, button in ipairs(buttons) do
         button:SetAttribute("type", "target")
         button:RegisterForClicks(downOrUp)
+        button:SetAttribute("unit", "none")
+        button:SetAttribute("FSUnitsCount", 0)
+        button:SetAttribute("FSIndex", 0)
         button:SetAttribute("RelatedButtonsCount", #buttons)
 
         for j, otherButton in ipairs(buttons) do
@@ -216,6 +229,7 @@ local function InitAdjacentTargeting()
             local maxUnits = self:GetAttribute("FSUnitsCount") or 0
 
             if maxUnits == 0 then
+                self:SetAttribute("unit", "none")
                 return
             end
 
@@ -241,6 +255,7 @@ local function InitAdjacentTargeting()
             local maxUnits = self:GetAttribute("FSUnitsCount") or 0
 
             if maxUnits == 0 then
+                self:SetAttribute("unit", "none")
                 return
             end
 
@@ -265,6 +280,7 @@ local function InitAdjacentTargeting()
             local maxUnits = self:GetAttribute("FSUnitsCount") or 0
 
             if maxUnits == 0 then
+                self:SetAttribute("unit", "none")
                 return
             end
 
@@ -285,6 +301,7 @@ local function InitAdjacentTargeting()
             local maxUnits = self:GetAttribute("FSUnitsCount") or 0
 
             if maxUnits == 0 then
+                self:SetAttribute("unit", "none")
                 return
             end
 
@@ -305,6 +322,7 @@ local function InitAdjacentTargeting()
             local maxUnits = self:GetAttribute("FSUnitsCount") or 0
 
             if maxUnits == 0 then
+                self:SetAttribute("unit", "none")
                 return
             end
 
@@ -330,6 +348,7 @@ local function InitAdjacentTargeting()
             local maxUnits = self:GetAttribute("FSUnitsCount") or 0
 
             if maxUnits == 0 then
+                self:SetAttribute("unit", "none")
                 return
             end
 
