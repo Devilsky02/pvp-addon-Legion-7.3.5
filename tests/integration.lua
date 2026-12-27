@@ -968,7 +968,7 @@ local secureCalls=0
 local function safe() assert(not locked,"protected operation during combat");secureCalls=secureCalls+1 end
 slice('sArena/sArena.lua','function sArenaMixin:QueueLayout(layout)','function sArenaMixin:Initialize()', 'local db=...',queueDB)
 slice('sArena/sArena.lua','function sArenaMixin:SetMouseState(state)','function sArenaFrameMixin:OnLoad(', '')
-slice('sArena/sArena.lua','function sArenaMixin:OnEvent(event, ...)','local function ChatCommand(input)', 'local db, UpdateBlizzVisibility = ...',queueDB,safe)
+slice('sArena/sArena.lua','function sArenaMixin:OnEvent(event, ...)','local function ChatCommand(input)', 'local db, UpdateBlizzVisibility = ...',queueDB,function(...) safe(); return true end)
 load('sArena/Modules/Test.lua')
 local function secureOwner()
     local o=setmetatable({testing=true,db=queueDB,events={},layoutsApplied={}}, {__index=sArenaMixin})
@@ -2734,7 +2734,7 @@ end)
 test('AceGUI pullout scroll clamps zero range and restores finite offsets',function()
     for _,entry in ipairs(dropdownPaths) do
         local src=read(entry[1])
-        local a=assert(src:find("local function SetScroll(self, value)",1,true))
+        local a=assert(src:find("local function Finite(value)",1,true))
         local b=assert(src:find("local function OnAcquire(self)",a,true))
         local get=assert(loadstring("local min,max,floor=math.min,math.max,math.floor\n"..src:sub(a,b-1).."\nreturn SetScroll,MoveScroll,FixScroll"))
         local scroll,move,fix=get()
@@ -2742,7 +2742,7 @@ test('AceGUI pullout scroll clamps zero range and restores finite offsets',funct
         local slider={shown=true,SetValue=function(self,v) assert(v==v and v>=0 and v<=1000);self.value=v end,
             Hide=function(self) self.shown=false end,Show=function(self) self.shown=true end,IsShown=function(self) return self.shown end}
         local function noop() end
-        local obj={scrollStatus={offset=50,scrollvalue=500},scrollFrame={GetHeight=function() return height end},
+        local obj={scrollStatus={offset=50,scrollvalue=500},scrollFrame={GetHeight=function() return height end},FixScroll=fix,
             itemFrame={GetHeight=function() return content end,ClearAllPoints=noop,SetPoint=noop},slider=slider,SetScroll=scroll}
         fix(obj);eq(slider.shown,false);eq(obj.scrollStatus.offset,0);eq(obj.scrollStatus.scrollvalue,0)
         move(obj,1);eq(obj.scrollStatus.offset,0)
@@ -2789,7 +2789,7 @@ end)
 test('AceGUI disabled editboxes ignore drag and commit; callbacks retain new text',function()
     for _,dir in ipairs(aceDirectories) do
         local fire,drag,changed=aceSlice(dir.."/AceGUI-3.0/widgets/AceGUIWidget-EditBox.lua",
-            "local function ShowButton(self)","local methods = {",
+            "local function Active(self, generation)","local methods = {",
             "local GetCursorInfo=function() error('disabled drag read cursor') end; local PlaySound=function() end",
             "return EditBox_OnEnterPressed,EditBox_OnReceiveDrag,EditBox_OnTextChanged")
         local value="input"
@@ -4635,8 +4635,8 @@ end)
 test('AceConfigDialog opening root clears stale base path and nested title follows actual group',function()
     for _,dir in ipairs(aceDirectories) do
         local path=dir.."/AceConfig-3.0/AceConfigDialog-3.0/AceConfigDialog-3.0.lua"
-        local leaf={name="Leaf"}
-        local options={name="Root",args={parent={name="Parent",args={leaf=leaf}}}}
+        local leaf={name="Leaf",type="group",args={}}
+        local options={name="Root",type="group",args={parent={name="Parent",type="group",args={leaf=leaf}}}}
         local function widget(kind)
             local o={type=kind,user={basepath={"stale"}}}
             function o:ReleaseChildren() end
@@ -4649,9 +4649,10 @@ test('AceConfigDialog opening root clears stale base path and nested title follo
         local dialog={OpenFrames={},frame={},GetStatusTable=function() return {} end,FeedGroup=function() end}
         local reg={GetOptionsTable=function() return function() return options end end}
         local gui={Create=function() return widget("Frame") end}
+        local getSub=aceSlice(path,"local function GetSubOption(group, key)","--Option member type definitions", "", "return GetSubOption")
         aceSlice(path,"function AceConfigDialog:Open(appName, container, ...)","-- convert pre-39",
-            "local AceConfigDialog,reg,gui=...;local old_CloseSpecialWindows=true;local MAJOR='AceConfigDialog-3.0';local tinsert,format=table.insert,string.format;local function new() return {} end;local function del() end;local function copy(t) local r={} for k,v in pairs(t) do r[k]=v end return r end;local function GetOptionsMemberValue(_,option) return option.name end;local FrameOnClose=function() end",
-            "",dialog,reg,gui)
+            "local AceConfigDialog,reg,gui,GetSubOption=...;local function RegisterEscapeFrame() end;local old_CloseSpecialWindows=true;local MAJOR='AceConfigDialog-3.0';local tinsert,format=table.insert,string.format;local function new() return {} end;local function del() end;local function copy(t) local r={} for k,v in pairs(t) do r[k]=v end return r end;local function GetOptionsMemberValue(_,option) return option.name end;local FrameOnClose=function() end",
+            "",dialog,reg,gui,getSub)
         local panel=widget("BlizOptionsGroup")
         dialog:Open("demo",panel,"parent","leaf");eq(panel.title,"Root - Leaf");eq(panel.user.basepath[2],"leaf")
         dialog:Open("demo",panel);eq(panel.user.basepath,nil);eq(panel.title,"Root")
@@ -4663,9 +4664,10 @@ end)
 test('AceGUI core retains reentrant focus and rejects releasing or pooled widgets',function()
     for _,dir in ipairs(aceDirectories) do
         local path=dir.."/AceGUI-3.0/AceGUI-3.0.lua"
-        local ace={objPools={EditBox={}},IsReleasing=function(_,w) return w.isQueuedForRelease end}
-        aceSlice(path,"function AceGUI:SetFocus(widget)","-------------\n-- Widgets --",
-            "local AceGUI=...;local function safecall(fn,...) if fn then return fn(...) end end","",ace)
+        local ace={objPools={EditBox={}}}
+        local helpers=aceSlice(path,"local function isInactive(widget)","-------------------\n-- API Functions --", "local AceGUI=...", "return isInactive",ace)
+        aceSlice(path,"function AceGUI:IsReleasing(widget)","-------------\n-- Widgets --",
+            "local AceGUI,isInactive=...;local function safecall(fn,...) if fn then return fn(...) end end","",ace,helpers)
         local a,b,c={type="EditBox"},{type="EditBox"},{type="EditBox"}
         local clears=0
         function a:ClearFocus() clears=clears+1;ace:SetFocus(c) end
@@ -4680,16 +4682,18 @@ end)
 test('AceGUI core detaches release batches and allows callback removal',function()
     for _,dir in ipairs(aceDirectories) do
         local path=dir.."/AceGUI-3.0/AceGUI-3.0.lua"
-        local ace={WidgetBase={},WidgetContainerBase={},objPools={Button={}},IsReleasing=function(_,w) return w.isQueuedForRelease end}
+        local ace={WidgetBase={},WidgetContainerBase={},objPools={Button={}}}
+        local inactive,detach=aceSlice(path,"local function isInactive(widget)","-------------------\n-- API Functions --", "local AceGUI=...", "return isInactive,detachChild",ace)
+        aceSlice(path,"function AceGUI:IsReleasing(widget)","-----------\n-- Focus --", "local AceGUI,isInactive=...", "",ace,inactive)
         aceSlice(path,"do\n\tlocal WidgetBase = AceGUI.WidgetBase","------------------\n-- Widget API",
-            "local AceGUI=...;local tinsert=table.insert;local function safecall(fn,...) if fn then return true,fn(...) end end","",ace)
+            "local AceGUI,isInactive,detachChild=...;local tinsert=table.insert;local function safecall(fn,...) if fn then return true,fn(...) end end","",ace,inactive,detach)
         local methods=ace.WidgetContainerBase
         local parent=setmetatable({children={},events={}},{__index=methods})
-        local a,b,c={type="Button"},{type="Button"},{type="Button"}
+        local a,b,c={type="Button",parent=parent},{type="Button",parent=parent},{type="Button",parent=parent}
         local releases={}
         function ace:Release(child)
             assert(not releases[child],"duplicate release")
-            releases[child]=true;self.objPools.Button[child]=true
+            releases[child]=true;self.objPools.Button[child]=true;detach(child);child.parent=nil
             if child==a then parent:ReleaseChildren();parent.children[1]=c end
         end
         parent.children={a,b}
@@ -6481,9 +6485,10 @@ test('BigDebuffs interrupt packets match sArena aliases without merging independ
         self.units[guid]=self.units[guid] or {locks={}}
         tracked[#tracked+1]={id=id,school=school,finish=now+duration}
     end
+    local auraTime=aceSlice("BigDebuffs/BigDebuffs.lua","local function AuraTime(value)","-- Only known persistent totem auras.","","return AuraTime")
     aceSlice("BigDebuffs/BigDebuffs.lua","local interruptPacketAliases = {","function BigDebuffs:UNIT_AURA_ALL_UNITS(fromSort)",
-        "local BigDebuffs,GetTime=...;local function InterruptDuration(_,base) return base end;local function InterruptEventSpell(_,id) if id==91807 then return 91802 elseif id==31935 then return 231665 end return id end",
-        "",bd,function() return now end)
+        "local BigDebuffs,GetTime,AuraTime=...;local function InterruptDuration(_,base) return base end;local function InterruptEventSpell(_,id) if id==91807 then return 91802 elseif id==31935 then return 231665 end return id end",
+        "",bd,function() return now end,auraTime)
     local function fire(stamp,id,source,school)
         bd:COMBAT_LOG_EVENT_UNFILTERED(nil,stamp,"SPELL_INTERRUPT",false,source,"source",0,0,"target","target",0,0,id,"spell",1,100,"interrupted",school)
     end
