@@ -1,0 +1,23 @@
+{
+  "format": "legion735-addon-overlay-v1",
+  "profile": "legion-plus",
+  "base": {
+    "repository": "Devilsky02/pvp-addon-Legion-7.3.5",
+    "ref": "main",
+    "commit": "690399ce612fac0bde411c1d5f9beab483866c1c"
+  },
+  "previous_full_snapshot": "fe1bf64da887fda3725a83d3ccb002c163e7253e",
+  "replace_addon_directories": [
+    "ATT",
+    "BigDebuffs",
+    "OmniBar",
+    "sArena"
+  ],
+  "notes": {
+    "ATT": "Plus cooldown and talent rules.",
+    "BigDebuffs": "Plus interrupt spell 386071.",
+    "OmniBar": "Plus spell and cooldown rules.",
+    "sArena": "Plus interrupt and aura handling."
+  },
+  "assembly": "Copy all addon directories from base first; replace only the listed directories with the complete directories from this branch. Do not load both copies. Run base tests against the assembled tree; server-specific validation is still required."
+}
