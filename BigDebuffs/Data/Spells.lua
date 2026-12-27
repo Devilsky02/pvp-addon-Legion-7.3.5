@@ -18,6 +18,7 @@ data.Spells = {
 
 	[1766] = { type = "interrupts", duration = 5 }, -- Kick (Rogue)
 	[2139] = { type = "interrupts", duration = 6 }, -- Counterspell (Mage)
+	[386071] = { type = "interrupts", duration = 6 }, -- Plus: observed interrupt only
 	[6552] = { type = "interrupts", duration = 4 }, -- Pummel (Warrior)
 	[19647] = { type = "interrupts", duration = 6 }, -- Spell Lock (Warlock)
 	[47528] = { type = "interrupts", duration = 3 }, -- Mind Freeze (Death Knight)

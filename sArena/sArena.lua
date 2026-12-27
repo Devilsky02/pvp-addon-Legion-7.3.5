@@ -390,7 +390,7 @@ function sArenaMixin:Initialize()
     if ( db ) then return end
 
     -- AceDB retains malformed saved storage in its recovery journal.
-    self.db = sArenaLegionLibStub("AceDB-3.0"):New("sArena3DB", self.defaultSettings, true)
+    self.db = sArenaLegionLibStub("AceDB-3.0"):New("sArena3DBPlus2027", self.defaultSettings, true)
     db = self.db
     self:ValidateProfile(db.profile)
     auraList = self.auraList or {}
@@ -433,6 +433,19 @@ function sArenaFrameMixin:GetEffectivePortraitAuraMode()
     return "all"
 end
 
+-- A displayed aura is not evidence of a selected enemy talent.
+local function PlusIceBlockDefensive(unit)
+ local same=unit and UnitIsUnit and UnitIsUnit(unit,"player")
+ if (same==true or same==1) and GetTalentInfo and GetActiveSpecGroup then
+  local group=GetActiveSpecGroup() or 1
+  for tier=1,7 do for col=1,3 do
+   local _,_,_,chosen,_,spellID=GetTalentInfo(tier,col,group)
+   if spellID==414658 and (chosen==false or chosen==0) then return false end
+   if spellID==414658 and (chosen==true or chosen==1) then return true end
+  end end
+ end
+ return true -- unresolved: display as generic protection, not guaranteed immunity
+end
 function sArenaFrameMixin:GetPortraitAuraPriority(id, mode)
     local profile = self.parent.db.profile
     if id == 287712 and not profile.uwowCustomRacials then return end
@@ -442,6 +455,7 @@ function sArenaFrameMixin:GetPortraitAuraPriority(id, mode)
         if self:IsPortraitControlSpell(id) then return sArenaMixin.controlAuraList[id] end
         return
     end
+    if id==45438 and PlusIceBlockDefensive(self.unit) then return auraList[871] end
     return auraList[id]
 end
 
@@ -1243,7 +1257,7 @@ function sArenaFrameMixin:FindAura()
             for n = 1, 40 do
                 local name, _, texture, _, _, duration, expiration, caster, _, _, id = UnitAura(unit, n, filter)
                 if not name then break end
-                local priority = id and (auraList[id] or (id == 287712 and 1))
+                local priority = id and id~=386071 and (auraList[id] or (id == 287712 and 1))
                 if priority and texture then
                     duration, expiration = tonumber(duration) or 0, tonumber(expiration) or 0
                     if duration ~= duration or duration < 0 or duration == math.huge then duration = 0 end

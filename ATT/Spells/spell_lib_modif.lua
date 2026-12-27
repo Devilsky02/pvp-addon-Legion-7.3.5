@@ -39,9 +39,10 @@ E.item_merged = {}
 E.item_equip_bonus = {}
 -- Explicit ItemEffect relation (26124): Seal of Necrofantasia. Use
 -- the equipped item snapshot, not IsSpellKnown for an item-only passive.
-E.LegionItemModifiers = { [212216] = 137223, [234653] = 144275, [235039] = 144242, [235273] = 144274, [235605] = 144293, [248044] = 151788, [248074] = 151799, [248101] = 151811, [248102] = 151812, [248117] = 151822 }
+E.LegionItemModifiers = { [208228] = 137041, [212216] = 137223, [234653] = 144275, [235039] = 144242, [235273] = 144274, [235605] = 144293, [248044] = 151788, [248074] = 151799, [248101] = 151811, [248102] = 151812, [248117] = 151822 }
 -- Exact 26124 ItemSet/ItemSetSpell relations, same in both supplied DB2 profiles.
 E.LegionSetModifiers = {
+    [251774] = { spec=581, count=4, items={152118,152119,152120,152121,152122,152123} }, -- ItemSet 1329, DB2 26124
     [212017] = { spec=267, count=4, items={138311,138314,138317,138320,138323,138373} },
     [242261] = { spec=65, count=2, items={147157,147158,147159,147160,147161,147162} },
     [242279] = { spec=261, count=4, items={147169,147170,147171,147172,147173,147174} },
@@ -129,8 +130,8 @@ E.spell_cdmod_talents = {
     [31224] = { 192323,{3,6,10,13,16,20,23,26} }, -- RC11 26124 verified effect relation
     [47585] = { 193642,{perRank=10} }, -- RC11 26124 verified effect relation
     [46584] = { 194916,60 }, -- RC11 26124 verified effect relation
-    [17962] = { 212017,2 }, -- RC11 26124 verified effect relation
-    [17877] = { 212017,2 }, -- RC11 26124 verified effect relation
+    [17962] = { 212017,3 }, -- RC11 26124 verified effect relation
+    [17877] = { 212017,3 }, -- RC11 26124 verified effect relation
     [85222] = { 242261,2 }, -- RC11 26124 verified effect relation
     [212283] = { 242279,5 }, -- T20 four-piece: flat 5 sec (DB2 aura 453; UWoW restored fix 2025-12)
     [194509] = { 251843,3 }, -- RC11 26124 verified effect relation
@@ -145,7 +146,7 @@ E.spell_cdmod_talents_mult = {
     [202138] = { 209281, 0.8, 211489,0.75},
     -- Guardian talent: 33% cooldown reduction.
     [22812] = { 203965, 0.67, 200402, { perRank = 0.03 } }, -- Endless Spring, DB2; 4 ranks explain live 79.2s
-    [61336] = { 203965, 0.67 },
+    [61336] = { 203965, 0.67, 208228, 0.70 }, -- Plus 137041; equipment gating in PlusRules
     -- PALADIN: Unbreakable Spirit (114154), Holy talent: Divine Shield,
     -- Divine Protection and Lay on Hands recharge 30% faster only when
     -- the talent is actually chosen (do not create a passive icon).
@@ -196,6 +197,7 @@ E.spell_cdmod_talents_mult = {
 
 -- Additional charges: spellID -> {talent ID, number of extra charges, ...}
 E.spell_chmod_talents = {
+    [61336] = { 208228, 1 }, -- DB2 effect aura 411, category 1469; native charge count takes precedence
     [185123] = { 203556, 1 }, -- Master of the Glaive: SpellEffect 314363, charge category 1612.
     -- DEATHKNIGHT
     [49576] = { 202727, 1 },
@@ -374,7 +376,7 @@ for _,rulesByAbility in ipairs({E.spell_cdmod_talents,E.spell_cdmod_talents_mult
 end
 for _,id in ipairs(E.LegionAdditionalArtifactTraits) do addModifier(id) end
 -- PvP priority event consumers, not independent icons.
-for _,id in ipairs({155148,203283,207126,204074,234299,200209,248443,198943,218612}) do addModifier(id) end
+for _,id in ipairs({155148,203283,207126,204074,234299,200209,248443,198943,218612,251774}) do addModifier(id) end
 table.sort(E.LegionModifierIDs)
 -- Rank-dependent passives: unknown ranks must not be assumed fully learned.
 E.LegionRankedArtifactTraits = { [195266]=true, [200298]=true, [186944]=true, [200402]=true, [187301]=true, [184778]=true, [238058]=true, [238059]=true, [197713]=true, [203749]=true, [203230]=true, [211131]=true, [190567]=true, [192349]=true, [192345]=true, [202907]=true, [195345]=true, [196429]=true, [209220]=true, [190462]=true, [192323]=true, [193642]=true, [200326]=true, [201460]=true }

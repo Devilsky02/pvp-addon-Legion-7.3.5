@@ -4659,12 +4659,15 @@ local function effect(v,r,mult)
 end
 function A.model(m,e)
  local id=e.spellID; local d=value(e.duration,m.spec,0); local n=value(e.charges,m.spec,1)
+ if A.plusBase then d,n=A.plusBase(m,e,d,n) end
  if id==208683 then local kind=A.medallionKind(m); if kind==214027 then d=60 elseif kind==195710 then d=180 elseif kind==196029 then d=0 end end
- for _,pair in ipairs({{A.spell_cdmod_talents,false},{A.spell_cdmod_talents_mult,true},{A.spell_chmod_talents,false}}) do
-  local list=pair[1][id] or {}
-  for i=1,#list,2 do local r=rank(m,list[i]); if r and r>0 then
-    local v=effect(list[i+1],r,pair[2]); if v then if pair[1]==A.spell_chmod_talents then n=n+v elseif pair[2] then d=d*v else d=d-v end end
-  end end
+ for mode=1,3 do
+  local list=(mode==1 and A.spell_cdmod_talents or mode==2 and A.spell_cdmod_talents_mult or A.spell_chmod_talents)[id]
+  if list then
+   for i=1,#list,2 do local r=rank(m,list[i]); if r and r>0 then
+     local v=effect(list[i+1],r,mode==2); if v then if mode==3 then n=n+v elseif mode==2 then d=d*v else d=d-v end end
+   end end
+  end
  end
  local hr=A.spell_cdmod_by_haste[id]; if (hr==true or hr==m.spec) and m.haste then d=d/(1+math.max(0,m.haste)/100) end
  return math.max(0,d), math.max(1,math.min(20,math.floor(n)))

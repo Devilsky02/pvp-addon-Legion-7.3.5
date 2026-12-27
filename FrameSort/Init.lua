@@ -8,24 +8,24 @@ function addon:InitDB()
     fsLog:Debug("Loading saved variables.")
 
     local defaults = addon.Configuration.DbDefaults
-    local original = FrameSortDB
+    local original = FrameSortDBPlus2027
     local candidate = original
     if type(original) ~= "table" then
         candidate = wow.CopyTable(defaults)
     else
-        -- Validate and migrate a copy; retain the original on failure.
+        -- Validation and migration may both mutate a database. Retain the original on failure.
         candidate = wow.CopyTable(original)
     end
     local ok, success = pcall(addon.Configuration.Upgrader.UpgradeDb, addon.Configuration.Upgrader, candidate)
     if not ok or not success then
-        if original ~= nil then FrameSortDBBackup = original end
-        fsLog:Critical("Saved variables are incompatible; using defaults. Previous database retained in FrameSortDBBackup.")
+        if original ~= nil then FrameSortDBBackupPlus2027 = original end
+        fsLog:Critical("Saved variables are incompatible; using defaults. Previous database retained in FrameSortDBBackupPlus2027.")
         candidate = wow.CopyTable(defaults)
     elseif original ~= nil and type(original) ~= "table" then
-        FrameSortDBBackup = original
+        FrameSortDBBackupPlus2027 = original
     end
 
-    FrameSortDB = candidate
+    FrameSortDBPlus2027 = candidate
     addon.DB = candidate
 end
 

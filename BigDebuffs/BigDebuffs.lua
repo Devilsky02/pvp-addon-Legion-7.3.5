@@ -842,7 +842,7 @@ end
 function BigDebuffs:OnInitialize()
 
 	-- Let AceDB preserve malformed saved sections before repairing them.
-	self.db = UwowCompatLibStub("AceDB-3.0"):New("BigDebuffsDB", defaults, true)
+	self.db = UwowCompatLibStub("AceDB-3.0"):New("BigDebuffsDBPlus2027", defaults, true)
 	local storage = self.db.sv
 	storage.bdDiagnosticMode = nil
 	for _, profile in pairs(storage.profiles or {}) do profile.transferred = nil end
@@ -1861,6 +1861,7 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
         end
         return
     end
+    if spellId==386071 and event~="SPELL_INTERRUPT" then return end
     local rawSpellId = spellId
     spellId = InterruptEventSpell(event, spellId)
     local spell = spellId and self.Spells[spellId]
@@ -2216,7 +2217,21 @@ local function IsNonAura(id)
     local spell = BigDebuffs.Spells[id]
     return spell and spell.notAura
 end
-function BigDebuffs:ResolveSpell(id)
+-- A displayed aura is not evidence of a selected enemy talent.
+local function PlusIceBlockDefensive(unit)
+ local same=unit and UnitIsUnit and UnitIsUnit(unit,"player")
+ if (same==true or same==1) and GetTalentInfo and GetActiveSpecGroup then
+  local group=GetActiveSpecGroup() or 1
+  for tier=1,7 do for col=1,3 do
+   local _,_,_,chosen,_,spellID=GetTalentInfo(tier,col,group)
+   if spellID==414658 and (chosen==false or chosen==0) then return false end
+   if spellID==414658 and (chosen==true or chosen==1) then return true end
+  end end
+ end
+ return true -- unresolved: display as generic protection, not guaranteed immunity
+end
+local plusIceBlock={type="buffs_defensive"}
+function BigDebuffs:ResolveSpell(id, unit)
     local actual = self.Spells[id]
     if not actual then return end
     local root = aliasRoots[id]
@@ -2233,6 +2248,7 @@ function BigDebuffs:ResolveSpell(id)
         aliasRoots[id] = root
     end
     local spell = self.Spells[root]
+    if root==45438 and PlusIceBlockDefensive(unit) then spell=plusIceBlock end
     local custom = self.db.profile.spells[root]
     return root, spell, type(custom) == "table" and custom or nil
 end
@@ -2276,9 +2292,9 @@ function BigDebuffs:GetDebuffPriority(id)
 	return (custom and custom.priority) or self.db.profile.priority[spell.type] or 0
 end
 
-function BigDebuffs:GetAuraPriority(id, arena)
+function BigDebuffs:GetAuraPriority(id, arena, unit)
 	if IsNonAura(id) then return end
-	local _, spell, custom = self:ResolveSpell(id)
+	local _, spell, custom = self:ResolveSpell(id, unit)
 	if not spell or (spell.arenaOnly and not arena) or not self.db.profile.unitFrames[spell.type] then return end
 	if custom and custom.unitFrames == 0 then return end
 	if spell.nounitFrames and not (custom and custom.unitFrames == 1) then return end
@@ -2412,7 +2428,7 @@ function BigDebuffs:RenderRaidDebuffs(frame)
 	for i = 1, 40 do
 		local name,_,texture,_, dispelType, _, expires, caster, _,_, id = UnitDebuff(unit, i, nil, guid)
 		if not name then break end
-		if id and texture and (expires == nil or (AuraTime(expires) and (expires == 0 or expires > now))) and
+		if id and id~=386071 and texture and (expires == nil or (AuraTime(expires) and (expires == 0 or expires > now))) and
 			(self.test or not CompactUnitFrame_UtilIsBossAura or not CompactUnitFrame_UtilIsBossAura(unit, i, nil, false)) then
 			local friendlySmokeBomb = id == 212183 and caster and (UnitReaction("player", caster) or 0) > 4
 			local dispellable = self:IsDispellable(dispelType, unit)
@@ -2593,13 +2609,13 @@ function BigDebuffs:UNIT_AURA(unit)
         self:UpdateAuraIcon(unit, frame, self.db.profile.unitFrames, function(addon, id)
             -- No active sArena control owns this portrait here. Allow the
             -- normal BigDebuffs fallback (including confirmed channel lockouts).
-            return addon:GetAuraPriority(id, true)
+            return addon:GetAuraPriority(id, true, unit)
         end)
     else
         local _, kind = IsInInstance()
         local arena = kind == "arena"
         self:UpdateAuraIcon(unit, frame, self.db.profile.unitFrames, function(addon, id)
-            return addon:GetAuraPriority(id, arena)
+            return addon:GetAuraPriority(id, arena, unit)
         end)
     end
 end
@@ -2632,7 +2648,7 @@ function BigDebuffs:RenderAuraIcon(unit, frame, config, priorityFor, auraSide)
 		local cycle = math.floor(math.max(0, now - self.testStarted) / period)
 		for offset = 0, n - 1 do
 			local row = TestIcons[(slot + cycle + offset - 1) % n + 1]
-			if (not auraSide or (auraSide == "buff" and row[5]) or (auraSide == "debuff" and not row[5])) and priorityFor(self, row[1]) ~= nil then
+			if (not auraSide or (auraSide == "buff" and row[5]) or (auraSide == "debuff" and not row[5])) and priorityFor(self, row[1], unit) ~= nil then
 				auraID, icon, buff, debuff, duration, expires = row[1], row[2], row[5], 1, period, self.testStarted + (cycle + 1) * period
 				break
 			end
@@ -2646,9 +2662,9 @@ function BigDebuffs:RenderAuraIcon(unit, frame, config, priorityFor, auraSide)
 		local name, _, n, _, _, d, e, caster, _, _, id = UnitDebuff(unit, i, nil, guid)
 		if not name then scanDebuffs = false end
 		if name and id then
-			if self.Spells[id] then
+			if id~=386071 and self.Spells[id] then
 				local friendlySmokeBomb = id == 212183 and caster and (UnitReaction("player", caster) or 0) > 4
-				local p = priorityFor(self, id)
+				local p = priorityFor(self, id, unit)
 				if p and p >= priority and n and not friendlySmokeBomb and (e == nil or (AuraTime(e) and (e == 0 or e > now))) then
 					e = e or 0
 					local preferred = not not self:IsPriorityBigDebuff(id)
@@ -2673,8 +2689,8 @@ function BigDebuffs:RenderAuraIcon(unit, frame, config, priorityFor, auraSide)
 		local name, _, n, _, _, d, e, caster, _, _, id = UnitBuff(unit, i, nil, guid)
 		if not name then scanBuffs = false end
 		if name and id and id ~= 212365 then
-			if self.Spells[id] then
-				local p = priorityFor(self, id)
+			if id~=386071 and self.Spells[id] then
+				local p = priorityFor(self, id, unit)
 				if p and p >= priority and n and (e == nil or (AuraTime(e) and (e == 0 or e > now))) then
 					e = e or 0
 					local preferred = not not self:IsPriorityBigDebuff(id)
@@ -2832,8 +2848,8 @@ HookIfAvailable("CompactUnitFrame_UpdateBuffs", function(frame)
             local normal = CompactUnitFrame_UtilShouldDisplayBuff(unit, i, nil)
             if normal and nativeCount < 3 then
                 nativeCount = nativeCount + 1
-            elseif texture and (expires == nil or (AuraTime(expires) and (expires == 0 or expires > now))) then
-                local _, record, custom = BigDebuffs:ResolveSpell(id)
+            elseif id~=386071 and texture and (expires == nil or (AuraTime(expires) and (expires == 0 or expires > now))) then
+                local _, record, custom = BigDebuffs:ResolveSpell(id, unit)
                 local allowed = not IsNonAura(id) and not (custom and custom.raidFrames == 0) and not (record and record.noraidFrames and not (custom and custom.raidFrames == 1))
                 local priority
                 if raid.showAllClassBuffs and record and allowed and not record.arenaOnly then
@@ -2994,9 +3010,9 @@ local function ResolvePlateAnchor(plate)
 	-- the actual plate, never an unrelated frame.
 	if not plate.UnitFrame and not plate.unitFrame and not plate.kui and not plate.TPFrame and not plate.extended and plate.GetFrameLevel and plate.GetHeight then return plate, plate end
 end
-function BigDebuffs:GetNameplatesPriority(id)
+function BigDebuffs:GetNameplatesPriority(id, unit)
 	if IsNonAura(id) then return end
-	local _, spell, custom = self:ResolveSpell(id)
+	local _, spell, custom = self:ResolveSpell(id, unit)
 	if not spell or spell.arenaOnly or not self.db.profile.nameplates[spell.type] then return end
 	if custom and custom.nameplates == 0 then return end
 	if spell.nonameplates and not (custom and custom.nameplates == 1) then return end
@@ -3317,8 +3333,8 @@ SlashCmdList.BigDebuffs = function(msg)
                     print(string.format("Totem timer %s: raw duration=%s raw expires=%s caster=%s timer=%s remaining=%s", tostring(id),tostring(duration),tostring(expires),tostring(caster),source or "unavailable",source and string.format("%.1f",e-GetTime()) or "?"))
                 end
                 local unitConfig = profile.unitFrames[unitKeys[unit] or unit]
-                local up = profile.unitFrames.enabled and unitConfig and unitConfig.enabled and addon:GetAuraPriority(id, arena) or nil
-                local np = profile.nameplates.enabled and ((UnitCanAttack("player",unit) and profile.nameplates.enemy) or (not UnitCanAttack("player",unit) and profile.nameplates.friendly and instance ~= "party" and instance ~= "raid")) and (UnitIsPlayer(unit) or profile.nameplates.npc) and not UnitIsUnit("player",unit) and addon:GetNameplatesPriority(id) or nil
+                local up = profile.unitFrames.enabled and unitConfig and unitConfig.enabled and addon:GetAuraPriority(id, arena, unit) or nil
+                local np = profile.nameplates.enabled and ((UnitCanAttack("player",unit) and profile.nameplates.enemy) or (not UnitCanAttack("player",unit) and profile.nameplates.friendly and instance ~= "party" and instance ~= "raid")) and (UnitIsPlayer(unit) or profile.nameplates.npc) and not UnitIsUnit("player",unit) and addon:GetNameplatesPriority(id, unit) or nil
                 local reason = not record and "unlisted" or ((expires and expires > 0 and expires <= GetTime()) and "expired" or "eligible by spell filter")
                 print(string.format("%s %s %s root=%s type=%s unit=%s plate=%s raidDebuffSize=%s duration=%s %s%s", pair[1], tostring(id), name, tostring(root), record and record.type or "?", value(up), value(np), value(addon:GetDebuffSize(id,false,instance)), tostring(duration), reason, shown and shown.auraID == id and " [shown]" or ""))
             end

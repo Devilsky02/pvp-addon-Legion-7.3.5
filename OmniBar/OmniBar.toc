@@ -4,7 +4,7 @@
 ## Version: v8.1-Legion-1.1.2-UWoW-PvPHotfixAudit33-SharedAuraScan
 ## Author: Jordon
 ## DefaultState: Enabled
-## SavedVariables: OmniBarDB
+## SavedVariables: OmniBarDBPlus2027
 ## OptionalDeps: Uwow_AIO_Fix, Masque
 
 #@no-lib-strip@
@@ -15,6 +15,7 @@ locale\locale.xml
 Data\Spells.lua
 Validation.lua
 Data\EnemyRules.lua
+PlusRules.lua
 EnemyState.lua
 OmniBar.lua
 OmniBar.xml

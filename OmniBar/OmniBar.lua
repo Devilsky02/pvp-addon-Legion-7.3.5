@@ -74,7 +74,7 @@ OmniBar.framesByKey = {}
 function OmniBar:OnEnable()
     local firstEnable = not self.db
     if firstEnable then
-        self.db = OmniBarCompatLibStub("AceDB-3.0"):New("OmniBarDB", { profile = { bars = {} } }, true)
+        self.db = OmniBarCompatLibStub("AceDB-3.0"):New("OmniBarDBPlus2027", { profile = { bars = {} } }, true)
     end
     local storage = self.db.sv
     local version = tonumber(storage.version)
@@ -566,6 +566,20 @@ end
 
 local function HandleLog(self, timestamp, event, _, sourceGUID, sourceName, sourceFlags, _, destGUID, destName, destFlags, _, spellID, spellName, spellSchool, a,b,c,d,e,f,critical)
         if type(event) ~= "string" or (self.disabled and not self.testing) then return end
+        -- Swing payload begins at slot 12, with isOffHand at slot 21 for SWING_DAMAGE.
+        -- Handle only tracked hostile players; do not create state for unrelated melee attacks.
+        if event=="SWING_MISSED" or event=="SWING_DAMAGE" then
+            if self.testing or self.disabled then return end
+            local guid,flags=sourceGUID,sourceFlags
+            if event=="SWING_MISSED" then guid,flags=destGUID,destFlags end
+            if type(guid)=="string" and type(flags)=="number" and IsPlayerSource(flags) and bit.band(flags,COMBATLOG_OBJECT_TYPE_PLAYER or 1024)~=0 then
+                local state=self.enemyState and self.enemyState[guid]
+                if state and state.spec==268 then
+                    Engine:PlusBrewSwing(state,event,sourceGUID,destGUID,spellID,critical,GetTime(),timestamp,function(record) SyncEnemyCooldown(self,state,record) end)
+                end
+            end
+            return
+        end
         -- Only Guardian Spirit dispels are consumed by the cooldown model.
         if (event == "SPELL_DISPEL" or event == "SPELL_STOLEN") and a ~= Rules.guardian then return end
         if not Engine:Relevant(event,spellID) then return end
@@ -1218,8 +1232,12 @@ function OmniBar_AddIcon(self, spellID, sourceGUID, sourceName, init, test, spec
     end
     if not specID or specID == 0 then specID = sourceName and self.specs[sourceName] end
     specID = type(specID) == "number" and specID > 0 and specID or nil
+    -- New Plus talent is not a baseline ability: no speculative ready icon.
+    -- The engine also rejects incompatible observed casts, but the UI has a fallback path.
+    if originalSpellID==108839 and specID==64 then return end
+    if originalSpellID==414660 and ((specID and specID~=64) or (init and not test and not model)) then return end
     local function allowed(spec)
-        local custom = OmniBarDB and OmniBarDB.cooldowns
+        local custom = OmniBarDBPlus2027 and OmniBarDBPlus2027.cooldowns
         return not custom or ((not custom[originalSpellID] or SpellBelongsToSpec(originalSpellID, spec)) and
             (not custom[spellID] or SpellBelongsToSpec(spellID, spec)))
     end
@@ -1448,8 +1466,8 @@ function OmniBar_ReconcileSpells(bar)
         local record=cooldowns[id]
         local canonical=record and (record.parent or id)
         if not canonical or canonical~=icon.spellID or not OmniBar_IsSpellEnabled(bar,canonical) or
-            (OmniBarDB.cooldowns[canonical] and not SpellBelongsToSpec(canonical,icon.specID)) or
-            (OmniBarDB.cooldowns[id] and not SpellBelongsToSpec(id,icon.specID)) then
+            (OmniBarDBPlus2027.cooldowns[canonical] and not SpellBelongsToSpec(canonical,icon.specID)) or
+            (OmniBarDBPlus2027.cooldowns[id] and not SpellBelongsToSpec(id,icon.specID)) then
             ClearCooldown(icon); HideIcon(bar,icon)
         else
             icon.class = cooldowns[canonical].class

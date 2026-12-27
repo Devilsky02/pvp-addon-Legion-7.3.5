@@ -646,7 +646,7 @@ end
 local function CustomRecord(info, offset)
     local key = info[#info - (offset or 1)]
     local id = type(key) == "string" and tonumber(key:match("^spell(%d+)$"))
-    local records = OmniBarDB and OmniBarDB.cooldowns
+    local records = OmniBarDBPlus2027 and OmniBarDBPlus2027.cooldowns
     return id and records and records[id], id
 end
 
@@ -663,7 +663,7 @@ local customSpellInfo = {
         func = function(info)
             local record, id = CustomRecord(info)
             if not record then return end
-            OmniBarDB.cooldowns[id] = nil
+            OmniBarDBPlus2027.cooldowns[id] = nil
             OmniBar:RefreshSpellConfiguration()
         end,
     },
@@ -718,7 +718,7 @@ local customSpells = {
             if type(state) ~= "string" and type(state) ~= "number" then return end
             local id = tonumber(state)
             if not id or id ~= id or id < 1 or id > 2147483647 or id % 1 ~= 0 then return end
-            if OmniBarDB.cooldowns[id] or not GetSpellInfo(id) then return end
+            if OmniBarDBPlus2027.cooldowns[id] or not GetSpellInfo(id) then return end
             local record = OmniBar.cooldowns[id]
             local copy
             if record and record.parent then
@@ -735,7 +735,7 @@ local customSpells = {
             else
                 copy = { custom = true, duration = { default = 30 }, class = "DEATHKNIGHT" }
             end
-            OmniBarDB.cooldowns[id] = copy
+            OmniBarDBPlus2027.cooldowns[id] = copy
             OmniBar:RefreshSpellConfiguration()
         end,
         get = function() return "" end,
@@ -816,7 +816,7 @@ function OmniBar:RefreshCustomSpellOptions()
     for key in pairs(customSpells) do
         if key ~= "spellId" then customSpells[key] = nil end
     end
-    for spellID in pairs(OmniBarDB.cooldowns) do
+    for spellID in pairs(OmniBarDBPlus2027.cooldowns) do
         customSpells["spell" .. spellID] = {
             name = GetSpellInfo(spellID) or ("Spell " .. spellID),
             type = "group", childGroups = "tab", args = customSpellInfo,
@@ -890,7 +890,7 @@ function OmniBar:SetupOptions()
     }
 
     local LibDualSpec = OmniBarCompatLibStub('LibDualSpec-1.0')
-    LibDualSpec:EnhanceDatabase(self.db, "OmniBarDB")
+    LibDualSpec:EnhanceDatabase(self.db, "OmniBarDBPlus2027")
     LibDualSpec:EnhanceOptions(self.options.plugins.profiles.profiles, self.db)
 
     OmniBarCompatLibStub("AceConfig-3.0"):RegisterOptionsTable("OmniBar", self.options)

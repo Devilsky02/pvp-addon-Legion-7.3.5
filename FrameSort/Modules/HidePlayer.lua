@@ -101,6 +101,7 @@ local function OnUpdateVisible(frame)
 end
 
 local function OnCombatEnd()
+    -- A premature/duplicated regen event must not mutate protected frames.
     if wow.InCombatLockdown() or addon.WoW.SortGroupActive() then return end
     if capabilities.HasEditMode() and wow.EditModeManagerFrame and wow.EditModeManagerFrame.editModeActive then return end
     if not pendingHide then

@@ -56,8 +56,10 @@ R.holyPower = {[85256]=3,[53385]=3,[215661]=5,[210191]=3}
 R.priorityAuras = Set({198054,155148,203283,204074,207126,200209,193897,206431,
     202918,201468,218612,197343,197256,196985,197034,191512,248443,209785,
     217020,218178,231895,210220,234299,223819,205036})
+-- Positive self-aura evidence only; hidden passives are never inferred from swings.
+R.priorityAuras[235300]=true;R.priorityAuras[418359]=true
 for id in pairs(R.priorityAuras) do R.auraEvidence[id]=true end
-R.durationEvidence = { [197343]={[186257]=60}, [197256]={[1856]=30,[2983]=10} }
+R.durationEvidence = { [197256]={[1856]=30,[2983]=10} }
 R.effectCasts = Set({20271,53600,133,195676,212801,191427,122,33076,51505,
     217020,218178,231895,210220})
 R.fireCrit = Set({133,11366,108853})

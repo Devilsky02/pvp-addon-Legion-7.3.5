@@ -7,6 +7,7 @@ local function tInvert(t)
     return inverted
 end
 sArenaMixin.interruptList = {
+    [386071] = 6, -- Plus; only actual SPELL_INTERRUPT triggers FindInterrupt
     [1766] = 5,     -- Kick (Rogue)
     [2139] = 6,     -- Counterspell (Mage)
     [6552] = 4,     -- Pummel (Warrior)
@@ -135,6 +136,7 @@ sArenaMixin.auraList = tInvert({
     -- Interrupts
     1766, -- Kick (Rogue)
     2139, -- Counterspell (Mage)
+    386071, -- Plus interrupt
     6552, -- Pummel (Warrior)
     19647, -- Spell Lock (Warlock)
     47528, -- Mind Freeze (Death Knight)
@@ -385,6 +387,7 @@ sArenaMixin.fullAuraList = tInvert({
     -- Interrupts
     1766,   -- Kick (Rogue)
     2139,   -- Counterspell (Mage)
+    386071, -- Plus interrupt
     6552,   -- Pummel (Warrior)
     19647,  -- Spell Lock (Warlock)
     47528,  -- Mind Freeze (Death Knight)

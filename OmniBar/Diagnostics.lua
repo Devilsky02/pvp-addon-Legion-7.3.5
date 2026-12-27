@@ -110,9 +110,9 @@ SlashCmdList.OMNIBARSCAN = function()
     table.sort(out,function(a,b) return a.id<b.id end)
     local spec=GetSpecialization and GetSpecialization()
     local specID=spec and GetSpecializationInfo and GetSpecializationInfo(spec)
-    if type(OmniBarDB)~="table" then OmniBarDB={} end
-    OmniBarDB.lastLocalScan={realm=GetRealmName and GetRealmName(),spec=specID,spells=out}
-    print("OmniBar scan: "..#out.." spells; saved in OmniBarDB.lastLocalScan (after /reload)")
+    if type(OmniBarDBPlus2027)~="table" then OmniBarDBPlus2027={} end
+    OmniBarDBPlus2027.lastLocalScan={realm=GetRealmName and GetRealmName(),spec=specID,spells=out}
+    print("OmniBar scan: "..#out.." spells; saved in OmniBarDBPlus2027.lastLocalScan (after /reload)")
 end
 
 -- Per-enemy, read-only observation report. No saved opponent data and no hidden Inspect.

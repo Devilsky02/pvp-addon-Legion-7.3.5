@@ -734,7 +734,7 @@ end
 function BigDebuffs:SetupOptions()
 	-- Dual-spec profiles must work before opening the UI.
 	local dual = UwowCompatLibStub("LibDualSpec-1.0", true)
-	if dual then dual:EnhanceDatabase(self.db, "BigDebuffsDB") end
+	if dual then dual:EnhanceDatabase(self.db, "BigDebuffsDBPlus2027") end
 	UwowCompatLibStub("AceConfig-3.0"):RegisterOptionsTable("BigDebuffs", function() return self:BuildOptions() end)
 	UwowCompatLibStub("AceConfigDialog-3.0"):AddToBlizOptions("BigDebuffs", "BigDebuffs")
 end

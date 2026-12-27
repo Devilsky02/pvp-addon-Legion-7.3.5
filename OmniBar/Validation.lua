@@ -162,15 +162,15 @@ function OmniBar:GetMaxCharges(id, spec)
 end
 
 function OmniBar:AddCustomSpells()
-    if type(OmniBarDB) ~= "table" then OmniBarDB = {} end
-    if type(OmniBarDB.cooldowns) ~= "table" then OmniBarDB.cooldowns = {} end
+    if type(OmniBarDBPlus2027) ~= "table" then OmniBarDBPlus2027 = {} end
+    if type(OmniBarDBPlus2027.cooldowns) ~= "table" then OmniBarDBPlus2027.cooldowns = {} end
     for id in pairs(overrides) do
         self.cooldowns[id] = base[id] and self:CopyCooldown(base[id]) or nil
     end
     wipe(overrides)
-    for id, value in pairs(OmniBarDB.cooldowns) do
+    for id, value in pairs(OmniBarDBPlus2027.cooldowns) do
         if type(id) ~= "number" or id ~= id or id < 1 or id > 2147483647 or id % 1 ~= 0 or type(value) ~= "table" then
-            OmniBarDB.cooldowns[id] = nil
+            OmniBarDBPlus2027.cooldowns[id] = nil
         else
             local original = base[id]
             local parent = original and original.parent and base[original.parent]
@@ -206,7 +206,7 @@ function OmniBar:AddCustomSpells()
             local name, _, icon = GetSpellInfo(id)
             copy.name, copy.icon = name or ("Spell " .. id), icon or 134400
             -- Keep saved editor values separate from the runtime and immutable defaults.
-            OmniBarDB.cooldowns[id] = copy
+            OmniBarDBPlus2027.cooldowns[id] = copy
             self.cooldowns[id] = self:CopyCooldown(copy)
             overrides[id] = true
         end

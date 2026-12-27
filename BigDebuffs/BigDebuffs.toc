@@ -5,7 +5,7 @@
 ## Notes-ruRU: Увеличивает значки важных эффектов контроля на стандартных рамках и портретах
 ## Author: Jordon
 ## DefaultState: Enabled
-## SavedVariables: BigDebuffsDB
+## SavedVariables: BigDebuffsDBPlus2027
 ## OptionalDeps: Uwow_AIO_Fix, Ace3, Adapt, OmniCC, FrameSort, SweepyBoop
 
 #@no-lib-strip@

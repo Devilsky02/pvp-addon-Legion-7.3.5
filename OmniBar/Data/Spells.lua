@@ -114,7 +114,7 @@ OmniBar.cooldowns = {
 
 		[8122] = { duration = 60, class = "PRIEST", specID = { 256, 258 } }, -- Psychic Scream
 		[10060] = { duration = 120, class = "PRIEST", specID = { 256, 258 } }, -- Power Infusion
-		[33206] = { duration = 240, class = "PRIEST", specID = { 256 } }, -- Pain Suppression
+		[33206] = { duration = 240, class = "PRIEST", specID = { 256, 257, 258 } }, -- Pain Suppression
 		[34433] = { duration = 180, class = "PRIEST", specID = { 256, 258 } }, -- Shadowfiend
 			[123040] = { parent = 34433, duration = 60 }, -- Mindbender (Discipline)
 			[200174] = { parent = 34433, duration = 60 }, -- Mindbender (Shadow)
@@ -258,7 +258,7 @@ OmniBar.cooldowns = {
 		[33891] = { duration = 180, class = "DRUID", specID = { 105} }, -- Incarnation: Tree of Life
 		[102342] = { duration = 90, class = "DRUID", specID = { 105} }, -- Ironbark
 		[102351] = { duration = 30, class = "DRUID", specID = { 105} }, -- Cenarion Ward
-		[102793] = { duration = 60, class = "DRUID", specID = { 105} }, -- Ursol's Vortex
+		[102793] = { duration = 60, class = "DRUID", specID = { 102, 103, 104, 105 } }, -- Ursol's Vortex
 		[197721] = { duration = 60, class = "DRUID", specID = { 105} }, -- Flourish
 		[201664] = { duration = 30, class = "DRUID", specID = { 104 } }, -- Demoralizing Roar
 		[203651] = { duration = 45, class = "DRUID", specID = { 105} }, -- Overgrowth
@@ -451,7 +451,7 @@ OmniBar.cooldowns = {
 
 		-- Beast Mastery
 
-		[781] = { duration = 20, class = "HUNTER", specID = { 253, 254 } }, -- Disengage
+		[781] = { duration = 20, class = "HUNTER", specID = { 253, 254, 255 } }, -- Disengage
 		[19386] = { duration = 45, class = "HUNTER", specID = { 253, 254 } }, -- Wyvern Sting
 		[19574] = { duration = 90, class = "HUNTER", specID = { 253 } }, -- Bestial Wrath
 		[19577] = { duration = 60, class = "HUNTER", specID = { 253 } }, -- Intimidation
@@ -464,11 +464,11 @@ OmniBar.cooldowns = {
 
 		-- Marksmanship
 
-		[34477] = { duration = 30, class = "HUNTER", specID = { 253, 254 } }, -- Misdirection / Beast Mastery PvP replacement
+		[34477] = { duration = 30, class = "HUNTER", specID = { 253, 254, 255 } }, -- Misdirection / Beast Mastery PvP replacement
         [248518] = { parent = 34477, duration = 45 }, -- Interlope
 		[186387] = { duration = 30, class = "HUNTER", specID = { 254 } }, -- Bursting Shot
 		[193526] = { duration = 180, class = "HUNTER", specID = { 254 } }, -- Trueshot
-		[199483] = { duration = 60, class = "HUNTER", specID = { 254, 255 } }, -- Camouflage
+		[199483] = { duration = 60, class = "HUNTER", specID = { 253, 254, 255 } }, -- Camouflage
 		[204147] = { duration = 20, class = "HUNTER", specID = { 254 } }, -- Windburst
 		[206817] = { duration = 60, class = "HUNTER", specID = { 254 } }, -- Sentinel
 		[209789] = { duration = 30, class = "HUNTER", specID = { 254 } }, -- Freezing Arrow
@@ -726,9 +726,19 @@ OmniBar.cooldowns = {
 -- UWoW April 2026 / Legion 7.3.5: the active Earthen Grasp replacement, not its passive talent.
 -- No alias for ordinary Entangling Roots (339), which has no such cooldown.
 OmniBar.cooldowns[235963] = { duration = 15, class = "DRUID", specID = {103} }
+-- Published Plus active spells; no implicit default icons. Loaded before Validation copies defaults.
+OmniBar.cooldowns[414660] = { duration=120, class="MAGE", specID={64} }
+-- Frost replaced Ice Floes; do not alter other specs without evidence.
+OmniBar.cooldowns[108839].specID={62,63}
+OmniBar.cooldowns[80313] = { duration=30, class="DRUID", specID={104} }
+OmniBar.cooldowns[247454] = { duration=20, class="DEMONHUNTER", specID={581} }
+OmniBar.cooldowns[1454] = { duration=30, charges=3, class="WARLOCK" }
+OmniBar.cooldowns[386071] = { duration=90, class="WARRIOR", specID={73} }
+OmniBar.cooldowns[384318] = { duration=30, class="WARRIOR", specID={73} }
 
 -- Tactical visual categories only; original default interrupt selection remains intact.
 OmniBar.pvpOptionalRotation = {
+ [247454]=true,[1454]=true,[384318]=true,[414660]=true,
  [1725]=true,[2565]=true,[5394]=true,[17962]=true,[20484]=true,[20608]=true,[20707]=true,[32379]=true,
  [34477]=true,[43265]=true,[57934]=true,[61999]=true,[89751]=true,[108853]=true,[114158]=true,[123986]=true,
  [152150]=true,[153595]=true,[153626]=true,[157153]=true,[184092]=true,[185767]=true,[188499]=true,[194407]=true,
@@ -736,6 +746,7 @@ OmniBar.pvpOptionalRotation = {
  [216698]=true,
 }
 OmniBar.pvpTactical = {
+ [80313]=true,[386071]=true,
  [66]=true,[99]=true,[100]=true,[122]=true,[408]=true,[498]=true,[586]=true,[642]=true,
  [703]=true,[740]=true,[781]=true,[853]=true,[871]=true,[1022]=true,[1044]=true,[1122]=true,
  [1160]=true,[1543]=true,[1719]=true,[1766]=true,[1776]=true,[1850]=true,[1856]=true,[1953]=true,

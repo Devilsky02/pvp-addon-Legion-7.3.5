@@ -65,25 +65,25 @@ function E:Advance(c,now)
     end
     return c
 end
-local function Manual(id)
-    local r=addon.cooldowns[id]; local db=OmniBarDB and OmniBarDB.cooldowns
-    return r and (r.custom or (db and (db[id]~=nil or r.parent and db[r.parent]~=nil)))
-end
 local function SetVariant(c,id,spec,state,now)
     if c.sharedOnly then c.spec=spec; return true end
-    local d=addon:GetDuration(id,spec); if not Positive(d) then return end
+    local d=addon:plusRawDuration(id,spec); if not Positive(d) then return end
+    local max=addon:plusRawCharges(id,spec) or 1
+    if not Positive(max) then max=1 end
+    if state and addon.plusVariant then
+        local pd,pn=addon.plusVariant(state,id,d,max,now)
+        if pd then d,max=pd,pn end
+    end
     if state then
         for aura,changes in pairs(R.durationEvidence) do
-            if changes[c.key] and E:HasAura(state,aura,now) and not Manual(id) then
+            if changes[c.key] and E:HasAura(state,aura,now) and not addon.plusManual(id) then
                 d=math.max(1,d-changes[c.key])
             end
         end
     end
-    local max=addon:GetMaxCharges(id,spec) or 1
-    if not Positive(max) then max=1 end
     if state then
         for talent,changes in pairs(R.chargeTalents) do
-            if changes[c.key] and E:HasAura(state,talent,now) and not Manual(id) then max=math.max(max,changes[c.key]) end
+            if changes[c.key] and E:HasAura(state,talent,now) and not addon.plusManual(id) then max=math.max(max,changes[c.key]) end
         end
     end
     if c.finish and c.duration then c.finish=c.finish+d-c.duration end
@@ -100,7 +100,7 @@ function E:SetSpec(s,spec,now)
         s.replacements={}; s.pvpObserved=nil
         s.guardian=nil; s.vulnerable=nil; s.solarPending=nil
         s.effectPackets=nil; s.damagePackets=nil; s.healPackets=nil
-        s.lastEffectStamp=nil; s.phoenixAt=nil; s.iceAt=nil
+        s.lastEffectStamp=nil; s.phoenixAt=nil; s.iceAt=nil; s.plusBrewStamp=nil; s.plusBrewPackets=nil
     end
     s.spec=spec
     for _,c in pairs(s.spells) do
@@ -131,7 +131,7 @@ function E:Aura(s,id,active,now,notify)
         local d=R.auraEvidence[id]
         s.auras[id]=active and (type(d)=='number' and now+d or true) or nil
         if active then self:Evidence(s,id,now) end
-        local changes=R.chargeTalents[id] or R.durationEvidence[id]
+        local changes=R.chargeTalents[id] or R.durationEvidence[id] or (R.plusTalentModifiers and R.plusTalentModifiers[id])
         if changes then
             for key in pairs(changes) do
                 local c=s.spells[key]
@@ -150,6 +150,7 @@ function E:Cast(s,id,now,stamp,dest,spec)
     spec=s.spec
     -- Earthen Grasp is an observed Feral honor-talent cast, never a PvE baseline root.
     if id==235963 and (s.mode=='pve' or (spec and spec~=103)) then return end
+    if id==108839 and spec==64 or id==414660 and spec and spec~=64 then return end
     local c=s.spells[key]
     if c then self:Advance(c,now) end
     -- Honorable Medallion can be the ambiguous cast packet for Adaptation.
@@ -304,6 +305,7 @@ function E:Effects(s,id,now,notify,stamp,dest)
         reduce(self,s,34861,amount,now,notify)
     end
     local ids=R.resets[id]
+    if id==236189 and s.spec==581 then ids=nil end
     if ids then for _,target in ipairs(ids) do local c=self:Reset(s,target,now); if c then notify(c) end end end
     local rules=R.reductions[id]
     if rules then
@@ -350,6 +352,17 @@ local function SeenProcPacket(s,field,id,now,stamp,dest)
     if #recent>=32 then table.remove(recent,1) end
     recent[#recent+1]={stamp=stamp,id=id,dest=dest,at=now}
     return false
+end
+-- The enemy's hidden talents are unknown unless their own aura is observed.
+-- Only shared brew charges are adjusted; no inference from ordinary swings.
+function E:PlusBrewSwing(s,event,src,dest,payload,offhand,now,stamp,notify)
+    if not s or s.spec~=268 or type(src)~='string' or src=='' or type(dest)~='string' or dest=='' or src==dest or type(stamp)~='number' or stamp~=stamp or math.abs(stamp)==math.huge or stamp<0 or type(now)~='number' or now~=now or math.abs(now)==math.huge then return end
+    local eligible=(event=='SWING_MISSED' and dest==s.guid and (payload=='DODGE' or payload=='MISS') and self:HasAura(s,235300,now)) or (event=='SWING_DAMAGE' and src==s.guid and offhand==false and Positive(payload) and self:HasAura(s,418359,now))
+    if not eligible or addon.plusManual(115308) or addon.plusManual(119582) then return end
+    if s.plusBrewStamp and stamp<s.plusBrewStamp then return end;s.plusBrewStamp=stamp
+    local key=event..':'..src..':'..dest..':'..tostring(payload)
+    if SeenProcPacket(s,'plusBrewPackets',key,now,stamp,dest) then return end
+    reduce(self,s,115308,1,now,notify)
 end
 function E:Proc(s,id,now,notify,critical,stamp,dest)
     if critical==true and s.spec==63 and R.fireCrit[id] and self:HasAura(s,155148,now) then
@@ -448,7 +461,7 @@ function E:Death(bar,guid,now,notify,stamp)
     local owner=bar.enemyState and bar.enemyState[guid]
     if owner then
         owner.auras={}; owner.visibleEvidence={}; owner.visibleMode={}
-        owner.pvpAuras={}; owner.mode=owner.zoneMode or 'unknown'; owner.guardian=nil; owner.vulnerable=nil; owner.solarPending=nil
+        owner.plusBrewStamp=nil; owner.plusBrewPackets=nil; owner.pvpAuras={}; owner.mode=owner.zoneMode or 'unknown'; owner.guardian=nil; owner.vulnerable=nil; owner.solarPending=nil
     end
     local targets=bar.enemyDeathTargets
     if not targets or not targets[guid] then return end

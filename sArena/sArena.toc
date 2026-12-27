@@ -7,6 +7,6 @@
 ## X-Category: PvP/Arena
 ## X-Credits: Tekkub, Starship, Kouri, Kollektiv, Lyn, haste, evl, Zork, jturel, wardz
 
-## SavedVariables: sArena3DB
+## SavedVariables: sArena3DBPlus2027
 
 sArena.xml
