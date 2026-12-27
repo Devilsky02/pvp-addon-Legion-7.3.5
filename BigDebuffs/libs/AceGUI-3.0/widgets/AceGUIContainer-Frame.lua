@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 Frame Container
 -------------------------------------------------------------------------------]]
-local Type, Version = "Frame", 30
+local Type, Version = "Frame", 31
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -88,6 +88,7 @@ local methods = {
 	end,
 
 	["OnRelease"] = function(self)
+		if self.frame.StopMovingOrSizing then self.frame:StopMovingOrSizing() end
 		self.status = nil
 		wipe(self.localstatus)
 	end,
@@ -146,10 +147,11 @@ local methods = {
 	["ApplyStatus"] = function(self)
 		local status = self.status or self.localstatus
 		local frame = self.frame
-		self:SetWidth(status.width or 700)
-		self:SetHeight(status.height or 500)
+		local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge end
+        self:SetWidth(finite(status.width) and status.width > 0 and status.width or 700)
+        self:SetHeight(finite(status.height) and status.height > 0 and status.height or 500)
 		frame:ClearAllPoints()
-		if status.top and status.left then
+		if finite(status.top) and finite(status.left) then
 			frame:SetPoint("TOP", UIParent, "BOTTOM", 0, status.top)
 			frame:SetPoint("LEFT", UIParent, "LEFT", status.left, 0)
 		else

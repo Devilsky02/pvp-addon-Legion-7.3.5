@@ -107,39 +107,137 @@ end
 
 -- Keep the original anchors, including other addons' out-of-combat customizations.
 local hiddenFrames = {}
+local function ReadBlizzAnchors(frame)
+    local points = {}
+    for n = 1, frame:GetNumPoints() do
+        local point = {frame:GetPoint(n)}
+        if not point[1] then return nil end
+        points[n] = point
+    end
+    return points
+end
+local function CanMoveBlizzFrame(frame)
+    return not InCombatLockdown() and (not frame.IsForbidden or not frame:IsForbidden())
+end
+-- Snapshot and compare geometry so a partially failed native write can be
+-- recovered without replacing a third party's later changes.
+local function ReadBlizzGeometry(frame)
+    if not CanMoveBlizzFrame(frame) then return nil end
+    local ok, parent, points = pcall(function()
+        return frame:GetParent(), ReadBlizzAnchors(frame)
+    end)
+    if not ok or not points then return nil end
+    return {parent = parent, points = points}
+end
+local function SameBlizzGeometry(a, b)
+    if not a or not b or a.parent ~= b.parent or #a.points ~= #b.points then return false end
+    for i, point in ipairs(a.points) do
+        local other = b.points[i]
+        if point[1] ~= other[1] or point[2] ~= other[2] or point[3] ~= other[3]
+            or math.abs((point[4] or 0) - (other[4] or 0)) > 0.01
+            or math.abs((point[5] or 0) - (other[5] or 0)) > 0.01 then return false end
+    end
+    return true
+end
+local function WriteBlizzGeometry(frame, geometry, preserveAnchors)
+    if not CanMoveBlizzFrame(frame) then return false end
+    local ok = pcall(function()
+        if not preserveAnchors then frame:ClearAllPoints() end
+        frame:SetParent(geometry.parent)
+        if not preserveAnchors then
+            for _, point in ipairs(geometry.points) do frame:SetPoint(unpack(point, 1, 5)) end
+        end
+    end)
+    return ok and SameBlizzGeometry(ReadBlizzGeometry(frame), geometry)
+end
+local function ChangeBlizzGeometry(frame, saved, before, target, wasHidden, preserveAnchors)
+    if WriteBlizzGeometry(frame, target, preserveAnchors) then return true end
+    -- Keep the original snapshot until recovery succeeds. A later retry is
+    -- allowed only if the frame still has the geometry our failed write left.
+    local partial = ReadBlizzGeometry(frame)
+    if SameBlizzGeometry(partial, before) then return false end
+    if partial and WriteBlizzGeometry(frame, before, false) then return false end
+    saved.repair = {before = before, expected = ReadBlizzGeometry(frame), wasHidden = wasHidden}
+    hiddenFrames[frame] = saved
+    return false
+end
 local function UpdateBlizzVisibility(instanceType)
-    if InCombatLockdown() or not IsAddOnLoaded("Blizzard_ArenaUI") then return end
+    if InCombatLockdown() then return false end
+    if not IsAddOnLoaded("Blizzard_ArenaUI") then return true end
     local hide = instanceType == "arena" and not IsAddOnLoaded("ElvUI")
+    local complete = true
     if hide and not blizzFrame then
         blizzFrame = CreateFrame("Frame", nil, UIParent)
         blizzFrame:Hide()
+    end
+    -- First reconcile incomplete changes from an earlier pass.
+    local blocked = {}
+    for frame, saved in pairs(hiddenFrames) do
+        local repair = saved.repair
+        if repair then
+            local actual = ReadBlizzGeometry(frame)
+            if SameBlizzGeometry(actual, repair.before) then
+                saved.repair = nil
+                if not repair.wasHidden then hiddenFrames[frame] = nil end
+            elseif not actual or not repair.expected then
+                complete = false; blocked[frame] = true
+            elseif not SameBlizzGeometry(actual, repair.expected) then
+                -- Another owner changed the geometry. Do not overwrite it.
+                saved.repair = nil
+                if actual.parent ~= blizzFrame then hiddenFrames[frame] = nil end
+                blocked[frame] = true; complete = false
+            elseif WriteBlizzGeometry(frame, repair.before, false) then
+                saved.repair = nil
+                if not repair.wasHidden then hiddenFrames[frame] = nil end
+            else
+                repair.expected = ReadBlizzGeometry(frame)
+                complete = false; blocked[frame] = true
+            end
+        end
     end
     if hide then
         for _, prefix in ipairs({"ArenaEnemyFrame", "ArenaPrepFrame"}) do
             for i = 1, 3 do
                 local frame = _G[prefix..i]
-                if frame and not hiddenFrames[frame] and (not frame.IsForbidden or not frame:IsForbidden()) then
-                    local saved = {parent = frame:GetParent(), points = {}}
-                    for n = 1, frame:GetNumPoints() do
-                        saved.points[n] = {frame:GetPoint(n)}
+                if frame and not hiddenFrames[frame] and not blocked[frame] then
+                    local saved = ReadBlizzGeometry(frame)
+                    if not saved then
+                        complete = false
+                    else
+                        local target = {parent = blizzFrame, points = {{"CENTER", blizzFrame, "CENTER", 0, 0}}}
+                        if ChangeBlizzGeometry(frame, saved, saved, target, false, false) then
+                            hiddenFrames[frame] = saved
+                        else
+                            complete = false
+                        end
                     end
-                    hiddenFrames[frame] = saved
-                    frame:ClearAllPoints()
-                    frame:SetParent(blizzFrame)
-                    frame:SetPoint("CENTER", blizzFrame, "CENTER")
                 end
             end
         end
     else
         for frame, saved in pairs(hiddenFrames) do
-            if frame:GetParent() == blizzFrame then
-                frame:ClearAllPoints()
-                frame:SetParent(saved.parent)
-                for _, point in ipairs(saved.points) do frame:SetPoint(unpack(point, 1, 5)) end
+            if blocked[frame] or saved.repair then
+                complete = false
+            else
+                local current = ReadBlizzGeometry(frame)
+                if not current then
+                    complete = false
+                elseif current.parent ~= blizzFrame then
+                    hiddenFrames[frame] = nil -- another owner already moved it
+                else
+                    local own = {parent = blizzFrame, points = {{"CENTER", blizzFrame, "CENTER", 0, 0}}}
+                    local ownsAnchors = SameBlizzGeometry(current, own)
+                    local target = {parent = saved.parent, points = ownsAnchors and saved.points or current.points}
+                    if ChangeBlizzGeometry(frame, saved, current, target, true, not ownsAnchors) then
+                        hiddenFrames[frame] = nil
+                    else
+                        complete = false
+                    end
+                end
             end
-            hiddenFrames[frame] = nil
         end
     end
+    return complete
 end
 
 -- Parent Frame
@@ -181,7 +279,7 @@ function sArenaMixin:OnEvent(event, ...)
         if InCombatLockdown() then return end
         self:UnregisterEvent("PLAYER_REGEN_ENABLED")
         if self:PrepareSecureVisibility() == false then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
-        UpdateBlizzVisibility(select(2, IsInInstance()))
+        if not UpdateBlizzVisibility(select(2, IsInInstance())) then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
         if self.dragging then
             local moving = self.dragging
             self.dragging = nil
@@ -206,7 +304,7 @@ function sArenaMixin:OnEvent(event, ...)
         local name = ...
         if name == "Blizzard_ArenaUI" or name == "ElvUI" then
             if InCombatLockdown() then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
-            UpdateBlizzVisibility(select(2, IsInInstance()))
+            if not UpdateBlizzVisibility(select(2, IsInInstance())) then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
             -- ElvUI can load after Blizzard_ArenaUI; reconcile rather than freezing the first choice.
         end
     elseif ( event == "PLAYER_LOGIN" ) then
@@ -218,7 +316,7 @@ function sArenaMixin:OnEvent(event, ...)
         self.pendingHideTest = nil
         local prepared = self:PrepareSecureVisibility()
         if prepared == false or InCombatLockdown() then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
-        UpdateBlizzVisibility(instanceType)
+        if not UpdateBlizzVisibility(instanceType) then self:RegisterEvent("PLAYER_REGEN_ENABLED") end
         self:SetMouseState(instanceType ~= "arena")
 
         if ( instanceType == "arena" ) then
@@ -291,7 +389,7 @@ end
 function sArenaMixin:Initialize()
     if ( db ) then return end
 
-    if type(sArena3DB) ~= "table" then sArena3DB = {} end
+    -- AceDB retains malformed saved storage in its recovery journal.
     self.db = sArenaLegionLibStub("AceDB-3.0"):New("sArena3DB", self.defaultSettings, true)
     db = self.db
     self:ValidateProfile(db.profile)
@@ -420,7 +518,7 @@ function sArenaMixin:SetupDrag(frameToClick, frameToMove, settingsTable, updateM
     frameToClick:HookScript("OnMouseDown", function()
         if ( InCombatLockdown() ) then return end
 
-        if ( IsShiftKeyDown() and IsControlKeyDown() and not frameToMove.isMoving ) then
+        if ( IsShiftKeyDown() and IsControlKeyDown() and not frameToMove.isMoving and not self.dragging ) then
             frameToMove:StartMoving()
             frameToMove.isMoving = true
             self.dragging = frameToMove
@@ -434,7 +532,7 @@ function sArenaMixin:SetupDrag(frameToClick, frameToMove, settingsTable, updateM
         if ( frameToMove.isMoving ) then
             frameToMove:StopMovingOrSizing()
             frameToMove.isMoving = false
-            self.dragging = nil
+            if self.dragging == frameToMove then self.dragging = nil end
 
             local settings = db.profile.layoutSettings[db.profile.currentLayout]
 
@@ -1173,7 +1271,7 @@ function sArenaFrameMixin:FindAura()
         end
     end
     self.visibleAuras, self.visibleAura = auras, best
-    if self.currentInterruptSpellID and (self.currentInterruptExpirationTime or 0) <= now then self:ClearInterrupt() end
+    if self.currentInterruptSpellID and (self.currentInterruptExpirationTime or 0) <= now then self:ClearInterrupt(true) end
     if self.currentInterruptSpellID and mode ~= "off" then
         local id = self.currentInterruptSpellID
         local priority = self:GetPortraitAuraPriority(id, mode) or math.huge
@@ -1250,7 +1348,8 @@ function sArenaFrameMixin:FindInterrupt(event, spellID, timestamp, sourceGUID, s
     local function expire()
         if self.interruptToken ~= token then return end
         self.interruptTimer = nil
-        self:ClearInterrupt()
+        -- Expiration is not an identity reset: retain the bounded CLEU history.
+        self:ClearInterrupt(true)
         if guid == (UnitGUID(self.unit) or self.opponentGUID) then self:FindAura() end
     end
     if NewTimer then

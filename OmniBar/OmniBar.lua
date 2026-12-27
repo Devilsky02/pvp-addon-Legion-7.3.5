@@ -72,11 +72,14 @@ OmniBar.bars = {}
 OmniBar.framesByKey = {}
 
 function OmniBar:OnEnable()
-    if type(OmniBarDB) ~= "table" then OmniBarDB = {} end
-    local version = tonumber(OmniBarDB.version)
-    if not version or version ~= version or version < SETTINGS_VERSION then OmniBarDB.version = SETTINGS_VERSION end
-    if not self.db then
+    local firstEnable = not self.db
+    if firstEnable then
         self.db = OmniBarCompatLibStub("AceDB-3.0"):New("OmniBarDB", { profile = { bars = {} } }, true)
+    end
+    local storage = self.db.sv
+    local version = tonumber(storage.version)
+    if not version or version ~= version or version < SETTINGS_VERSION then storage.version = SETTINGS_VERSION end
+    if firstEnable then
         self:AddCustomSpells()
         self:SetupOptions()
         self.db.RegisterCallback(self, "OnProfileChanged", "RebuildBars")

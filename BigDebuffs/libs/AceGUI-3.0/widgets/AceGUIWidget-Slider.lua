@@ -2,7 +2,7 @@
 Slider Widget
 Graphical Slider, like, for Range values.
 -------------------------------------------------------------------------------]]
-local Type, Version = "Slider", 29
+local Type, Version = "Slider", 30
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -68,72 +68,69 @@ local function Control_OnLeave(frame)
 end
 
 local function Frame_OnMouseDown(frame)
-	frame.obj.slider:EnableMouseWheel(true)
-	AceGUI:ClearFocus()
+    local self = frame.obj
+    if not self or self.disabled then return end
+    self.slider:EnableMouseWheel(true)
+    AceGUI:ClearFocus()
 end
 
 local function Slider_OnValueChanged(frame, newvalue)
-	local self = frame.obj
-	if not frame.setup then
-        if not self or self.disabled or not Finite(newvalue) then return end
-		if self.step and self.step > 0 then
-			local min_value = self.min or 0
-			newvalue = floor((newvalue - min_value) / self.step + 0.5) * self.step + min_value
-		end
-		newvalue = Clamp(self, newvalue)
-        if newvalue == nil then return end
-        if newvalue ~= self.value then
-			self.value = newvalue
-			self:Fire("OnValueChanged", newvalue)
-		end
-		if self.value then
-			UpdateText(self)
-		end
-	end
+    local self = frame.obj
+    if frame.setup or not self or self.disabled then return end
+    if newvalue == nil then newvalue = frame:GetValue() end
+    newvalue = Clamp(self, newvalue)
+    if newvalue == nil then return end
+    -- Preserve both endpoints even when the range is not a multiple of step.
+    local lo, hi = self.min or 0, self.max or 100
+    if self.step and self.step > 0 and newvalue > lo and newvalue < hi then
+        local rounded = floor((newvalue - lo) / self.step + 0.5) * self.step + lo
+        newvalue = Clamp(self, rounded) or newvalue
+    end
+    local changed = newvalue ~= self.value
+    self.value = newvalue
+    UpdateText(self)
+    if changed then self:Fire("OnValueChanged", newvalue) end
 end
 
 local function Slider_OnMouseUp(frame)
-	local self = frame.obj
-	if self and not self.disabled then self:Fire("OnMouseUp", self.value) end
+    local self = frame.obj
+    if self and not self.disabled then self:Fire("OnMouseUp", self.value) end
 end
 
 local function Slider_OnMouseWheel(frame, v)
-	local self = frame.obj
-	if self and not self.disabled and Finite(self.value) then
-		local value = self.value
-		if v > 0 then
-			value = min(value + (self.step or 1), self.max)
-		else
-			value = max(value - (self.step or 1), self.min)
-		end
-		self.slider:SetValue(value)
-	end
+    local self = frame.obj
+    if not self or self.disabled or not Finite(self.value) or v == 0 then return end
+    local step = self.step and self.step > 0 and self.step or 1
+    local value = Clamp(self, self.value + (v > 0 and step or -step))
+    if value ~= nil then self.slider:SetValue(value) end
 end
 
 local function EditBox_OnEscapePressed(frame)
-	frame:ClearFocus()
+    local self = frame.obj
+    if self then UpdateText(self) end
+    frame:ClearFocus()
 end
 
 local function EditBox_OnEnterPressed(frame)
-	local self = frame.obj
-	if self.disabled then return end
-	local value = frame:GetText()
-	if self.ispercent then
-		value = value:gsub('%%', '')
-		value = tonumber(value)
-		if value then value = value / 100 end
-	else
-		value = tonumber(value)
-	end
-
-	if value and value == value and value > -math.huge and value < math.huge then
-		value = max(self.min, min(self.max, value))
-		PlaySound(856) -- SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
-		self.slider:SetValue(value)
-		self:Fire("OnMouseUp", self.value or value)
-	else
-		UpdateText(self)
-	end
+    local self = frame.obj
+    if not self or self.disabled then return end
+    local value = frame:GetText()
+    if self.ispercent then
+        value = tonumber((value:gsub('%%', '')))
+        if value then value = value / 100 end
+    else
+        value = tonumber(value)
+    end
+    value = Clamp(self, value)
+    if value == nil then UpdateText(self); return end
+    local generation = self.sliderGeneration
+    PlaySound(856)
+    self.slider:SetValue(value)
+    -- OnValueChanged can close/rebuild the options panel and recycle this widget.
+    if self.sliderGeneration == generation and not self.disabled then
+        UpdateText(self)
+        self:Fire("OnMouseUp", self.value)
+    end
 end
 
 local function EditBox_OnEnter(frame)
@@ -149,6 +146,7 @@ Methods
 -------------------------------------------------------------------------------]]
 local methods = {
 	["OnAcquire"] = function(self)
+        self.sliderGeneration = (self.sliderGeneration or 0) + 1
 		self:SetWidth(200)
 		self:SetLabel("")
 		self:SetDisabled(false)
@@ -158,12 +156,17 @@ local methods = {
 		self.slider:EnableMouseWheel(false)
 	end,
 
-	-- ["OnRelease"] = nil,
+	["OnRelease"] = function(self)
+        self.sliderGeneration = (self.sliderGeneration or 0) + 1
+        self.slider:EnableMouseWheel(false)
+        self.editbox:ClearFocus()
+    end,
 
 	["SetDisabled"] = function(self, disabled)
 		self.disabled = disabled
 		if disabled then
 			self.slider:EnableMouse(false)
+            self.slider:EnableMouseWheel(false)
 			self.label:SetTextColor(.5, .5, .5)
 			self.hightext:SetTextColor(.5, .5, .5)
 			self.lowtext:SetTextColor(.5, .5, .5)
@@ -185,14 +188,14 @@ local methods = {
 	["SetValue"] = function(self, value)
         value = Clamp(self, value)
         if value == nil then return end
-		self.slider.setup = true
-		self.slider:SetValue(value)
-		self.value = value
-		UpdateText(self)
-		self.slider.setup = nil
-	end,
+        self.slider.setup = true
+        self.slider:SetValue(value)
+        self.slider.setup = nil
+        self.value = value
+        UpdateText(self)
+    end,
 
-	["GetValue"] = function(self)
+    ["GetValue"] = function(self)
 		return self.value
 	end,
 
@@ -210,23 +213,19 @@ local methods = {
         max_value = Finite(max_value) and max_value or 100
         if max_value < min_value then min_value, max_value = max_value, min_value end
         step = Finite(step) and step >= 0 and step or 1
-		local frame = self.slider
-		frame.setup = true
-		self.min = min_value
-		self.max = max_value
-		self.step = step
-		frame:SetMinMaxValues(min_value or 0,max_value or 100)
-		UpdateLabels(self)
-		frame:SetValueStep(step or 1)
-		if self.value then
-            self.value = Clamp(self, self.value) or min_value
-			frame:SetValue(self.value)
-            UpdateText(self)
-		end
-		frame.setup = nil
-	end,
+        local frame = self.slider
+        frame.setup = true
+        self.min, self.max, self.step = min_value, max_value, step
+        frame:SetMinMaxValues(min_value, max_value)
+        frame:SetValueStep(step)
+        self.value = Clamp(self, self.value) or min_value
+        frame:SetValue(self.value)
+        frame.setup = nil
+        UpdateLabels(self)
+        UpdateText(self)
+    end,
 
-	["SetIsPercent"] = function(self, value)
+    ["SetIsPercent"] = function(self, value)
 		self.ispercent = value
 		UpdateLabels(self)
 		UpdateText(self)

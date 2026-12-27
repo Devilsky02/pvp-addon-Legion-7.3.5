@@ -35,7 +35,7 @@ end
 
 do
 	local widgetType = "Dropdown-Pullout"
-	local widgetVersion = 7
+	local widgetVersion = 8
 
 	--[[ Static data ]]--
 
@@ -77,7 +77,7 @@ do
 	end
 
 	local function OnScrollValueChanged(this, value)
-		this.obj:SetScroll(value)
+		if not this.obj.released then this.obj:SetScroll(value) end
 	end
 
 	local function OnSizeChanged(this)
@@ -87,78 +87,66 @@ do
 	--[[ Exported methods ]]--
 
 	-- exported
-	local function SetScroll(self, value)
-		local status = self.scrollStatus
-		local frame, child = self.scrollFrame, self.itemFrame
-		local height, viewheight = frame:GetHeight(), child:GetHeight()
-
-		local offset
-		if type(value) ~= "number" or value ~= value then value = 0 end
-		value = min(max(value, 0), 1000)
-		if height >= viewheight then
-			offset, value = 0, 0
-		else
-			offset = floor((viewheight - height) / 1000 * value)
-		end
-		child:ClearAllPoints()
-		child:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, offset)
-		child:SetPoint("TOPRIGHT", frame, "TOPRIGHT", self.slider:IsShown() and -12 or 0, offset)
-		status.offset = offset
-		status.scrollvalue = value
-	end
-
-	-- exported
-	local function MoveScroll(self, value)
-		local status = self.scrollStatus
-		local frame, child = self.scrollFrame, self.itemFrame
-		local height, viewheight = frame:GetHeight(), child:GetHeight()
-
-		if height >= viewheight then
-			self.slider:Hide()
-			self.slider:SetValue(0)
-			self:SetScroll(0)
-		else
-			self.slider:Show()
-			local diff = height - viewheight
-			local delta = 1
-			if value < 0 then
-				delta = -1
-			end
-			self.slider:SetValue(min(max(status.scrollvalue + delta*(1000/(diff/45)),0), 1000))
-		end
-	end
-
-	-- exported
-	local function FixScroll(self)
-		local status = self.scrollStatus
-		local frame, child = self.scrollFrame, self.itemFrame
-		local height, viewheight = frame:GetHeight(), child:GetHeight()
-		local offset = status.offset or 0
-
-		if viewheight <= height then
-			self.slider:Hide()
-			self.slider:SetValue(0)
-			self:SetScroll(0)
-		else
-			self.slider:Show()
-			local value = min(max(offset / (viewheight - height) * 1000, 0), 1000)
-			self.slider:SetValue(value)
-			self:SetScroll(value)
-		end
-	end
+    local function Finite(value)
+        return type(value) == "number" and value == value and math.abs(value) < math.huge
+    end
+    local function ScrollRange(self)
+        local content, view = self.itemFrame:GetHeight(), self.scrollFrame:GetHeight()
+        if not Finite(content) or not Finite(view) then return 0 end
+        return max(0, content - view)
+    end
+    local function SetScroll(self, value)
+        local status = self.scrollStatus
+        local frame, child = self.scrollFrame, self.itemFrame
+        local range = ScrollRange(self)
+        value = Finite(value) and min(max(value, 0), 1000) or 0
+        if range == 0 then value = 0 end
+        local offset = floor(range * value / 1000 + 0.000001)
+        child:ClearAllPoints()
+        child:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, offset)
+        child:SetPoint("TOPRIGHT", frame, "TOPRIGHT", self.slider:IsShown() and -12 or 0, offset)
+        status.offset, status.scrollvalue = offset, value
+    end
+    local function MoveScroll(self, value)
+        if self.released or not Finite(value) or value == 0 then return end
+        local range = ScrollRange(self)
+        if range == 0 then self:FixScroll(); return end
+        local offset = self.scrollStatus.offset or 0
+        local nextValue = min(max((offset + (value < 0 and 45 or -45)) / range * 1000, 0), 1000)
+        self.slider:Show()
+        self.slider:SetValue(nextValue)
+        self:SetScroll(nextValue)
+    end
+    local function FixScroll(self)
+        if self.released then return end
+        local range = ScrollRange(self)
+        local offset = self.scrollStatus.offset
+        offset = Finite(offset) and offset or 0
+        if range == 0 then self.slider:Hide() else self.slider:Show() end
+        local value = range > 0 and min(max(offset / range * 1000, 0), 1000) or 0
+        self.slider:SetValue(value)
+        self:SetScroll(value)
+    end
 
 	-- exported, AceGUI callback
 	local function OnAcquire(self)
-		self.frame:SetParent(UIParent)
+        self.released = nil
+        self.frame:SetParent(UIParent)
         self.maxHeight = defaultMaxHeight
-        self.scrollStatus.offset = 0
-        self.scrollStatus.scrollvalue = 0
-		--self.itemFrame:SetToplevel(true)
-	end
+        self.hideOnLeave = nil
+        self.scrollStatus.offset, self.scrollStatus.scrollvalue = 0, 0
+        self.slider:Hide()
+        self.slider:SetValue(0)
+        self:SetScroll(0)
+    end
 
-	-- exported, AceGUI callback
-	local function OnRelease(self)
-		self:Clear()
+    -- exported, AceGUI callback
+    local function OnRelease(self)
+        self.released = true
+        self:Clear()
+        self.slider:Hide()
+        self.slider:SetValue(0)
+        self:SetScroll(0)
 		self.frame:ClearAllPoints()
 		self.frame:Hide()
 	end
@@ -342,7 +330,7 @@ end
 
 do
 	local widgetType = "Dropdown"
-	local widgetVersion = 42
+	local widgetVersion = 43
 
 	--[[ Static data ]]--
 
@@ -365,28 +353,35 @@ do
 		end
 	end
 
-	local function Dropdown_TogglePullout(this)
-		local self = this.obj
-		if self.disabled or not self.pullout then return end
-		if self.open then
-			self.open = nil
-			self.pullout:Close()
-			AceGUI:ClearFocus()
-		else
-			self.open = true
-			self.pullout:SetWidth(self.pulloutWidth or self.frame:GetWidth())
-			self.pullout:Open("TOPLEFT", self.frame, "BOTTOMLEFT", 0, self.label:IsShown() and -2 or 0)
-			AceGUI:SetFocus(self)
-		end
-	end
+	local function Active(self, generation, pullout)
+        return self and not self.released and not self.isQueuedForRelease and not self.disabled and self.pullout
+            and (generation == nil or self.generation == generation) and (pullout == nil or self.pullout == pullout)
+    end
+
+    local function Dropdown_TogglePullout(this)
+        local self = this.obj
+        if not Active(self) then return end
+        local generation, pullout = self.generation, self.pullout
+        if self.open then
+            self.open = nil
+            pullout:Close()
+            if Active(self, generation, pullout) and not self.open and AceGUI.FocusedWidget == self then AceGUI:ClearFocus() end
+        else
+            self.open = true
+            pullout:SetWidth(self.pulloutWidth or self.frame:GetWidth())
+            pullout:Open("TOPLEFT", self.frame, "BOTTOMLEFT", 0, self.label:IsShown() and -2 or 0)
+            if Active(self, generation, pullout) and self.open then AceGUI:SetFocus(self) end
+        end
+    end
 
 	local function OnPulloutOpen(this)
 		local self = this.userdata.obj
+        if not Active(self, nil, this) then return end
 		local value = self.value
 
 		if not self.multiselect then
 			for i, item in this:IterateItems() do
-				item:SetValue(item.userdata.value == value)
+				if item.SetValue then item:SetValue(item.userdata.value == value) end
 			end
 		end
 
@@ -396,8 +391,9 @@ do
 
 	local function OnPulloutClose(this)
 		local self = this.userdata.obj
+        if not self or self.pullout ~= this then return end
 		self.open = nil
-		self:Fire("OnClosed")
+        if not self.released and not self.isQueuedForRelease then self:Fire("OnClosed") end
 	end
 
 	local function ShowMultiText(self)
@@ -417,28 +413,30 @@ do
 	end
 
 	local function OnItemValueChanged(this, event, checked)
-		local self = this.userdata.obj
-
-		if self.multiselect then
-			self:Fire("OnValueChanged", this.userdata.value, checked)
-			ShowMultiText(self)
-		else
-			if checked then
-				self:SetValue(this.userdata.value)
-				self:Fire("OnValueChanged", this.userdata.value)
-			else
-				this:SetValue(true)
-			end
-			if self.open then
-				self.pullout:Close()
-			end
-		end
-	end
+        local self = this.userdata.obj
+        if not Active(self) or this.pullout ~= self.pullout or this.disabled then return end
+        local generation, pullout, value = self.generation, self.pullout, this.userdata.value
+        if self.multiselect then
+            self:Fire("OnValueChanged", value, checked)
+            if Active(self, generation, pullout) and self.multiselect then ShowMultiText(self) end
+        else
+            if checked then
+                self:SetValue(value)
+                self:Fire("OnValueChanged", value)
+            else
+                this:SetValue(true)
+            end
+            if Active(self, generation, pullout) and self.open then pullout:Close() end
+        end
+    end
 
 	--[[ Exported methods ]]--
 
 	-- exported, AceGUI callback
 	local function OnAcquire(self)
+        self.released = nil
+        self.generation = (self.generation or 0) + 1
+        self.list = {}
 		local pullout = AceGUI:Create("Dropdown-Pullout")
 		self.pullout = pullout
 		pullout.userdata.obj = self
@@ -456,6 +454,7 @@ do
 
 	-- exported, AceGUI callback
 	local function OnRelease(self)
+        self.released = true
 		if self.open then
 			self.pullout:Close()
 		end
@@ -489,6 +488,7 @@ do
 			self.label:SetTextColor(1,.82,0)
 			self.text:SetTextColor(1,1,1)
 		end
+        if disabled and self.open and self.pullout then self.pullout:Close() end
 	end
 
 	-- exported

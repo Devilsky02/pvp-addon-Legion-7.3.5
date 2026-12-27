@@ -1,4 +1,4 @@
-local Type, Version = "MultiLineEditBox", 33
+local Type, Version = "MultiLineEditBox", 34
 local AceGUI = OmniBarCompatLibStub and OmniBarCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -26,13 +26,18 @@ end
 function _G.OmniBarCompat_AceGUIMultiLineEditBoxInsertLink(text)
 	for i = 1, AceGUI:GetWidgetCount(Type) do
 		local editbox = _G[("OmniBarCompat_MultiLineEditBox%uEdit"):format(i)]
-		if editbox and editbox:IsVisible() and editbox:HasFocus() then
+		if editbox and editbox.obj and not editbox.obj.disabled and not editbox.obj.released and editbox:IsVisible() and editbox:HasFocus() then
 			editbox:Insert(text)
 			return true
 		end
 	end
 end
 
+
+local function Active(self, generation)
+    return self and not self.disabled and not self.released and not self.isQueuedForRelease
+        and (generation == nil or self.generation == generation)
+end
 
 local function Layout(self)
 	self:SetHeight(self.numlines * 14 + (self.disablebutton and 19 or 41) + self.labelHeight)
@@ -55,12 +60,15 @@ end
 --[[-----------------------------------------------------------------------------
 Scripts
 -------------------------------------------------------------------------------]]
-local function OnClick(self)                                                     -- Button
-	self = self.obj
-	self.editBox:ClearFocus()
-	if not self:Fire("OnEnterPressed", self.editBox:GetText()) then
-		self.button:Disable()
-	end
+local function OnClick(self)
+    self = self.obj
+    if not Active(self) or self.disablebutton then return end
+    local generation = self.generation
+    self.editBox:ClearFocus()
+    if not Active(self, generation) then return end
+    local value = self.editBox:GetText()
+    local cancel = self:Fire("OnEnterPressed", value)
+    if Active(self, generation) and not cancel and self.editBox:GetText() == value then self.button:Disable() end
 end
 
 local function OnCursorChanged(self, _, y, _, cursorHeight)                      -- EditBox
@@ -78,7 +86,7 @@ end
 
 local function OnEditFocusLost(self)                                             -- EditBox
 	self:HighlightText(0, 0)
-	self.obj:Fire("OnEditFocusLost")
+	if Active(self.obj) then self.obj:Fire("OnEditFocusLost") end
 end
 
 local function OnEnter(self)                                                     -- EditBox / ScrollFrame
@@ -97,45 +105,51 @@ local function OnLeave(self)                                                    
 	end
 end
 
-local function OnMouseUp(self)                                                   -- ScrollFrame
-	self = self.obj.editBox
-	self:SetFocus()
-	self:SetCursorPosition(self:GetNumLetters())
+local function OnMouseUp(self)
+    self = self.obj
+    if not Active(self) then return end
+    local generation = self.generation
+    local editBox = self.editBox
+    editBox:SetFocus()
+    if Active(self, generation) then editBox:SetCursorPosition(editBox:GetNumLetters()) end
 end
 
-local function OnReceiveDrag(self)                                               -- EditBox / ScrollFrame
-	local type, id, info, extra = GetCursorInfo()
-	if type == "spell" then
-		if C_Spell and C_Spell.GetSpellName then
-			info = C_Spell.GetSpellName(extra)
-		else
-			info = GetSpellInfo(id, info)
-		end
-	elseif type ~= "item" then
-		return
-	end
-	if type(info) ~= "string" then return end
-	ClearCursor()
-	self = self.obj
-	local editBox = self.editBox
-	if not editBox:HasFocus() then
-		editBox:SetFocus()
-		editBox:SetCursorPosition(editBox:GetNumLetters())
-	end
-	editBox:Insert(info)
-	self.button:Enable()
+local function OnReceiveDrag(self)
+    self = self.obj
+    if not Active(self) then return end
+    local cursorType, id, info, extra = GetCursorInfo()
+    if cursorType == "spell" then
+        local bookType = info
+        if type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" and extra then
+            info = C_Spell.GetSpellName(extra)
+        else
+            info = nil
+        end
+        if not info and type(GetSpellInfo) == "function" then info = GetSpellInfo(id, bookType) end
+    elseif cursorType ~= "item" then return end
+    if type(info) ~= "string" or info == "" then return end
+    local editBox, generation = self.editBox, self.generation
+    if not editBox:HasFocus() then
+        editBox:SetFocus()
+        if not Active(self, generation) then return end
+        editBox:SetCursorPosition(editBox:GetNumLetters())
+    end
+    ClearCursor()
+    editBox:Insert(info)
+    if Active(self, generation) then self.button:Enable() end
 end
 
 local function OnSizeChanged(self, width, height)                                -- ScrollFrame
 	self.obj.editBox:SetWidth(width)
 end
 
-local function OnTextChanged(self, userInput)                                    -- EditBox
-	if userInput then
-		self = self.obj
-		self:Fire("OnTextChanged", self.editBox:GetText())
-		self.button:Enable()
-	end
+local function OnTextChanged(self, userInput)
+    self = self.obj
+    if userInput and Active(self) then
+        local value, generation = self.editBox:GetText(), self.generation
+        self:Fire("OnTextChanged", value)
+        if Active(self, generation) and self.editBox:GetText() == value then self.button:Enable() end
+    end
 end
 
 local function OnTextSet(self)                                                   -- EditBox
@@ -159,13 +173,16 @@ local function OnScrollRangeChanged(self, xrange, yrange)
 end
 
 local function OnShowFocus(frame)
-	frame.obj.editBox:SetFocus()
 	frame:SetScript("OnShow", nil)
+    if Active(frame.obj) then frame.obj.editBox:SetFocus() end
 end
 
 local function OnEditFocusGained(frame)
-	AceGUI:SetFocus(frame.obj)
-	frame.obj:Fire("OnEditFocusGained")
+	local self = frame.obj
+    if not Active(self) then return end
+    local generation = self.generation
+    AceGUI:SetFocus(self)
+    if Active(self, generation) then self:Fire("OnEditFocusGained") end
 end
 
 --[[-----------------------------------------------------------------------------
@@ -173,23 +190,28 @@ Methods
 -------------------------------------------------------------------------------]]
 local methods = {
 	["OnAcquire"] = function(self)
+        self.released = nil
+        self.generation = (self.generation or 0) + 1
 		self.editBox:SetText("")
 		self:SetDisabled(false)
 		self:SetWidth(200)
 		self:DisableButton(false)
 		self:SetNumLines()
+        self:SetLabel(nil)
 		self.entered = nil
 		self:SetMaxLetters(0)
 	end,
 
 	["OnRelease"] = function(self)
+        self.released = true
 		self:ClearFocus()
 	end,
 
 	["SetDisabled"] = function(self, disabled)
-		local editBox = self.editBox
+		self.disabled = disabled
+        local editBox = self.editBox
 		if disabled then
-			editBox:ClearFocus()
+			self:ClearFocus()
 			editBox:EnableMouse(false)
 			editBox:SetTextColor(0.5, 0.5, 0.5)
 			self.label:SetTextColor(0.5, 0.5, 0.5)
@@ -253,6 +275,7 @@ local methods = {
 	end,
 
 	["SetFocus"] = function(self)
+        if not Active(self) then return end
 		self.editBox:SetFocus()
 		if not self.frame:IsShown() then
 			self.frame:SetScript("OnShow", OnShowFocus)

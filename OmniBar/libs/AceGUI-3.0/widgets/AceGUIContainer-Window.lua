@@ -17,7 +17,7 @@ local CreateFrame, UIParent = CreateFrame, UIParent
 ]]
 do
 	local Type = "Window"
-	local Version = 8
+	local Version = 9
 
 	local function frameOnShow(this)
 		this.obj:Fire("OnShow")
@@ -90,12 +90,14 @@ do
 	local function OnAcquire(self)
 		self.frame:SetParent(UIParent)
 		self.frame:SetFrameStrata("FULLSCREEN_DIALOG")
-		self:ApplyStatus()
+		self:SetTitle("")
+        self:ApplyStatus()
 		self:EnableResize(true)
 		self:Show()
 	end
 
 	local function OnRelease(self)
+		if self.frame.StopMovingOrSizing then self.frame:StopMovingOrSizing() end
 		self.status = nil
 		for k in pairs(self.localstatus) do
 			self.localstatus[k] = nil
@@ -112,9 +114,11 @@ do
 	local function ApplyStatus(self)
 		local status = self.status or self.localstatus
 		local frame = self.frame
-		self:SetWidth(status.width or 700)
-		self:SetHeight(status.height or 500)
-		if status.top and status.left then
+		local function finite(v) return type(v) == "number" and v == v and math.abs(v) < math.huge end
+        self:SetWidth(finite(status.width) and status.width > 0 and status.width or 700)
+        self:SetHeight(finite(status.height) and status.height > 0 and status.height or 500)
+		frame:ClearAllPoints()
+        if finite(status.top) and finite(status.left) then
 			frame:SetPoint("TOP",UIParent,"BOTTOM",0,status.top)
 			frame:SetPoint("LEFT",UIParent,"LEFT",status.left,0)
 		else

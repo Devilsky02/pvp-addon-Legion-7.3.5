@@ -105,7 +105,7 @@ function M:RunWhenCombatEnds(callback, key)
 
     if not wow.InCombatLockdown() then
         if key then combatEndKeyedCallbacks[key] = nil end
-        callback()
+        Invoke(callback)
         return
     end
 

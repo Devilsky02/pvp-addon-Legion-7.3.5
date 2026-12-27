@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 Checkbox Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "CheckBox", 29
+local Type, Version = "CheckBox", 30
 local AceGUI = OmniBarCompatLibStub and OmniBarCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -74,8 +74,8 @@ local function CheckBox_OnMouseUp(frame, button)
 			PlaySound(857) -- SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF
 		end
 
-		self:Fire("OnValueChanged", self.checked)
 		AlignImage(self)
+		self:Fire("OnValueChanged", self.checked)
 	end
 end
 
@@ -84,6 +84,7 @@ Methods
 -------------------------------------------------------------------------------]]
 local methods = {
 	["OnAcquire"] = function(self)
+        self:SetLabel("")
 		self:SetType()
 		self:SetValue(false)
 		self:SetTriState(nil)

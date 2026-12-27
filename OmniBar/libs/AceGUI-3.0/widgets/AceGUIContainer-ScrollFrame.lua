@@ -2,7 +2,7 @@
 ScrollFrame Container
 Plain container that scrolls its content and doesn't grow in height.
 -------------------------------------------------------------------------------]]
-local Type, Version = "ScrollFrame", 28
+local Type, Version = "ScrollFrame", 29
 local AceGUI = OmniBarCompatLibStub and OmniBarCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -29,13 +29,11 @@ local function ScrollFrame_OnMouseWheel(frame, value)
 end
 
 local function ScrollFrame_OnSizeChanged(frame)
-	if not frame.obj or not frame.obj.released then
-        frame:SetScript("OnUpdate", FixScrollOnUpdate)
-    end
+    if frame.obj and not frame.obj.released then frame:SetScript("OnUpdate", FixScrollOnUpdate) end
 end
 
 local function ScrollBar_OnScrollValueChanged(frame, value)
-	frame.obj:SetScroll(value)
+	if frame.obj and not frame.obj.released then frame.obj:SetScroll(value) end
 end
 
 --[[-----------------------------------------------------------------------------
@@ -54,6 +52,7 @@ end
 local methods = {
     ["OnAcquire"] = function(self)
         self.released = nil
+        self.generation = (self.generation or 0) + 1
         self:SetScroll(0)
         self.scrollbar:SetValue(0)
         self.scrollframe:SetScript("OnUpdate", FixScrollOnUpdate)
@@ -101,6 +100,7 @@ local methods = {
     ["FixScroll"] = function(self)
         if self.released or self.updateLock then return end
         self.updateLock = true
+        local generation = self.generation
         local status = self.status or self.localstatus
         local offset = Finite(status.offset) and status.offset or 0
         local range = ScrollRange(self)
@@ -117,7 +117,9 @@ local methods = {
             if self.content.original_width then
                 self.content.width = max(0, self.content.original_width - (show and 20 or 0))
             end
-            self:DoLayout()
+            local ok, err = pcall(self.DoLayout, self)
+            if not ok then self.updateLock = nil; error(err, 0) end
+            if self.released or self.generation ~= generation then return end
             range = ScrollRange(self)
         end
         local value = range >= 2 and min(max(offset / range * 1000, 0), 1000) or 0
@@ -129,7 +131,9 @@ local methods = {
     ["LayoutFinished"] = function(self, width, height)
         if self.released then return end
         self.content:SetHeight((height or 0) + 20)
+        local generation = self.generation
         self:FixScroll()
+        if self.released or self.generation ~= generation then return end
         self.scrollframe:SetScript("OnUpdate", FixScrollOnUpdate)
     end,
 

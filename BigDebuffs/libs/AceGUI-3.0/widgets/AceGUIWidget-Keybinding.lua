@@ -2,7 +2,7 @@
 Keybinding Widget
 Set Keybindings in the Config UI.
 -------------------------------------------------------------------------------]]
-local Type, Version = "Keybinding", 27
+local Type, Version = "Keybinding", 28
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -25,26 +25,34 @@ local function Control_OnLeave(frame)
 	frame.obj:Fire("OnLeave")
 end
 
+local function StopCapture(self)
+    self.waitingForKey = nil
+    self.button:EnableKeyboard(false)
+    self.button:EnableMouseWheel(false)
+    if self.button.EnableGamePadButton then self.button:EnableGamePadButton(false) end
+    self.button:UnlockHighlight()
+    self.msgframe:Hide()
+end
+
 local function Keybinding_OnClick(frame, button)
-	if button == "LeftButton" or button == "RightButton" then
-		local self = frame.obj
-		if self.waitingForKey then
-			frame:EnableKeyboard(false)
-			frame:EnableMouseWheel(false)
-			frame:EnableGamePadButton(false)
-			self.msgframe:Hide()
-			frame:UnlockHighlight()
-			self.waitingForKey = nil
-		else
-			frame:EnableKeyboard(true)
-			frame:EnableMouseWheel(true)
-			frame:EnableGamePadButton(true)
-			self.msgframe:Show()
-			frame:LockHighlight()
-			self.waitingForKey = true
-		end
-	end
-	AceGUI:ClearFocus()
+    local self = frame.obj
+    if self.disabled or AceGUI:IsReleasing(self) then return end
+    if button == "LeftButton" or button == "RightButton" then
+        if self.waitingForKey then
+            StopCapture(self)
+            if AceGUI.FocusedWidget == self then AceGUI:ClearFocus() end
+        else
+            local generation = self._legionGeneration
+            AceGUI:SetFocus(self)
+            if self._legionGeneration ~= generation or AceGUI:IsReleasing(self) or AceGUI.FocusedWidget ~= self then return end
+            self.waitingForKey = true
+            frame:EnableKeyboard(true)
+            frame:EnableMouseWheel(true)
+            if frame.EnableGamePadButton then frame:EnableGamePadButton(true) end
+            self.msgframe:Show()
+            frame:LockHighlight()
+        end
+    end
 end
 
 local ignoreKeys = {
@@ -55,7 +63,7 @@ local ignoreKeys = {
 }
 local function Keybinding_OnKeyDown(frame, key)
 	local self = frame.obj
-	if self.waitingForKey then
+	if self.waitingForKey and not self.disabled and not AceGUI:IsReleasing(self) then
 		local keyPressed = key
 		if keyPressed == "ESCAPE" then
 			keyPressed = ""
@@ -72,12 +80,8 @@ local function Keybinding_OnKeyDown(frame, key)
 			end
 		end
 
-		frame:EnableKeyboard(false)
-		frame:EnableMouseWheel(false)
-		frame:EnableGamePadButton(false)
-		self.msgframe:Hide()
-		frame:UnlockHighlight()
-		self.waitingForKey = nil
+        StopCapture(self)
+        if AceGUI.FocusedWidget == self then AceGUI:ClearFocus() end
 
 		if not self.disabled then
 			self:SetKey(keyPressed)
@@ -122,14 +126,17 @@ local methods = {
 		self:SetDisabled(false)
 		self.button:EnableKeyboard(false)
 		self.button:EnableMouseWheel(false)
-		self.button:EnableGamePadButton(false)
+		if self.button.EnableGamePadButton then self.button:EnableGamePadButton(false) end
 	end,
 
-	-- ["OnRelease"] = nil,
+	["OnRelease"] = StopCapture,
+    ["ClearFocus"] = StopCapture,
 
 	["SetDisabled"] = function(self, disabled)
 		self.disabled = disabled
 		if disabled then
+            StopCapture(self)
+            if AceGUI.FocusedWidget == self then AceGUI:ClearFocus() end
 			self.button:Disable()
 			self.label:SetTextColor(0.5,0.5,0.5)
 		else
@@ -199,12 +206,12 @@ local function Constructor()
 	button:SetScript("OnKeyDown", Keybinding_OnKeyDown)
 	button:SetScript("OnMouseDown", Keybinding_OnMouseDown)
 	button:SetScript("OnMouseWheel", Keybinding_OnMouseWheel)
-	button:SetScript("OnGamePadButtonDown", Keybinding_OnKeyDown)
+	if button.EnableGamePadButton then button:SetScript("OnGamePadButtonDown", Keybinding_OnKeyDown) end
 	button:SetPoint("BOTTOMLEFT")
 	button:SetPoint("BOTTOMRIGHT")
 	button:SetHeight(24)
 	button:EnableKeyboard(false)
-	button:EnableGamePadButton(false)
+	if button.EnableGamePadButton then button:EnableGamePadButton(false) end
 
 	local text = button:GetFontString()
 	text:SetPoint("LEFT", 7, 0)
@@ -244,6 +251,10 @@ local function Constructor()
 		widget[method] = func
 	end
 	button.obj = widget
+    frame:SetScript("OnHide", function()
+        StopCapture(widget)
+        if AceGUI.FocusedWidget == widget then AceGUI:ClearFocus() end
+    end)
 
 	return AceGUI:RegisterAsWidget(widget)
 end

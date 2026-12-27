@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 Checkbox Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "CheckBox", 28
+local Type, Version = "CheckBox", 29
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -52,7 +52,8 @@ local function Control_OnLeave(frame)
 	frame.obj:Fire("OnLeave")
 end
 
-local function CheckBox_OnMouseDown(frame)
+local function CheckBox_OnMouseDown(frame, button)
+    if button ~= "LeftButton" then return end
 	local self = frame.obj
 	if not self.disabled then
 		AlignImage(self, nil, true)
@@ -60,8 +61,10 @@ local function CheckBox_OnMouseDown(frame)
 	AceGUI:ClearFocus()
 end
 
-local function CheckBox_OnMouseUp(frame)
+local function CheckBox_OnMouseUp(frame, button)
+    if button ~= "LeftButton" then return end
 	local self = frame.obj
+    if MouseIsOver and not MouseIsOver(frame) then AlignImage(self); return end
 	if not self.disabled then
 		self:ToggleChecked()
 
@@ -71,8 +74,8 @@ local function CheckBox_OnMouseUp(frame)
 			PlaySound(857) -- SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF
 		end
 
-		self:Fire("OnValueChanged", self.checked)
 		AlignImage(self)
+		self:Fire("OnValueChanged", self.checked)
 	end
 end
 
@@ -81,6 +84,7 @@ Methods
 -------------------------------------------------------------------------------]]
 local methods = {
 	["OnAcquire"] = function(self)
+        self:SetLabel("")
 		self:SetType()
 		self:SetValue(false)
 		self:SetTriState(nil)

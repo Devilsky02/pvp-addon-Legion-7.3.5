@@ -101,15 +101,17 @@ local function OnUpdateVisible(frame)
 end
 
 local function OnCombatEnd()
+    if wow.InCombatLockdown() or addon.WoW.SortGroupActive() then return end
+    if capabilities.HasEditMode() and wow.EditModeManagerFrame and wow.EditModeManagerFrame.editModeActive then return end
     if not pendingHide then
         return
     end
 
     pendingHide = false
 
-    if hidePlayerActive then
-        ShowHide(false)
-    end
+    -- The profile/provider may have changed while combat blocked the runner.
+    -- Re-evaluate the current mode before modifying any frame.
+    M:Run()
 end
 
 local function EnsureHooks()
@@ -153,6 +155,7 @@ function M:Run()
 
     local show = mode ~= fsConfig.PlayerSortMode.Hidden
     hidePlayerActive = not show
+    pendingHide = false
     ShowHide(show)
 end
 

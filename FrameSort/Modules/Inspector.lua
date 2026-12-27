@@ -36,6 +36,7 @@ local needUpdate = true
 
 -- true if the loop is already scheduled to prevent double-scheduling
 local loopRunning = false
+local loopDue, loopGeneration = nil, 0
 
 -- true once Init() has successfully run
 local initialized = false
@@ -195,6 +196,8 @@ local function GetNextTarget()
     end
 
     -- now attempt to find someone we have stale information for
+    local retryAfter
+    local now = wow.GetTimePreciseSec()
     for _, unit in ipairs(units) do
         if not fsUnit:IsRaidTarget(unit) and not fsUnit:IsPet(unit) then
             local guid = wowEx.UnitGUIDSafe(unit)
@@ -208,11 +211,13 @@ local function GetNextTarget()
                 if
                     cacheEntry
                     and (not cacheEntry.SpecId or cacheEntry.SpecId == 0)
+                    and not wow.UnitIsUnit(unit, "player")
                     and wow.CanInspect(unit)
                     and wow.UnitIsConnected(unit)
-                    and (not cacheEntry.LastAttempt or (wow.GetTimePreciseSec() - cacheEntry.LastAttempt > cacheTimeout))
                 then
-                    return unit
+                    local remaining = cacheEntry.LastAttempt and (cacheTimeout - (now - cacheEntry.LastAttempt)) or 0
+                    if remaining <= 0 then return unit end
+                    retryAfter = math.min(retryAfter or remaining, remaining)
                 end
             else
                 fsLog:Warning("Unable to request spec information for unit '%s' because their GUID is a secret.", unit)
@@ -220,16 +225,16 @@ local function GetNextTarget()
         end
     end
 
-    return nil
+    return nil, retryAfter
 end
 
 local function InspectNext()
     if ATTActive() then return false end
-    local unit = GetNextTarget()
+    local unit, retryAfter = GetNextTarget()
 
     if not unit then
         requestedUnit, requestedGUID, currentInspectUnit, inspectStarted, isOurInspect = nil, nil, nil, nil, false
-        return false
+        return false, retryAfter
     end
 
     -- create a cache entry for this unit so we don't attempt this unit again in the next iteration
@@ -261,10 +266,19 @@ end
 
 local RunLoop -- luaconv: forward declaration for the mutually recursive loop below
 
-local function ScheduleLoop()
-    if not initialized or loopRunning then return end
-    loopRunning = true
-    fsScheduler:RunAfter(inspectInterval, RunLoop)
+local function ScheduleLoop(delay)
+    if not initialized then return end
+    delay = math.max(inspectInterval, delay or inspectInterval)
+    local due = wow.GetTimePreciseSec() + delay
+    if loopRunning and loopDue and loopDue <= due then return end
+    -- An external roster/spec event may advance a delayed retry. Older
+    -- timer callbacks become inert, rather than running a second loop.
+    loopRunning, loopDue = true, due
+    loopGeneration = loopGeneration + 1
+    local generation = loopGeneration
+    fsScheduler:RunAfter(delay, function()
+        if generation == loopGeneration then RunLoop() end
+    end)
 end
 
 local function InvalidateEntry(unit)
@@ -422,7 +436,7 @@ local function SpecFromTooltip(unit)
 end
 
 RunLoop = function()
-    loopRunning = false
+    loopRunning, loopDue = false, nil
 
     if ATTActive() then
         if RefreshSharedSpecs() then OnSpecInformationChanged() end
@@ -458,10 +472,16 @@ RunLoop = function()
         return
     end
 
-    needUpdate = InspectNext()
+    local retryAfter
+    needUpdate, retryAfter = InspectNext()
 
     if needUpdate or requestedUnit ~= nil then
         ScheduleLoop()
+    elseif retryAfter then
+        -- No currently eligible target, but an unresolved connected group
+        -- member will become eligible again when its retry window expires.
+        needUpdate = true
+        ScheduleLoop(retryAfter)
     end
 end
 

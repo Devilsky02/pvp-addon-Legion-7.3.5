@@ -10,7 +10,7 @@
 -- @class file
 -- @name AceConsole-3.0
 -- @release $Id: AceConsole-3.0.lua 1284 2022-09-25 09:15:30Z nevcairiel $
-local MAJOR,MINOR = "AceConsole-3.0", 7
+local MAJOR,MINOR = "AceConsole-3.0", 8
 
 local AceConsole, oldminor = sArenaLegionLibStub:NewLibrary(MAJOR, MINOR)
 
@@ -78,40 +78,72 @@ end
 -- @param command Chat command to be registered WITHOUT leading "/"
 -- @param func Function to call when the slash command is being used (funcref or methodname)
 -- @param persist if false, the command will be soft disabled/enabled when aceconsole is used as a mixin (default: true)
-function AceConsole:RegisterChatCommand( command, func, persist )
-	if type(command)~="string" then error([[Usage: AceConsole:RegisterChatCommand( "command", func[, persist ]): 'command' - expected a string]], 2) end
-
-	if persist==nil then persist=true end	-- I'd rather have my addon's "/addon enable" around if the author screws up. Having some extra slash regged when it shouldnt be isn't as destructive. True is a better default. /Mikk
-
-	local name = "ACECONSOLE_"..command:upper()
-
-	if type( func ) == "string" then
-		SlashCmdList[name] = function(input, editBox)
-			self[func](self, input, editBox)
-		end
-	else
-		SlashCmdList[name] = func
-	end
-	_G["SLASH_"..name.."1"] = "/"..command:lower()
-	AceConsole.commands[command] = name
-	-- non-persisting commands are registered for enabling disabling
-	if not persist then
-		if not AceConsole.weakcommands[self] then AceConsole.weakcommands[self] = {} end
-		AceConsole.weakcommands[self][command] = func
-	end
-	return true
+-- Legion moves SlashCmdList entries into a proxy table on import. Track the
+-- exact installed handler, not just the command name, across private registries.
+AceConsole.commandOwners = AceConsole.commandOwners or {}
+local function Proxy()
+    local mt = getmetatable(SlashCmdList)
+    return type(mt) == "table" and type(mt.__index) == "table" and mt.__index or nil
 end
 
---- Unregister a chatcommand
--- @param command Chat command to be unregistered WITHOUT leading "/"
-function AceConsole:UnregisterChatCommand( command )
-	local name = AceConsole.commands[command]
-	if name then
-		SlashCmdList[name] = nil
-		_G["SLASH_" .. name .. "1"] = nil
-		hash_SlashCmdList["/" .. command:upper()] = nil
-		AceConsole.commands[command] = nil
-	end
+function AceConsole:RegisterChatCommand(command, func, persist)
+    if type(command) ~= "string" then error("AceConsole:RegisterChatCommand: expected a string", 2) end
+    if type(func) ~= "string" and type(func) ~= "function" then error("AceConsole:RegisterChatCommand: expected a function or method name", 2) end
+    command = command:lower()
+    local name, alias = "ACECONSOLE_"..command:upper(), "/"..command:upper()
+    local old = SlashCmdList[name]
+    local proxy = Proxy()
+    local handler = function(input, editBox)
+        if type(func) == "string" then return self[func](self, input, editBox) end
+        return func(input, editBox)
+    end
+    -- Explicit registration retains AceConsole's last-registration-wins behavior.
+    -- Remove the old imported entry so it cannot reappear after unregistering.
+    if proxy then proxy[name] = nil end
+    if hash_SlashCmdList and hash_SlashCmdList[alias] == old then
+        hash_SlashCmdList[alias] = nil
+        if hash_ChatTypeInfoList and hash_ChatTypeInfoList[alias] == name then hash_ChatTypeInfoList[alias] = nil end
+    end
+    SlashCmdList[name] = handler
+    _G["SLASH_"..name.."1"] = "/"..command
+    local previous = AceConsole.commandOwners[command]
+    if previous and AceConsole.weakcommands[previous.owner] then
+        AceConsole.weakcommands[previous.owner][command] = nil
+    end
+    AceConsole.commandOwners[command] = {owner=self, handler=handler}
+    AceConsole.commands[command] = name
+    if persist == false then
+        AceConsole.weakcommands[self] = AceConsole.weakcommands[self] or {}
+        AceConsole.weakcommands[self][command] = func
+    end
+    return true
+end
+
+local function UnregisterOwned(self, command)
+    local name = AceConsole.commands[command]
+    local record = AceConsole.commandOwners[command]
+    if not name or not record or record.owner ~= self then return end
+    local handler, alias = record.handler, "/"..command:upper()
+    -- Another library (including a private copy) may have replaced our handler.
+    local owned = SlashCmdList[name] == handler
+    if owned then SlashCmdList[name] = nil end
+    local proxy = Proxy()
+    if proxy and proxy[name] == handler then proxy[name] = nil end
+    if owned and _G["SLASH_"..name.."1"] == "/"..command then _G["SLASH_"..name.."1"] = nil end
+    if hash_SlashCmdList and hash_SlashCmdList[alias] == handler then
+        hash_SlashCmdList[alias] = nil
+        if hash_ChatTypeInfoList and hash_ChatTypeInfoList[alias] == name then hash_ChatTypeInfoList[alias] = nil end
+    end
+    AceConsole.commands[command], AceConsole.commandOwners[command] = nil, nil
+end
+
+--- Unregister a chat command explicitly; it must not reappear on enable.
+function AceConsole:UnregisterChatCommand(command)
+    if type(command) ~= "string" then return end
+    command = command:lower()
+    local weak = AceConsole.weakcommands[self]
+    if weak then weak[command] = nil end
+    UnregisterOwned(self, command)
 end
 
 --- Get an iterator over all Chat Commands registered with AceConsole
@@ -225,20 +257,23 @@ function AceConsole:Embed( target )
 	return target
 end
 
-function AceConsole:OnEmbedEnable( target )
-	if AceConsole.weakcommands[target] then
-		for command, func in pairs( AceConsole.weakcommands[target] ) do
-			target:RegisterChatCommand( command, func, false, true ) -- nonpersisting and silent registry
-		end
-	end
+function AceConsole:OnEmbedEnable(target)
+    local weak = AceConsole.weakcommands[target]
+    if weak then
+        for command, func in pairs(weak) do
+            -- Re-enabling an older addon must not steal a currently active command.
+            if not SlashCmdList["ACECONSOLE_"..command:upper()] then
+                target:RegisterChatCommand(command, func, false)
+            end
+        end
+    end
 end
 
-function AceConsole:OnEmbedDisable( target )
-	if AceConsole.weakcommands[target] then
-		for command, func in pairs( AceConsole.weakcommands[target] ) do
-			target:UnregisterChatCommand( command ) -- TODO: this could potentially unregister a command from another application in case of command conflicts. Do we care?
-		end
-	end
+function AceConsole:OnEmbedDisable(target)
+    local weak = AceConsole.weakcommands[target]
+    if weak then
+        for command in pairs(weak) do UnregisterOwned(target, command) end
+    end
 end
 
 for addon in pairs(AceConsole.embeds) do
