@@ -178,7 +178,7 @@ kick(200.1,1001,"SPELL_INTERRUPT","mage","victim",2139,16)
 eq(B.units.victim.locks[16].expires,206.1)
 kick(200.2,1000,"SPELL_INTERRUPT","rogue","victim",1766,4)
 eq(B.units.victim.locks[4].expires,205)
-eq(#B.units.victim.interruptPackets,2)
+eq(#B.interruptPacketsByGUID.victim,2)
 kick(200.3,1002,"SPELL_INTERRUPT","rogue","victim",1766,4)
 eq(B.units.victim.locks[4].expires,205.3)
 -- Another target may receive its own packet with the same stamp.
@@ -205,9 +205,9 @@ eq(B.units.victim,nil)
 for i=1,40 do kick(210,2000+i,"SPELL_INTERRUPT","rogue","victim",1766,20) end
 eq(B.units.victim.locks[4].expires,215)
 eq(B.units.victim.locks[16].expires,215)
-eq(#B.units.victim.interruptPackets,32)
+eq(#B.interruptPacketsByGUID.victim,32)
 kick(212,3000,"SPELL_INTERRUPT","rogue","victim",1766,4)
-eq(#B.units.victim.interruptPackets,1)
+eq(#B.interruptPacketsByGUID.victim,1)
 print("PASS interrupted school isolation, exact interleaved packet deduplication, visibility, expiry and miss handling")
 
 -- Channel fallback needs a unique cast, interrupt and premature stop.
@@ -217,7 +217,7 @@ B.cleuRegistered=true
 guids.target="victim"
 local function startChannel(t)
     clock=t
-    B.units={};B.channelEvidence={};B.recentInterrupt={};queued={}
+    B.units={};B.channelEvidence={};B.recentInterrupt={};B.interruptPacketsByGUID={};queued={}
     B.FindInterruptUnit=function() return "target" end
     UnitChannelInfo=function() return "Channel","Rank","Display","Texture",t*1000,(t+3)*1000,false,false end
     B:ChannelStarted(nil,"target")

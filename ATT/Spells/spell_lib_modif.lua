@@ -521,8 +521,13 @@ local function profileKey(specID)
     if not name or not realm or not class then return nil end
     return class..":"..realm..":"..name..":"..tostring(specID)
 end
+-- The persisted scan table belongs to this addon instance, not the global namespace.
+function E:LegionBindScanDB(saved)
+    if type(saved.legionScan)~="table" then saved.legionScan={} end
+    self.legionScanDB=saved.legionScan
+end
 function E:LegionInvalidateArtifactSnapshot(specID)
-    local db=_G.ATTLegionScanDB
+    local db=self.legionScanDB
     local key=profileKey(specID)
     if key and type(db)=="table" and type(db.legionRankSnapshots)=="table" then
         db.legionRankSnapshots[key]=nil
@@ -553,6 +558,18 @@ function E:LegionReadArtifact(diagnostic, specID)
         complete=true,capturedAt=type(time)=="function" and time() or 0,
         source="opened_artifact_window",completeness="ranks_only_not_cooldown_effects"}
     local keep=not diagnostic and self.LegionArtifactTraitSpecs[specID]
+    -- GetPowers is documented as an array. A sparse/duplicate response cannot
+    -- establish a complete snapshot; do not overwrite a known-good cache.
+    local slots,highest,seen=0,0,{}
+    for k,powerID in pairs(powers) do
+        if not validID(k) or not validID(powerID) then capture.complete=false
+        else
+            slots=slots+1;highest=math.max(highest,k)
+            if seen[powerID] then capture.complete=false end
+            seen[powerID]=true
+        end
+    end
+    if slots~=highest then capture.complete=false end
     for _,powerID in ipairs(powers) do
         local success,a,b,c,d,e=pcall(api.GetPowerInfo,powerID)
         if success and validID(powerID) then
@@ -589,7 +606,7 @@ function E:LegionArtifactRankSnapshot(specID,capture)
     end
     if not equipped or not link or not key or not keep then return nil end
     if type(capture)~="table" then capture=self:LegionReadArtifact(false,specID) end
-    if type(capture)=="table" and capture.complete and type(capture.powers)=="table" and (capture.itemID==equipped or capture.altItemID==equipped) then
+    if type(capture)=="table" and capture.complete==true and validID(capture.powerCount) and type(capture.powers)=="table" and (capture.itemID==equipped or capture.altItemID==equipped) then
         local snapshot,consistent={},true
         for _,entry in pairs(capture.powers) do
             if type(entry)~="table" then consistent=false;break end
@@ -603,14 +620,15 @@ function E:LegionArtifactRankSnapshot(specID,capture)
             end
         end
         if consistent then
-            local db=_G.ATTLegionScanDB
-            if type(db)~="table" then db={};_G.ATTLegionScanDB=db end
-            if type(db.legionRankSnapshots)~="table" then db.legionRankSnapshots={} end
-            db.legionRankSnapshots[key]={schema=2,link=link,ranks=snapshot}
+            local db=self.legionScanDB
+            if type(db)=="table" then
+                if type(db.legionRankSnapshots)~="table" then db.legionRankSnapshots={} end
+                db.legionRankSnapshots[key]={schema=2,link=link,ranks=snapshot}
+            end
             return snapshot,"liveArtifactUI"
         end
     end
-    local db=_G.ATTLegionScanDB
+    local db=self.legionScanDB
     local cached=type(db)=="table" and type(db.legionRankSnapshots)=="table" and db.legionRankSnapshots[key]
     if type(cached)=="table" and cached.schema==2 and cached.link==link and type(cached.ranks)=="table" then
         -- Migrate the old cache in place; historical diagnostic scans stay intact.

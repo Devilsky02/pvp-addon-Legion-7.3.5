@@ -7,7 +7,7 @@ local OmniBarCompatLibStub = OmniBarCompatLibStub
 local gui = OmniBarCompatLibStub("AceGUI-3.0")
 local reg = OmniBarCompatLibStub("AceConfigRegistry-3.0")
 
-local MAJOR, MINOR = "AceConfigDialog-3.0", 95
+local MAJOR, MINOR = "AceConfigDialog-3.0", 97
 local AceConfigDialog, oldminor = OmniBarCompatLibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceConfigDialog then return end
@@ -972,9 +972,33 @@ local function MultiControlOnClosed(widget, event, ...)
 	end
 end
 
+-- Legion CloseSpecialWindows uses UISpecialFrames names via _G and returns
+-- whether any visible window was closed. Do not replace that Blizzard function.
+-- Keep one stable slot per pooled standalone widget; clear its global alias on
+-- close so reuse by a custom container cannot be closed through this slot.
+local function RegisterEscapeFrame(widget)
+    if type(UISpecialFrames) ~= "table" then return end
+    local name = widget.legionEscapeName
+    if not name then
+        repeat
+            AceConfigDialog.legionEscapeSerial = (AceConfigDialog.legionEscapeSerial or 0) + 1
+            name = "OmniBarCompat_AceConfigEscape" .. AceConfigDialog.legionEscapeSerial
+        until _G[name] == nil
+        widget.legionEscapeName = name
+    end
+    local registered = false
+    for _, value in pairs(UISpecialFrames) do
+        if value == name then registered = true; break end
+    end
+    if not registered then tinsert(UISpecialFrames, name) end
+    _G[name] = widget.frame
+end
+
 local function FrameOnClose(widget, event)
 	local appName = widget:GetUserData("appName")
 	AceConfigDialog.OpenFrames[appName] = nil
+    local name = widget.legionEscapeName
+    if name and _G[name] == widget.frame then _G[name] = nil end
 	gui:Release(widget)
 end
 
@@ -1662,7 +1686,7 @@ function AceConfigDialog:FeedGroup(appName,options,container,rootframe,path, isR
 	for i = 1, #path do
 		local v = path[i]
 		group = GetSubOption(group, v)
-		inline = inline or pickfirstset(v.dialogInline,v.guiInline,v.inline, false)
+		inline = inline or pickfirstset(group.dialogInline,group.guiInline,group.inline, false)
 		parenttype = grouptype
 		grouptype = group.childGroups
 	end
@@ -1704,7 +1728,7 @@ function AceConfigDialog:FeedGroup(appName,options,container,rootframe,path, isR
 		end
 	end
 
-	FeedOptions(appName,options,container,rootframe,path,group,nil)
+	FeedOptions(appName,options,container,rootframe,path,group,inline)
 
 	if scroll then
 		container:PerformLayout()
@@ -1810,7 +1834,6 @@ function AceConfigDialog:FeedGroup(appName,options,container,rootframe,path, isR
 	end
 end
 
-local old_CloseSpecialWindows
 
 
 local function RefreshOnUpdate(this)
@@ -1906,13 +1929,6 @@ end
 -- @param container An optional container frame to feed the options into
 -- @param ... The path to open after creating the options window (see `:SelectGroup` for details)
 function AceConfigDialog:Open(appName, container, ...)
-	if not old_CloseSpecialWindows then
-		old_CloseSpecialWindows = CloseSpecialWindows
-		CloseSpecialWindows = function()
-			local found = old_CloseSpecialWindows()
-			return self:CloseAll() or found
-		end
-	end
 	local app = reg:GetOptionsTable(appName)
 	if not app then
 		error(("%s isn't registed with AceConfigRegistry, unable to open config"):format(appName), 2)
@@ -1934,16 +1950,17 @@ function AceConfigDialog:Open(appName, container, ...)
 		tinsert(path, (select(n, ...)))
 	end
 
-	local option = options
-	if type(container) == "table" and container.type == "BlizOptionsGroup" and #path > 0 then
-		for i = 1, #path do
-			option = option.args and option.args[path[i]]
-			if not option then break end
-		end
-		if option then
-			name = format("%s - %s", name, GetOptionsMemberValue("name", option, options, path, appName))
-		end
-	end
+    local option = options
+    for i = 1, #path do
+        option = GetSubOption(option, path[i])
+        if not option or option.type ~= "group" then
+            del(path)
+            error("Invalid AceConfigDialog group path for " .. tostring(appName), 2)
+        end
+    end
+    if type(container) == "table" and container.type == "BlizOptionsGroup" and #path > 0 then
+        name = format("%s - %s", name, GetOptionsMemberValue("name", option, options, path, appName))
+    end
 
 	--if a container is given feed into that
 	if container then
@@ -1979,6 +1996,7 @@ function AceConfigDialog:Open(appName, container, ...)
 		f:SetTitle(name or "")
 		local status = AceConfigDialog:GetStatusTable(appName)
 		f:SetStatusTable(status)
+        RegisterEscapeFrame(f)
 	end
 
 	self:FeedGroup(appName,options,f,f,path,true)

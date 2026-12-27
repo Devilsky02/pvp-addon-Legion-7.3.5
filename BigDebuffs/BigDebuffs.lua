@@ -841,21 +841,11 @@ end
 
 function BigDebuffs:OnInitialize()
 
-	-- AceDB expects its top-level storage and profile entries to be tables.
-	if BigDebuffsDB ~= nil and type(BigDebuffsDB) ~= "table" then BigDebuffsDB = {} end
-	if type(BigDebuffsDB) == "table" then
-		if BigDebuffsDB.profiles ~= nil and type(BigDebuffsDB.profiles) ~= "table" then BigDebuffsDB.profiles = {} end
-		if BigDebuffsDB.profileKeys ~= nil and type(BigDebuffsDB.profileKeys) ~= "table" then BigDebuffsDB.profileKeys = {} end
-		for key, value in pairs(BigDebuffsDB.profiles or {}) do
-			if type(value) ~= "table" then BigDebuffsDB.profiles[key] = {} else value.transferred = nil end
-		end
-		for key, value in pairs(BigDebuffsDB.profileKeys or {}) do
-			if type(value) ~= "string" then BigDebuffsDB.profileKeys[key] = nil end
-		end
-	end
-	-- Discard the obsolete diagnostic flag without touching user profiles.
-	if type(BigDebuffsDB) == "table" then BigDebuffsDB.bdDiagnosticMode = nil end
+	-- Let AceDB preserve malformed saved sections before repairing them.
 	self.db = UwowCompatLibStub("AceDB-3.0"):New("BigDebuffsDB", defaults, true)
+	local storage = self.db.sv
+	storage.bdDiagnosticMode = nil
+	for _, profile in pairs(storage.profiles or {}) do profile.transferred = nil end
 	self:NormalizeProfile()
 
 
@@ -1415,7 +1405,7 @@ local function ClearCombatState(self)
     wipe(totemAuraSources)
     self.bdTotemRefresh = nil
     wipe(self.units)
-    self.channelEvidence, self.recentInterrupt = {}, {}
+    self.channelEvidence, self.recentInterrupt, self.interruptPacketsByGUID = {}, {}, {}
     self.pendingAuraGUIDs = nil
     if self.interruptDriver then
         self.interruptDriver.nextExpiry, self.interruptDriver.elapsed = nil, 0
@@ -1865,6 +1855,7 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
             self.units[destGUID] = nil
             if self.channelEvidence then self.channelEvidence[destGUID] = nil end
             if self.recentInterrupt then self.recentInterrupt[destGUID] = nil end
+            if self.interruptPacketsByGUID then self.interruptPacketsByGUID[destGUID] = nil end
             self:UpdateGUID(destGUID)
             if not next(self.units) and self.interruptDriver then self.interruptDriver:Hide() end
         end
@@ -1900,18 +1891,45 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     end
     if event ~= "SPELL_INTERRUPT" then return end
     self.recentInterrupt = self.recentInterrupt or {}
-    for guid, at in pairs(self.recentInterrupt) do if now-at > 2 then self.recentInterrupt[guid] = nil end end
+    self.interruptPacketsByGUID = self.interruptPacketsByGUID or {}
+    local history = self.interruptPacketsByGUID
+    -- Reject exact duplicates before walking the entire history. The same
+    -- per-target one-second window applies, including the exact boundary.
+    local eventKey, packets
+    if AuraTime(timestamp) then
+        local packetID = sourceGUID and (interruptPacketAliases[rawSpellId] or rawSpellId) or rawSpellId
+        eventKey = tostring(sourceGUID)..":"..packetID..":"..tostring(extraSchool)
+        packets = history[destGUID]
+        if packets then
+            for i = #packets, 1, -1 do
+                local packet = packets[i]
+                if now-packet.at <= 1 and packet.stamp == timestamp and packet.key == eventKey then return end
+            end
+        end
+    end
+    local count, oldestGUID, oldestAt = 0
+    for guid, at in pairs(self.recentInterrupt) do
+        if now-at > 2 then
+            self.recentInterrupt[guid], history[guid] = nil, nil
+        elseif history[guid] then
+            count = count + 1
+            if not oldestAt or at < oldestAt then oldestGUID, oldestAt = guid, at end
+        end
+    end
     local data = self.units[destGUID]
-    local packetID = sourceGUID and (interruptPacketAliases[rawSpellId] or rawSpellId) or rawSpellId
-    local eventKey = tostring(sourceGUID)..":"..packetID..":"..tostring(extraSchool)
-    -- Exact CLEU packets may recur after another school was interrupted.
-    -- Keep a bounded history on the existing per-target lockout record.
-    local packets = data and data.interruptPackets or {}
-    if type(timestamp) == "number" then
+    -- Keep packet identity independent of the visible lockout lifetime. A
+    -- shortened interrupt may expire before the one-second dedup window.
+    -- Publish history before TrackInterrupt invokes the render callbacks.
+    if eventKey then
+        packets = history[destGUID]
+        if not packets then
+            -- Bound idle retention without a permanent cleanup timer.
+            if count >= 256 and oldestGUID then history[oldestGUID] = nil end
+            packets = {}; history[destGUID] = packets
+        end
         for i = #packets, 1, -1 do
             local packet = packets[i]
-            if now-packet.at > 1 then table.remove(packets, i)
-            elseif packet.stamp == timestamp and packet.key == eventKey then return end
+            if now-packet.at > 1 then table.remove(packets, i) end
         end
         if #packets >= 32 then table.remove(packets, 1) end
         packets[#packets+1] = {stamp=timestamp, key=eventKey, at=now}
@@ -1923,7 +1941,6 @@ function BigDebuffs:COMBAT_LOG_EVENT_UNFILTERED(_, timestamp, event, ...)
     end
     -- Even an unrepresented target retains its confirmed lockout by GUID.
     self:TrackInterrupt(destGUID, spellId, InterruptDuration(self:FindInterruptUnit(destGUID), spell.duration), extraSchool)
-    if self.units[destGUID] and type(timestamp) == "number" then self.units[destGUID].interruptPackets = packets end
 end
 
 function BigDebuffs:UNIT_AURA_ALL_UNITS(fromSort)
@@ -2574,7 +2591,8 @@ function BigDebuffs:UNIT_AURA(unit)
             return
         end
         self:UpdateAuraIcon(unit, frame, self.db.profile.unitFrames, function(addon, id)
-            if shared and mode == "auto" and owner:IsPortraitControlSpell(id) then return end
+            -- No active sArena control owns this portrait here. Allow the
+            -- normal BigDebuffs fallback (including confirmed channel lockouts).
             return addon:GetAuraPriority(id, true)
         end)
     else
@@ -3019,6 +3037,7 @@ function BigDebuffs:NameplateFactionChanged(_, unit)
 	if self.nameplateTokens[unit] then self:NAME_PLATE_UNIT_ADDED(nil, unit) end
 end
 function BigDebuffs:ClearPlateRetries()
+    self.plateRetryGeneration = (self.plateRetryGeneration or 0) + 1
 	if self.plateRetries then wipe(self.plateRetries) end
 	if self.plateRetryDriver then self.plateRetryDriver:Hide() end
 end
@@ -3042,14 +3061,34 @@ function BigDebuffs:QueuePlateRetry(unit, remaining)
 			if f.elapsed < 0.25 then return end
 			f.elapsed = 0
 			if not self.active then self:ClearPlateRetries() return end
-			for token, attempts in pairs(self.plateRetries) do
-				-- The key is left in the table during the attempt (safe iteration).
-				if not self.nameplateTokens[token] then self:CancelPlateRetry(token)
-				else
-					self:NAME_PLATE_UNIT_ADDED(nil, token, attempts - 1)
-				end
-			end
-			if not next(self.plateRetries) then f:Hide() end
+            -- Snapshot keys: the native update can cancel or enqueue another retry.
+            local batch, generation = {}, self.plateRetryGeneration
+            for token, attempts in pairs(self.plateRetries) do batch[#batch+1] = {token, attempts} end
+            for _, item in ipairs(batch) do
+                if not self.active or self.plateRetryGeneration ~= generation then break end
+                local token, attempts = item[1], item[2]
+                if self.plateRetries[token] == attempts then
+                    if not self.nameplateTokens[token] or attempts <= 0 then self:CancelPlateRetry(token)
+                    else
+                        local remaining = attempts - 1
+                        self.plateRetries[token] = remaining
+                        local ok, err = pcall(self.NAME_PLATE_UNIT_ADDED, self, nil, token, remaining)
+                        if not ok then
+                            -- A failed native update still spends its attempt. Respect cancellation/reset.
+                            if self.active and self.plateRetryGeneration == generation and self.nameplateTokens[token] then
+                                if self.plateRetries[token] == remaining or self.plateRetries[token] == nil then
+                                    if remaining > 0 then self.plateRetries[token] = remaining else self:CancelPlateRetry(token) end
+                                end
+                            end
+                            if type(geterrorhandler) == "function" then
+                                local got, handler = pcall(geterrorhandler)
+                                if got and type(handler) == "function" then pcall(handler, err) end
+                            end
+                        end
+                    end
+                end
+            end
+			if self.active and next(self.plateRetries) then f:Show() else f:Hide() end
 		end)
 	end
 	self.plateRetryDriver:Show()

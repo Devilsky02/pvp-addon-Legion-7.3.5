@@ -194,8 +194,9 @@ GetInventoryItemID=function(unit,slot) if slot==16 then return weapon end end
 GetInventoryItemLink=function(unit,slot) if slot==16 then return link end end
 UnitName=function() return "Tester","Realm" end
 UnitClass=function() return "Demon Hunter","DEMONHUNTER" end
-ATTLegionScanDB={legionRankSnapshots={}}
-local capture={complete=true,itemID=127829,powers={{spellID=201468,rank=1,bonusRanks=0}}}
+local saved={legionScan={legionRankSnapshots={}}}
+A:LegionBindScanDB(saved)
+local capture={complete=true,powerCount=1,itemID=127829,powers={{spellID=201468,rank=1,bonusRanks=0}}}
 local ranks,status=A:LegionArtifactRankSnapshot(577,capture)
 assert(status=="liveArtifactUI" and ranks[201468].base==1)
 local cached=A:LegionArtifactRankSnapshot(577)
@@ -203,7 +204,7 @@ assert(cached and cached[201468].total==1)
 weapon=999999;link=nil
 local rejected,reason=A:LegionArtifactRankSnapshot(577)
 assert(reason=="noMatchingArtifact" and next(rejected)==nil)
-assert(next(ATTLegionScanDB.legionRankSnapshots)==nil)
+assert(next(saved.legionScan.legionRankSnapshots)==nil)
 
 -- Exercise the real talent reader with a stale spellbook passive.
 local a=assert(source:find("function A.readTalents(m,remote)",1,true))

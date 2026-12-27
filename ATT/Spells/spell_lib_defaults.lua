@@ -591,6 +591,17 @@ function A.say(s) print('|cff33ff99ATT|r: '..tostring(s)) end
 function A.num(x,lo,hi) return type(x)=='number' and x==x and x>=lo and x<=hi end
 function A.truth(x) return x==true or x==1 end
 function A.call(fn,...) if type(fn)=='function' then local ok,a,b,c,d,e,f,g,h,i,j,k,l=pcall(fn,...); if ok then return a,b,c,d,e,f,g,h,i,j,k,l end end end
+-- Keep finite local precision; the v2 wire format accepts only integers 0..500.
+local function finiteHaste(v) return type(v)=='number' and v==v and v>-math.huge and v<math.huge end
+function A.readLocalHaste(previous)
+ local v=A.call(UnitSpellHaste,'player')
+ if not finiteHaste(v) then v=A.call(GetHaste) end
+ if not finiteHaste(v) then v=previous end
+ return finiteHaste(v) and math.max(0,v) or 0
+end
+function A.hastePacket(v)
+ return finiteHaste(v) and math.floor(math.min(500,math.max(0,v))) or 0
+end
 function A.known(id,pet)
  if pet then return A.truth(A.call(IsSpellKnown,id,true)) end
  return A.truth(A.call(IsPlayerSpell,id)) or A.truth(A.call(IsSpellKnown,id))

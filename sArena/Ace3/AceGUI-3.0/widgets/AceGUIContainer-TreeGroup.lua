@@ -2,7 +2,7 @@
 TreeGroup Container
 Container that uses a tree control to switch between groups.
 -------------------------------------------------------------------------------]]
-local Type, Version = "TreeGroup", 50
+local Type, Version = "TreeGroup", 51
 local AceGUI = sArenaLegionLibStub and sArenaLegionLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -179,15 +179,23 @@ local function Expand_OnClick(frame)
 end
 
 local function Button_OnClick(frame)
-	local self = frame.obj
-	self:Fire("OnClick", frame.uniquevalue, frame.selected)
-	if not frame.selected then
-		self:SetSelected(frame.uniquevalue)
-		frame.selected = true
-		frame:LockHighlight()
-		self:RefreshTree()
-	end
-	AceGUI:ClearFocus()
+    local self = frame.obj
+    if AceGUI:IsReleasing(self) or not self.tree or not frame:IsShown() then return end
+    local generation, tree, value = self._legionGeneration, self.tree, frame.uniquevalue
+    local function current()
+        return self._legionGeneration == generation and not AceGUI:IsReleasing(self)
+            and self.tree == tree and frame.uniquevalue == value
+    end
+    self:Fire("OnClick", value, frame.selected)
+    if not current() then return end
+    if not frame.selected then
+        self:SetSelected(value)
+        if not current() then return end
+        frame.selected = true
+        frame:LockHighlight()
+        self:RefreshTree()
+    end
+    if current() then AceGUI:ClearFocus() end
 end
 
 local function Button_OnDoubleClick(button)
@@ -293,10 +301,24 @@ local methods = {
 		self.frame:SetScript("OnUpdate", FirstFrameUpdate)
 	end,
 
-	["OnRelease"] = function(self)
-		self.status = nil
-		self.tree = nil
-		self.frame:SetScript("OnUpdate", nil)
+    ["OnRelease"] = function(self)
+        self.status = nil
+        self.tree = nil
+        self.filter = nil
+        self.frame:SetScript("OnUpdate", nil)
+        self.treeframe:SetScript("OnUpdate", nil)
+        self.noupdate = true
+        for _, button in ipairs(self.buttons) do
+            button:Hide()
+            button.uniquevalue = nil
+            button.selected = nil
+        end
+        while self.lines[1] do
+            local line = tremove(self.lines)
+            for k in pairs(line) do line[k] = nil end
+            del(line)
+        end
+        self.noupdate = nil
 		for k, v in pairs(self.localstatus) do
 			if k == "groups" then
 				for k2 in pairs(v) do
@@ -395,7 +417,10 @@ local methods = {
 			del(t)
 		end
 
-		if not self.tree then return end
+		if not self.tree then
+            for _, button in ipairs(buttons) do button:Hide(); button.uniquevalue = nil; button.selected = nil end
+            return
+        end
 		--Build the list of visible entries from the tree and status tables
 		local status = self.status or self.localstatus
 		local groupstatus = status.groups
@@ -518,8 +543,9 @@ local methods = {
 			groups[tconcat(path, "\001", 1, i)] = true
 		end
 		status.selected = uniquevalue
-		self:RefreshTree(true)
-		self:Fire("OnGroupSelected", uniquevalue)
+		local generation = self._legionGeneration
+        self:RefreshTree(true)
+        if self._legionGeneration == generation and not AceGUI:IsReleasing(self) then self:Fire("OnGroupSelected", uniquevalue) end
 	end,
 
 	["SelectByPath"] = function(self, ...)

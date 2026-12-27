@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 EditBox Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "EditBox", 30
+local Type, Version = "EditBox", 31
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -29,11 +29,16 @@ end
 function _G.UwowCompat_AceGUIEditBoxInsertLink(text)
 	for i = 1, AceGUI:GetWidgetCount(Type) do
 		local editbox = _G["UwowCompat_AceGUI-3.0EditBox"..i]
-		if editbox and editbox:IsVisible() and editbox:HasFocus() then
+		if editbox and editbox.obj and not editbox.obj.disabled and not editbox.obj.released and editbox:IsVisible() and editbox:HasFocus() then
 			editbox:Insert(text)
 			return true
 		end
 	end
+end
+
+local function Active(self, generation)
+    return self and not self.disabled and not self.released and not self.isQueuedForRelease
+        and (generation == nil or self.generation == generation)
 end
 
 local function ShowButton(self)
@@ -60,8 +65,8 @@ local function Control_OnLeave(frame)
 end
 
 local function Frame_OnShowFocus(frame)
-	frame.obj.editbox:SetFocus()
-	frame:SetScript("OnShow", nil)
+    frame:SetScript("OnShow", nil)
+    if Active(frame.obj) then frame.obj.editbox:SetFocus() end
 end
 
 local function EditBox_OnEscapePressed(frame)
@@ -69,59 +74,65 @@ local function EditBox_OnEscapePressed(frame)
 end
 
 local function EditBox_OnEnterPressed(frame)
-	local self = frame.obj
-    if not self or self.disabled then return end
-	local value = frame:GetText()
-	local cancel = self:Fire("OnEnterPressed", value)
-	if not cancel then
-		PlaySound(856) -- SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
-		HideButton(self)
-	end
+    local self = frame.obj
+    if not Active(self) then return end
+    local generation, value = self.generation, frame:GetText()
+    local cancel = self:Fire("OnEnterPressed", value)
+    if Active(self, generation) and not cancel and frame:GetText() == value then
+        PlaySound(856)
+        HideButton(self)
+    end
 end
 
 local function EditBox_OnReceiveDrag(frame)
-	local self = frame.obj
-    if not self or self.disabled then return end
-	local cursorType, id, info, extra = GetCursorInfo()
-	local name
-	if cursorType == "item" then
-		name = info
-	elseif cursorType == "spell" then
-		if type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" and extra then
-			name = C_Spell.GetSpellName(extra)
-		end
+    local self = frame.obj
+    if not Active(self) then return end
+    local cursorType, id, info, extra = GetCursorInfo()
+    local name
+    if cursorType == "item" then
+        name = info
+    elseif cursorType == "spell" then
+        if type(C_Spell) == "table" and type(C_Spell.GetSpellName) == "function" and extra then
+            name = C_Spell.GetSpellName(extra)
+        end
         if not name and type(GetSpellInfo) == "function" then name = GetSpellInfo(id, info) end
-	elseif cursorType == "macro" then
-		name = GetMacroInfo(id)
-	end
-	if name then
-		self:SetText(name)
-		self:Fire("OnEnterPressed", name)
-		ClearCursor()
-		HideButton(self)
-		AceGUI:ClearFocus()
-	end
+    elseif cursorType == "macro" then
+        name = GetMacroInfo(id)
+    end
+    if not name then return end
+    local generation = self.generation
+    self:SetText(name)
+    ClearCursor()
+    local cancel = self:Fire("OnEnterPressed", name)
+    if Active(self, generation) and not cancel then
+        HideButton(self)
+        if AceGUI.FocusedWidget == self then AceGUI:ClearFocus() else self:ClearFocus() end
+    end
 end
 
 local function EditBox_OnTextChanged(frame)
-	local self = frame.obj
-	local value = frame:GetText()
-	if tostring(value) ~= tostring(self.lasttext) then
-		self.lasttext = value
-        if self.disabled then return end
-		self:Fire("OnTextChanged", value)
-        if self.lasttext == value and frame:GetText() == value then ShowButton(self) end
-	end
+    local self = frame.obj
+    local value = frame:GetText()
+    if tostring(value) ~= tostring(self.lasttext) then
+        self.lasttext = value
+        if not Active(self) then return end
+        local generation = self.generation
+        self:Fire("OnTextChanged", value)
+        if Active(self, generation) and self.lasttext == value and frame:GetText() == value then ShowButton(self) end
+    end
 end
 
 local function EditBox_OnFocusGained(frame)
-	AceGUI:SetFocus(frame.obj)
+	if Active(frame.obj) then AceGUI:SetFocus(frame.obj) end
 end
 
 local function Button_OnClick(frame)
-	local editbox = frame.obj.editbox
-	editbox:ClearFocus()
-	EditBox_OnEnterPressed(editbox)
+	local self = frame.obj
+    if not Active(self) then return end
+    local generation = self.generation
+    local editbox = self.editbox
+    editbox:ClearFocus()
+    if Active(self, generation) then EditBox_OnEnterPressed(editbox) end
 end
 
 --[[-----------------------------------------------------------------------------
@@ -129,6 +140,8 @@ Methods
 -------------------------------------------------------------------------------]]
 local methods = {
 	["OnAcquire"] = function(self)
+        self.released = nil
+        self.generation = (self.generation or 0) + 1
 		-- height is controlled by SetLabel
 		self:SetWidth(200)
 		self:SetDisabled(false)
@@ -139,6 +152,7 @@ local methods = {
 	end,
 
 	["OnRelease"] = function(self)
+        self.released = true
 		self:ClearFocus()
 	end,
 
@@ -146,7 +160,7 @@ local methods = {
 		self.disabled = disabled
 		if disabled then
 			self.editbox:EnableMouse(false)
-			self.editbox:ClearFocus()
+			self:ClearFocus()
 			self.editbox:SetTextColor(0.5,0.5,0.5)
 			self.label:SetTextColor(0.5,0.5,0.5)
 		else
@@ -200,6 +214,7 @@ local methods = {
 	end,
 
 	["SetFocus"] = function(self)
+        if not Active(self) then return end
 		self.editbox:SetFocus()
 		if not self.frame:IsShown() then
 			self.frame:SetScript("OnShow", Frame_OnShowFocus)

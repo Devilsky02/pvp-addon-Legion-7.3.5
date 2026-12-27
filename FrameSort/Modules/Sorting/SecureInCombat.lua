@@ -233,7 +233,10 @@ local SortSnapshot = [=[
                 if node.Next>n then
                     visits[anchor]=2; stack[#stack]=nil
                 else
-                    local _,nextAnchor=anchor:GetPoint(node.Next)
+                    local point,nextAnchor=anchor:GetPoint(node.Next)
+                    -- Legion returns no values when the relative frame cannot
+                    -- be mapped to a restricted handle. This is not $screen.
+                    if not point then return false end
                     node.Next=node.Next+1; edges=edges+1
                     if edges>256 then return false end
                     if nextAnchor then

@@ -45,6 +45,11 @@ function E:Get(bar,guid,now,name)
         self:Prune(bar,now,bar.enemyCount>=LIMIT)
         s={guid=guid,seen=now,name=name,mode=Mode(bar.zone),zoneMode=Mode(bar.zone),deathIndex=bar.enemyDeathTargets,spells={},observed={},talents={},artifacts={},replacements={},auras={},pvpAuras={},corrections=0}
         bar.enemyState[guid]=s; bar.enemyCount=bar.enemyCount+1
+    else
+        -- Existing GUIDs also drive periodic expiry, e.g. repeated death-reset casts
+        -- on new targets by the same opponent. Refresh this owner before pruning.
+        s.seen=now
+        self:Prune(bar,now,false)
     end
     s.seen=now; if name then s.name=name end
     return s
@@ -60,12 +65,16 @@ function E:Advance(c,now)
     end
     return c
 end
+local function Manual(id)
+    local r=addon.cooldowns[id]; local db=OmniBarDB and OmniBarDB.cooldowns
+    return r and (r.custom or (db and (db[id]~=nil or r.parent and db[r.parent]~=nil)))
+end
 local function SetVariant(c,id,spec,state,now)
     if c.sharedOnly then c.spec=spec; return true end
     local d=addon:GetDuration(id,spec); if not Positive(d) then return end
     if state then
         for aura,changes in pairs(R.durationEvidence) do
-            if changes[c.key] and E:HasAura(state,aura,now) and not (OmniBarDB and OmniBarDB.cooldowns and OmniBarDB.cooldowns[id]) then
+            if changes[c.key] and E:HasAura(state,aura,now) and not Manual(id) then
                 d=math.max(1,d-changes[c.key])
             end
         end
@@ -74,7 +83,7 @@ local function SetVariant(c,id,spec,state,now)
     if not Positive(max) then max=1 end
     if state then
         for talent,changes in pairs(R.chargeTalents) do
-            if changes[c.key] and E:HasAura(state,talent,now) then max=math.max(max,changes[c.key]) end
+            if changes[c.key] and E:HasAura(state,talent,now) and not Manual(id) then max=math.max(max,changes[c.key]) end
         end
     end
     if c.finish and c.duration then c.finish=c.finish+d-c.duration end
@@ -90,6 +99,8 @@ function E:SetSpec(s,spec,now)
         -- Keep each observed cooldown record's cast ID, but discard the ready-slot hint.
         s.replacements={}; s.pvpObserved=nil
         s.guardian=nil; s.vulnerable=nil; s.solarPending=nil
+        s.effectPackets=nil; s.damagePackets=nil; s.healPackets=nil
+        s.lastEffectStamp=nil; s.phoenixAt=nil; s.iceAt=nil
     end
     s.spec=spec
     for _,c in pairs(s.spells) do

@@ -12,8 +12,8 @@ function addon:InitDB()
     local candidate = original
     if type(original) ~= "table" then
         candidate = wow.CopyTable(defaults)
-    elseif type(original.Options) ~= "table" or original.Options.Version ~= defaults.Options.Version then
-        -- Legacy migrations are destructive. Upgrade a copy so failure retains the original.
+    else
+        -- Validate and migrate a copy; retain the original on failure.
         candidate = wow.CopyTable(original)
     end
     local ok, success = pcall(addon.Configuration.Upgrader.UpgradeDb, addon.Configuration.Upgrader, candidate)

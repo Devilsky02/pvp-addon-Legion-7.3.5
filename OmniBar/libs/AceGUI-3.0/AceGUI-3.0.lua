@@ -25,7 +25,7 @@
 -- @class file
 -- @name AceGUI-3.0
 -- @release $Id: AceGUI-3.0.lua 1288 2022-09-25 14:19:00Z funkehdude $
-local ACEGUI_MAJOR, ACEGUI_MINOR = "AceGUI-3.0", 44 -- Legion suite adaptation
+local ACEGUI_MAJOR, ACEGUI_MINOR = "AceGUI-3.0", 47 -- Legion suite adaptation
 local AceGUI, oldminor = OmniBarCompatLibStub:NewLibrary(ACEGUI_MAJOR, ACEGUI_MINOR)
 
 if not AceGUI then return end -- No upgrade needed
@@ -126,6 +126,21 @@ do
 end
 
 
+-- Track the current ownership of pooled objects, not just their table identity.
+local function isInactive(widget)
+    local pool = AceGUI.objPools[widget.type]
+    return widget.isQueuedForRelease or widget._legionDiscarded or (pool and pool[widget])
+end
+
+local function detachChild(widget)
+    local parent = widget.parent
+    if parent and parent.children then
+        for i = #parent.children, 1, -1 do
+            if parent.children[i] == widget then table.remove(parent.children, i) end
+        end
+    end
+end
+
 -------------------
 -- API Functions --
 -------------------
@@ -154,14 +169,30 @@ function AceGUI:Create(widgetType)
 			widget.Release = nil
 		end
 
-		if widget.OnAcquire then
-			widget:OnAcquire()
-		else
-			error(("Widget type %s doesn't supply an OnAcquire Function"):format(widgetType))
-		end
-		-- Set the default Layout ("List")
-		safecall(widget.SetLayout, widget, "List")
-		safecall(widget.ResumeLayout, widget)
+        widget._legionGeneration = (widget._legionGeneration or 0) + 1
+        local generation = widget._legionGeneration
+        local ok, err = pcall(function()
+            if not widget.OnAcquire then error("Widget does not supply an OnAcquire function") end
+            widget:OnAcquire()
+            if widget._legionGeneration ~= generation or self:IsReleasing(widget) then
+                error("Widget released during OnAcquire")
+            end
+            if widget.SetLayout then widget:SetLayout("List") end
+            if widget.ResumeLayout then widget:ResumeLayout() end
+            if widget._legionGeneration ~= generation or self:IsReleasing(widget) then
+                error("Widget released during initialization")
+            end
+        end)
+        if not ok then
+            -- Never release a new owner of a recycled widget.
+            if widget._legionGeneration == generation then
+                if not isInactive(widget) then pcall(self.Release, self, widget) end
+                local pool = self.objPools[widget.type]
+                if pool then pool[widget] = nil end
+                widget._legionDiscarded = true
+            end
+            error(err, 0)
+        end
 		return widget
 	end
 end
@@ -173,21 +204,27 @@ end
 -- @param widget The widget to release
 function AceGUI:Release(widget)
 	if widget.isQueuedForRelease then return end
+    if widget._legionDiscarded then error("Attempt to Release discarded Widget", 2) end
     if self.objPools[widget.type] and self.objPools[widget.type][widget] then
         error("Attempt to Release Widget that is already released", 2)
     end
 	widget.isQueuedForRelease = true
+    -- Native UI operations can fail during cleanup (e.g. restricted frames).
+    -- Finish the remaining cleanup, quarantine the object, then surface the error.
+    local failed, failure
+    local function attempt(method, object, ...)
+        if not method then return end
+        local ok, err = pcall(method, object, ...)
+        if not ok and not failed then failed, failure = true, err end
+    end
+    detachChild(widget)
     if self.FocusedWidget == widget then self:ClearFocus() end
-	safecall(widget.PauseLayout, widget)
-	widget.frame:Hide()
-	widget:Fire("OnRelease")
-	safecall(widget.ReleaseChildren, widget)
+	attempt(widget.PauseLayout, widget)
+	attempt(widget.frame.Hide, widget.frame)
+	attempt(widget.Fire, widget, "OnRelease")
+	attempt(widget.ReleaseChildren, widget)
 
-	if widget.OnRelease then
-		widget:OnRelease()
---	else
---		error(("Widget type %s doesn't supply an OnRelease Function"):format(widget.type))
-	end
+    attempt(widget.OnRelease, widget)
 	for k in pairs(widget.userdata) do
 		widget.userdata[k] = nil
 	end
@@ -199,9 +236,9 @@ function AceGUI:Release(widget)
 	widget.height = nil
 	widget.relHeight = nil
 	widget.noAutoHeight = nil
-	widget.frame:ClearAllPoints()
-	widget.frame:Hide()
-	widget.frame:SetParent(UIParent)
+	attempt(widget.frame.ClearAllPoints, widget.frame)
+	attempt(widget.frame.Hide, widget.frame)
+	attempt(widget.frame.SetParent, widget.frame, UIParent)
     widget.parent = nil
 	widget.frame.width = nil
 	widget.frame.height = nil
@@ -210,6 +247,10 @@ function AceGUI:Release(widget)
 		widget.content.height = nil
 	end
 	widget.isQueuedForRelease = nil
+    if failed then
+        widget._legionDiscarded = true
+        error(failure, 0)
+    end
 	delWidget(widget, widget.type)
 end
 
@@ -218,15 +259,12 @@ end
 -- are currently being released. This allows addon to handle any callbacks accordingly.
 -- @param widget The widget to check
 function AceGUI:IsReleasing(widget)
-	if widget.isQueuedForRelease then
-		return true
-	end
-
-	if widget.parent and widget.parent.AceGUIWidgetVersion then
-		return AceGUI:IsReleasing(widget.parent)
-	end
-
-	return false
+    while widget do
+        if isInactive(widget) then return true end
+        local parent = widget.parent
+        widget = parent and parent.AceGUIWidgetVersion and parent or nil
+    end
+    return false
 end
 
 -----------
@@ -239,7 +277,7 @@ end
 -- @param widget The widget that should be focused
 function AceGUI:SetFocus(widget)
     if not widget then return self:ClearFocus() end
-    if self:IsReleasing(widget) or (self.objPools[widget.type] and self.objPools[widget.type][widget]) then return end
+    if self:IsReleasing(widget) then return end
     local previous = self.FocusedWidget
     if previous == widget then return end
     self.FocusedWidget = widget
@@ -291,6 +329,7 @@ do
 	local WidgetBase = AceGUI.WidgetBase
 
 	WidgetBase.SetParent = function(self, parent)
+        if self.parent ~= parent then detachChild(self) end
 		local frame = self.frame
 		frame:SetParent(nil)
 		frame:SetParent(parent.content)
@@ -429,7 +468,19 @@ do
 		if self.LayoutPaused then
 			return
 		end
-		safecall(self.LayoutFunc, self.content, self.children)
+        local generation = self._legionGeneration
+        local paused = self.LayoutPaused
+        local ok = safecall(self.LayoutFunc, self.content, self.children)
+        -- Table layout may pause itself before throwing. Do not poison the next pass.
+        if ok == false and self._legionGeneration == generation and not AceGUI:IsReleasing(self) then
+            self.LayoutPaused = paused
+            local cache = self:GetUserData("layoutCache")
+            if type(cache) == "table" then
+                for _, part in pairs(cache) do
+                    if type(part) == "table" then for key in pairs(part) do part[key] = nil end end
+                end
+            end
+        end
 	end
 
 	--call this function to layout, makes sure layed out objects get a frame to get sizes etc
@@ -440,52 +491,60 @@ do
 --		end
 	end
 
-	WidgetContainerBase.AddChild = function(self, child, beforeWidget)
-        if AceGUI:IsReleasing(self) then return AceGUI:Release(child) end
-		if beforeWidget then
-			local siblingIndex = 1
-			for _, widget in ipairs(self.children) do
-				if widget == beforeWidget then
-					break
-				end
-				siblingIndex = siblingIndex + 1
-			end
-			tinsert(self.children, siblingIndex, child)
-		else
-			tinsert(self.children, child)
-		end
-		child:SetParent(self)
-		child.frame:Show()
-		self:DoLayout()
-	end
-
-	WidgetContainerBase.AddChildren = function(self, ...)
+    local function attachChild(self, child, beforeWidget)
+        if isInactive(child) then return end
         if AceGUI:IsReleasing(self) then
-            for i = 1, select("#", ...) do AceGUI:Release((select(i, ...))) end
+            if not child.parent then AceGUI:Release(child) end
             return
         end
-		for i = 1, select("#", ...) do
-			local child = select(i, ...)
-			tinsert(self.children, child)
-			child:SetParent(self)
-			child.frame:Show()
-		end
-		self:DoLayout()
-	end
-
-	WidgetContainerBase.ReleaseChildren = function(self)
-        -- Detach the batch before callbacks run; recursive cleanup must not
-        -- encounter the same children. New children belong to the next batch.
-        local children = self.children
-        self.children = {}
-        for i = 1,#children do
-            local child = children[i]
-            if not child.isQueuedForRelease and not (AceGUI.objPools[child.type] and AceGUI.objPools[child.type][child]) then
-                AceGUI:Release(child)
-            end
-            children[i] = nil
+        local ancestor = self
+        while ancestor do
+            if ancestor == child then error("Cannot parent an AceGUI widget to itself or a descendant", 2) end
+            ancestor = ancestor.parent
         end
-	end
+        if beforeWidget == child and child.parent == self then return end
+        detachChild(child)
+        child:SetParent(self)
+        local index = #self.children + 1
+        if beforeWidget then
+            for i, sibling in ipairs(self.children) do
+                if sibling == beforeWidget then index = i; break end
+            end
+        end
+        child._legionAttachment = (child._legionAttachment or 0) + 1
+        tinsert(self.children, index, child)
+        child.frame:Show()
+    end
+
+    WidgetContainerBase.AddChild = function(self, child, beforeWidget)
+        local generation = self._legionGeneration
+        attachChild(self, child, beforeWidget)
+        if self._legionGeneration == generation and not AceGUI:IsReleasing(self) then self:DoLayout() end
+    end
+
+    WidgetContainerBase.AddChildren = function(self, ...)
+        local generation = self._legionGeneration
+        for i = 1, select("#", ...) do
+            if self._legionGeneration ~= generation then break end
+            attachChild(self, (select(i, ...)))
+        end
+        if self._legionGeneration == generation and not AceGUI:IsReleasing(self) then self:DoLayout() end
+    end
+
+    WidgetContainerBase.ReleaseChildren = function(self)
+        local children, attachments = self.children, {}
+        self.children = {}
+        for i = 1, #children do attachments[i] = children[i]._legionAttachment end
+        local failure, failed
+        for i = 1, #children do
+            local child = children[i]
+            if child.parent == self and child._legionAttachment == attachments[i] and not isInactive(child) then
+                local ok, err = pcall(AceGUI.Release, AceGUI, child)
+                if not ok and not failed then failed, failure = true, err end
+            end
+        end
+        if failed then error(failure, 0) end
+    end
 
 	WidgetContainerBase.SetLayout = function(self, Layout)
 		self.LayoutFunc = AceGUI:GetLayout(Layout)
@@ -683,9 +742,11 @@ AceGUI:RegisterLayout("Fill",
 
 local layoutrecursionblock = nil
 local function safelayoutcall(object, func, ...)
-	layoutrecursionblock = true
-	object[func](object, ...)
-	layoutrecursionblock = nil
+    local previous = layoutrecursionblock
+    layoutrecursionblock = true
+    local ok, err = pcall(object[func], object, ...)
+    layoutrecursionblock = previous
+    if not ok then error(err, 0) end
 end
 
 AceGUI:RegisterLayout("Flow",
@@ -801,7 +862,8 @@ AceGUI:RegisterLayout("Table",
 		obj:PauseLayout()
 
 		local tableObj = obj:GetUserData("table")
-		local cols = tableObj.columns
+		local cols = type(tableObj) == "table" and tableObj.columns
+        if type(cols) ~= "table" or #cols == 0 then error("Table layout requires columns") end
 		local spaceH = tableObj.spaceH or tableObj.space or 0
 		local spaceV = tableObj.spaceV or tableObj.space or 0
 		local totalH = (content:GetWidth() or content.width or 0) - spaceH * (#cols - 1)

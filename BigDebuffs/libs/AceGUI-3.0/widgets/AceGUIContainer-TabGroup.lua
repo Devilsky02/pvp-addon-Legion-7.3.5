@@ -2,7 +2,7 @@
 TabGroup Container
 Container that uses tabs on top to switch between groups.
 -------------------------------------------------------------------------------]]
-local Type, Version = "TabGroup", 39
+local Type, Version = "TabGroup", 40
 local AceGUI = UwowCompatLibStub and UwowCompatLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -12,7 +12,6 @@ local pairs, ipairs, assert, type, wipe = pairs, ipairs, assert, type, table.wip
 -- WoW APIs
 local PlaySound = PlaySound
 local CreateFrame, UIParent = CreateFrame, UIParent
-local _G = _G
 
 -- local upvalue storage used by BuildTabs
 local widths = {}
@@ -24,14 +23,12 @@ Support functions
 -------------------------------------------------------------------------------]]
 
 local function PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, maxWidth, absoluteTextSize)
-	local tabName = tab:GetName();
-
-	local buttonMiddle = tab.Middle or tab.middleTexture or _G[tabName.."Middle"];
-	local buttonMiddleDisabled = tab.MiddleDisabled or (tabName and _G[tabName.."MiddleDisabled"]);
-	local left = tab.Left or tab.leftTexture or _G[tabName.."Left"];
+	local buttonMiddle = tab.Middle or tab.middleTexture;
+	local buttonMiddleDisabled = tab.MiddleDisabled;
+	local left = tab.Left or tab.leftTexture;
 	local sideWidths = 2 * left:GetWidth();
-	local tabText = tab.Text or _G[tab:GetName().."Text"];
-	local highlightTexture = tab.HighlightTexture or (tabName and _G[tabName.."HighlightTexture"]);
+	local tabText = tab.Text;
+	local highlightTexture = tab.HighlightTexture;
 
 	local width, tabWidth;
 	local textWidth;
@@ -90,45 +87,43 @@ local function PanelTemplates_TabResize(tab, padding, absoluteSize, minWidth, ma
 end
 
 local function PanelTemplates_DeselectTab(tab)
-	local name = tab:GetName();
 
-	local left = tab.Left or _G[name.."Left"];
-	local middle = tab.Middle or _G[name.."Middle"];
-	local right = tab.Right or _G[name.."Right"];
+	local left = tab.Left;
+	local middle = tab.Middle;
+	local right = tab.Right;
 	left:Show();
 	middle:Show();
 	right:Show();
 	--tab:UnlockHighlight();
 	tab:Enable();
-	local text = tab.Text or _G[name.."Text"];
+	local text = tab.Text;
 	text:SetPoint("CENTER", tab, "CENTER", (tab.deselectedTextX or 0), (tab.deselectedTextY or 2));
 
-	local leftDisabled = tab.LeftDisabled or _G[name.."LeftDisabled"];
-	local middleDisabled = tab.MiddleDisabled or _G[name.."MiddleDisabled"];
-	local rightDisabled = tab.RightDisabled or _G[name.."RightDisabled"];
+	local leftDisabled = tab.LeftDisabled;
+	local middleDisabled = tab.MiddleDisabled;
+	local rightDisabled = tab.RightDisabled;
 	leftDisabled:Hide();
 	middleDisabled:Hide();
 	rightDisabled:Hide();
 end
 
 local function PanelTemplates_SelectTab(tab)
-	local name = tab:GetName();
 
-	local left = tab.Left or _G[name.."Left"];
-	local middle = tab.Middle or _G[name.."Middle"];
-	local right = tab.Right or _G[name.."Right"];
+	local left = tab.Left;
+	local middle = tab.Middle;
+	local right = tab.Right;
 	left:Hide();
 	middle:Hide();
 	right:Hide();
 	--tab:LockHighlight();
 	tab:Disable();
 	tab:SetDisabledFontObject(GameFontHighlightSmall);
-	local text = tab.Text or _G[name.."Text"];
+	local text = tab.Text;
 	text:SetPoint("CENTER", tab, "CENTER", (tab.selectedTextX or 0), (tab.selectedTextY or -3));
 
-	local leftDisabled = tab.LeftDisabled or _G[name.."LeftDisabled"];
-	local middleDisabled = tab.MiddleDisabled or _G[name.."MiddleDisabled"];
-	local rightDisabled = tab.RightDisabled or _G[name.."RightDisabled"];
+	local leftDisabled = tab.LeftDisabled;
+	local middleDisabled = tab.MiddleDisabled;
+	local rightDisabled = tab.RightDisabled;
 	leftDisabled:Show();
 	middleDisabled:Show();
 	rightDisabled:Show();
@@ -139,21 +134,20 @@ local function PanelTemplates_SelectTab(tab)
 end
 
 local function PanelTemplates_SetDisabledTabState(tab)
-	local name = tab:GetName();
-	local left = tab.Left or _G[name.."Left"];
-	local middle = tab.Middle or _G[name.."Middle"];
-	local right = tab.Right or _G[name.."Right"];
+	local left = tab.Left;
+	local middle = tab.Middle;
+	local right = tab.Right;
 	left:Show();
 	middle:Show();
 	right:Show();
 	--tab:UnlockHighlight();
 	tab:Disable();
-	tab.text = tab:GetText();
+	tab.text = tab.Text;
 	-- Gray out text
 	tab:SetDisabledFontObject(GameFontDisableSmall);
-	local leftDisabled = tab.LeftDisabled or _G[name.."LeftDisabled"];
-	local middleDisabled = tab.MiddleDisabled or _G[name.."MiddleDisabled"];
-	local rightDisabled = tab.RightDisabled or _G[name.."RightDisabled"];
+	local leftDisabled = tab.LeftDisabled;
+	local middleDisabled = tab.MiddleDisabled;
+	local rightDisabled = tab.RightDisabled;
 	leftDisabled:Hide();
 	middleDisabled:Hide();
 	rightDisabled:Hide();
@@ -212,7 +206,7 @@ local function Tab_OnLeave(frame)
 end
 
 local function Tab_OnShow(frame)
-	_G[frame:GetName().."HighlightTexture"]:SetWidth(frame:GetTextWidth() + 30)
+	frame.HighlightTexture:SetWidth(frame:GetTextWidth() + 30)
 end
 
 --[[-----------------------------------------------------------------------------
@@ -231,53 +225,54 @@ local methods = {
 		self.tablist = nil
 		for _, tab in pairs(self.tabs) do
 			tab:Hide()
+			tab:SetSelected(false)
+			tab:SetDisabled(false)
 		end
 	end,
 
 	["CreateTab"] = function(self, id)
-		local tabname = ("UwowCompat_AceGUITabGroup%dTab%d"):format(self.num, id)
-		local tab = CreateFrame("Button", tabname, self.border)
+		local tab = CreateFrame("Button", nil, self.border)
 		tab:SetSize(115, 24)
 		tab.deselectedTextY = -3
 		tab.selectedTextY = -2
 
-		tab.LeftDisabled = tab:CreateTexture(tabname .. "LeftDisabled", "BORDER")
+		tab.LeftDisabled = tab:CreateTexture(nil, "BORDER")
 		tab.LeftDisabled:SetTexture("Interface\\OptionsFrame\\UI-OptionsFrame-ActiveTab")
 		tab.LeftDisabled:SetSize(20, 24)
 		tab.LeftDisabled:SetPoint("BOTTOMLEFT", 0, -3)
 		tab.LeftDisabled:SetTexCoord(0, 0.15625, 0, 1.0)
 
-		tab.MiddleDisabled = tab:CreateTexture(tabname .. "MiddleDisabled", "BORDER")
+		tab.MiddleDisabled = tab:CreateTexture(nil, "BORDER")
 		tab.MiddleDisabled:SetTexture("Interface\\OptionsFrame\\UI-OptionsFrame-ActiveTab")
 		tab.MiddleDisabled:SetSize(88, 24)
 		tab.MiddleDisabled:SetPoint("LEFT", tab.LeftDisabled, "RIGHT")
 		tab.MiddleDisabled:SetTexCoord(0.15625, 0.84375, 0, 1.0)
 
-		tab.RightDisabled = tab:CreateTexture(tabname .. "RightDisabled", "BORDER")
+		tab.RightDisabled = tab:CreateTexture(nil, "BORDER")
 		tab.RightDisabled:SetTexture("Interface\\OptionsFrame\\UI-OptionsFrame-ActiveTab")
 		tab.RightDisabled:SetSize(20, 24)
 		tab.RightDisabled:SetPoint("LEFT", tab.MiddleDisabled, "RIGHT")
 		tab.RightDisabled:SetTexCoord(0.84375, 1.0, 0, 1.0)
 
-		tab.Left = tab:CreateTexture(tabname .. "Left", "BORDER")
+		tab.Left = tab:CreateTexture(nil, "BORDER")
 		tab.Left:SetTexture("Interface\\OptionsFrame\\UI-OptionsFrame-InActiveTab")
 		tab.Left:SetSize(20, 24)
 		tab.Left:SetPoint("TOPLEFT")
 		tab.Left:SetTexCoord(0, 0.15625, 0, 1.0)
 
-		tab.Middle = tab:CreateTexture(tabname .. "Middle", "BORDER")
+		tab.Middle = tab:CreateTexture(nil, "BORDER")
 		tab.Middle:SetTexture("Interface\\OptionsFrame\\UI-OptionsFrame-InActiveTab")
 		tab.Middle:SetSize(88, 24)
 		tab.Middle:SetPoint("LEFT", tab.Left, "RIGHT")
 		tab.Middle:SetTexCoord(0.15625, 0.84375, 0, 1.0)
 
-		tab.Right = tab:CreateTexture(tabname .. "Right", "BORDER")
+		tab.Right = tab:CreateTexture(nil, "BORDER")
 		tab.Right:SetTexture("Interface\\OptionsFrame\\UI-OptionsFrame-InActiveTab")
 		tab.Right:SetSize(20, 24)
 		tab.Right:SetPoint("LEFT", tab.Middle, "RIGHT")
 		tab.Right:SetTexCoord(0.84375, 1.0, 0, 1.0)
 
-		tab.Text = tab:CreateFontString(tabname .. "Text")
+		tab.Text = tab:CreateFontString(nil)
 		tab:SetFontString(tab.Text)
 
 		tab:SetNormalFontObject(GameFontNormalSmall)
@@ -288,7 +283,6 @@ local methods = {
 		tab.HighlightTexture:ClearAllPoints()
 		tab.HighlightTexture:SetPoint("LEFT", tab, "LEFT", 10, -4)
 		tab.HighlightTexture:SetPoint("RIGHT", tab, "RIGHT", -10, -4)
-		_G[tabname .. "HighlightTexture"] = tab.HighlightTexture
 
 		tab.obj = self
 		tab.id = id

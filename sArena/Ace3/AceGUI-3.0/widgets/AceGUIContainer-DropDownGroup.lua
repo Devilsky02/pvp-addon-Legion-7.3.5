@@ -2,7 +2,7 @@
 DropdownGroup Container
 Container controlled by a dropdown on the top.
 -------------------------------------------------------------------------------]]
-local Type, Version = "DropdownGroup", 22
+local Type, Version = "DropdownGroup", 23
 local AceGUI = sArenaLegionLibStub and sArenaLegionLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -17,6 +17,7 @@ Scripts
 -------------------------------------------------------------------------------]]
 local function SelectedGroup(self, event, value)
 	local group = self.parentgroup
+    if not group or not group._legionGroupActive or AceGUI:IsReleasing(group) then return end
 	local status = group.status or group.localstatus
 	status.selected = value
 	self.parentgroup:Fire("OnGroupSelected", value)
@@ -27,13 +28,20 @@ Methods
 -------------------------------------------------------------------------------]]
 local methods = {
 	["OnAcquire"] = function(self)
+        self._legionGroupActive = true
+        self.dropdown:SetDisabled(false)
 		self.dropdown:SetText("")
 		self:SetDropdownWidth(200)
 		self:SetTitle("")
 	end,
 
 	["OnRelease"] = function(self)
-		self.dropdown.list = nil
+        self._legionGroupActive = nil
+        self.dropdown.generation = (self.dropdown.generation or 0) + 1
+        self.dropdown:SetDisabled(true)
+        if AceGUI.FocusedWidget == self.dropdown then AceGUI:ClearFocus() end
+        self.dropdown:SetList({})
+        self.dropdown:SetValue(nil)
 		self.status = nil
 		for k in pairs(self.localstatus) do
 			self.localstatus[k] = nil
@@ -60,6 +68,7 @@ local methods = {
 	end,
 
 	["SetGroup"] = function(self,group)
+        if not self._legionGroupActive or AceGUI:IsReleasing(self) then return end
 		self.dropdown:SetValue(group)
 		local status = self.status or self.localstatus
 		status.selected = group

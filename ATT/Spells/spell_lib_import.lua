@@ -833,10 +833,7 @@ E.spell_requiredLevel = {}
 E.spellDefaults, E.interruptDefaults, E.raidDefaults = {}, {}, {}
 for class, group in pairs(E.spell_db) do
     for _, entry in ipairs(group) do
-        if class == "RACIAL" and E.LegionCustomRacials[entry.spellID] and type(ATTLegionDB) == "table" then
-            local override = type(ATTLegionDB.legionRaceIDs) == "table" and ATTLegionDB.legionRaceIDs[entry.spellID]
-            if type(override) == "number" and override > 0 then entry.race = override end
-        end
+        -- Race overrides belong to the active profile, not a legacy global.
         -- Enable real, assigned racial cooldowns in NEW/default profiles and
         -- inherited defaults. Explicitly disabled spells in a saved profile
         -- remain disabled; /oclegion racials on is the opt-in reset path.
@@ -4678,7 +4675,9 @@ function A.applicable(m,e,preview,ignoreEnabled)
  if not preview and not A.call(GetSpellInfo,id) and not (e.class=='RACIAL' and m.localPlayer and A:LegionRacialKnown(id)) then return false end
  if e.class=='RACIAL' then
   local unverified=({[265221]=true,[287712]=true,[274738]=true,[291944]=true,[312411]=true,[1237885]=true,[1259686]=true})[id]
-  local race=(A.db and A.db.legionRaceIDs or {})[id] or (not unverified and e.race)
+  local overrides=type(A.db)=='table' and A.db.legionRaceIDs
+  local override=type(overrides)=='table' and overrides[id]
+  local race=A.num(override,1,math.huge) and override < math.huge and override % 1 == 0 and override or (not unverified and e.race)
   if m.localPlayer then return A.known(id) or A:LegionRacialKnown(id)~=nil end
   return (type(race)=='number' and race>0 and race==m.race or type(race)=='table' and has(race,m.race)) or m.observed[id]
  elseif e.class=='PVPTRINKET' then return preview or A.medallionSelected(m) end

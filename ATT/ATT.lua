@@ -599,8 +599,8 @@ end
 function A.updateLocal()
  local m=A.player;if not m then return end
  local spec=playerSpec();if A.specOwner[spec]~=m.class then spec=m.spec end
- if spec~=m.spec then m.spec=spec;m.states={};m.observed={};m.ranks={};m.talents={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.chargeMismatch={};m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={};A.lastSent={} end
- A.context(m);m.haste=A.call(UnitSpellHaste,'player') or A.call(GetHaste) or 0
+ if spec~=m.spec then m.spec=spec;m.states={};m.observed={};m.ranks={};m.talents={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.chargeMismatch={};m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.castPackets=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={};A.lastSent={};A.syncQueue={};A.lastMeta=nil;A.syncFailures=nil end
+ A.context(m);m.haste=A.readLocalHaste(m.haste)
  A.readTalents(m,false);A.sampleSoon=true;A.sendMetaSoon=true
 end
 local function fullName(unit)
@@ -689,7 +689,7 @@ function A.inspectReady(guid)
  if not m or UnitGUID(m.unit)~=guid then return end
  local spec=A.call(GetInspectSpecialization,m.unit)
  if A.specOwner[spec]==m.class then
-  if m.spec and m.spec~=spec then m.states={};m.observed={};m.talents={};m.ranks={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
+  if m.spec and m.spec~=spec then m.states={};m.observed={};m.talents={};m.ranks={};m.talentChoices={};m.grantedTalents={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.castPackets=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
   m.spec=spec;m.frameSortSpecPending=nil;A.context(m);A.readTalents(m,true);A.inspectNext[guid]=now()+30
  else A.inspectNext[guid]=now()+8 end
  -- INSPECT_READY is broadcast. Clear only on the next frame, only if our request still owns the buffer.
@@ -736,8 +736,11 @@ end
 function A.sampleLocal(t)
  local m=A.player;if not m then return end
  local gs,gd=A.call(GetSpellCooldown,61304);gs,gd=gs or 0,gd or 0
- local entries={}; for _,e in ipairs(A.spell_db[m.class] or {}) do entries[#entries+1]=e end;for _,cl in ipairs({'RACIAL','PVPTRINKET'}) do for _,e in ipairs(A.spell_db[cl]) do entries[#entries+1]=e end end
- for _,e in ipairs(entries) do local id=e.spellID
+ -- Iterate the live catalogs in the original order without allocating a merged list on each sample.
+ for group=1,3 do
+ local entries
+ if group==1 then entries=A.spell_db[m.class] else entries=A.spell_db[group==2 and 'RACIAL' or 'PVPTRINKET'] end
+ if entries then for _,e in ipairs(entries) do local id=e.spellID
   if not e.pet and id~=86949 and id~=20608 and id~=108501 and not (id==208683 and (A.medallionKind(m)==214027 or A.medallionKind(m)==196029)) and A.applicable(m,e,false,true) then
    local raw=id; if id==208683 then raw=A.medallionKind(m) or id elseif e.class=='RACIAL' then raw=A:LegionRacialKnown(id) or id end
    if A.known(raw) or A.selected(m,id) or id==208683 and A.medallionSelected(m) then
@@ -776,12 +779,14 @@ function A.sampleLocal(t)
    end
   end
  end
+ end end
 end
 
 end
 do
 
-local PREFIX='ATT735v1'; A.prefix=PREFIX
+local PREFIX='ATT735v2'; A.prefix=PREFIX
+local MAX_META_CHUNKS=48
 local function now() return GetTime() end
 local function channel()
  if LE_PARTY_CATEGORY_INSTANCE and A.truth(IsInGroup(LE_PARTY_CATEGORY_INSTANCE)) then return 'INSTANCE_CHAT' end
@@ -791,7 +796,8 @@ end
 local function send(text)
  local ch=channel();if not ch or #text>245 or not A.syncReady or not A.db.sync then return end
  local fn=SendAddonMessage or C_ChatInfo and C_ChatInfo.SendAddonMessage
- if fn then A.call(fn,PREFIX,text,ch) end
+ if not fn then return false end
+ local ok,result=pcall(fn,PREFIX,text,ch);return ok and result~=false
 end
 function A.initSync()
  local fn=RegisterAddonMessagePrefix or C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix
@@ -799,51 +805,98 @@ function A.initSync()
  A.syncQueue={}; A.lastSent={}; A.syncGen=0; A.sendMetaSoon=true
 end
 local function queue(text) if #text<=245 and #A.syncQueue<512 then A.syncQueue[#A.syncQueue+1]=text end end
-local function chunk(kind,gen,tokens)
- local base=kind..'|'..gen..'|';local s=base
- for _,v in ipairs(tokens) do if #s+#v+1>235 then queue(s);s=base end;s=s..v..',' end
- if s~=base then queue(s) end
+local function chunk(kind,gen,tokens,packets)
+ table.sort(tokens)
+ local payload=''
+ local function flush()
+  if payload=='' then return end
+  packets[#packets+1]=kind..'|'..gen..'|'..(#packets+1)..'|'..payload
+  payload=''
+ end
+ for _,v in ipairs(tokens) do
+  if #payload+#v+1>210 then flush() end
+  payload=payload..v..','
+ end
+ flush()
 end
 function A.sendMeta()
  local m=A.player;if not m or not m.spec or not channel() then return end
- A.syncQueue={} -- replace unfinished metadata, never append stale snapshots
- A.syncGen=A.syncGen+1;local gen=A.syncGen;local ts,rs={},{}
+ A.syncGen=A.syncGen+1;if A.syncGen>10000000 then A.syncGen=1 end
+ local gen=A.syncGen;local ts,rs={},{}
  for id,v in pairs(m.talents) do if A.index[id] or A.LegionModifierIDSet[id] or A.talentMeta[id] then ts[#ts+1]=id..':'..(v=='PVP' and 'P' or m.grantedTalents and m.grantedTalents[id] and 'G' or '1') end end
  for id,r in pairs(m.ranks) do rs[#rs+1]=id..':'..r.base..':'..r.total end
- queue('B|'..gen..'|'..m.spec..'|'..(m.pvp and 1 or 0)..'|'..(m.pvpInstance and 1 or 0)..'|'..math.floor(m.haste or 0))
- chunk('T',gen,ts);chunk('R',gen,rs);queue('E|'..gen);A.lastMeta=now()
+ local packets={};chunk('T',gen,ts,packets);chunk('R',gen,rs,packets)
+ if #packets>MAX_META_CHUNKS then return end
+ for _,packet in ipairs(packets) do if #packet>245 then return end end
+ A.syncQueue={} -- caller starts a new snapshot only after the previous one drains
+ A.lastSent={} -- reissue exact samples after the new talent context
+ queue('B|'..gen..'|'..m.spec..'|'..(m.pvp and 1 or 0)..'|'..(m.pvpInstance and 1 or 0)..'|'..A.hastePacket(m.haste)..'|'..#packets)
+ for _,packet in ipairs(packets) do queue(packet) end
+ queue('E|'..gen);A.lastMeta=now();A.metaBuildFailed=nil;return true
 end
 function A.syncTick(t)
- if not A.db.sync or not A.syncReady or not channel() then A.syncQueue={};return end
- if A.sendMetaSoon or t-(A.lastMeta or -100)>30 then
-  if t-(A.lastMeta or -100)>2 then A.sendMetaSoon=false;A.sendMeta() end
+ local ch=channel()
+ if not A.db.sync or not A.syncReady or not ch then
+  if not A.syncInactive then
+   A.syncInactive=true;A.syncQueue={};A.lastSent={};A.lastMeta=nil;A.lastHello=nil;A.lastSamples=nil;A.syncChannel=nil;A.syncFailures=nil;A.sendMetaSoon=true
+   for _,m in ipairs(A.order) do m.pendingMeta=nil end
+  end
+  return
+ end
+ if A.syncInactive or (A.syncChannel and A.syncChannel~=ch) then
+  A.syncQueue={};A.lastSent={};A.lastMeta=nil;A.lastHello=nil;A.lastSamples=nil;A.syncFailures=nil;A.sendMetaSoon=true
+  for _,m in ipairs(A.order) do m.pendingMeta=nil end
+ end
+ A.syncChannel=ch;A.syncInactive=false
+ if t-(A.lastPendingSweep or -100)>=1 then
+  A.lastPendingSweep=t
+  for _,m in ipairs(A.order) do if m.pendingMeta and t-m.pendingMeta.at>20 then m.pendingMeta=nil end end
+ end
+ -- Do not replace a partially transmitted snapshot during rapid refreshes.
+ if #A.syncQueue==0 and (A.sendMetaSoon or t-(A.lastMeta or -100)>30) then
+  if t-(A.lastMeta or -100)>2 then
+   A.sendMetaSoon=false
+   if not A.sendMeta() then A.sendMetaSoon=true;A.metaBuildFailed=true;A.lastMeta=t;return end
+  end
  end
  if t-(A.lastHello or -100)>30 then A.lastHello=t;A.lastSent={};queue('Q') end
+ local drained=false
+ if #A.syncQueue>0 then
+  if t-(A.lastPacket or 0)>=.18 then
+   A.lastPacket=t
+   if send(A.syncQueue[1]) then table.remove(A.syncQueue,1);A.syncFailures=nil;drained=#A.syncQueue==0
+   else
+    A.syncFailures=(A.syncFailures or 0)+1
+    if A.syncFailures>=3 then A.syncQueue={};A.syncFailures=nil;A.lastMeta=t;A.lastHello=nil;A.sendMetaSoon=true end
+   end
+  end
+  if not drained then return end -- metadata must precede samples
+ end
+ -- A failed batch is retried from current values, not a stale queued sample.
+ if A.metaBuildFailed then return end
+ if not drained and A.sendMetaSoon and A.lastMeta and t-A.lastMeta<=2 then return end
  local m=A.player
  if m and t-(A.lastSamples or 0)>=.5 then
   A.lastSamples=t
-  local data={}
+  local packet='C|';local signatures={};local count=0
+  local function flush()
+   if packet~='C|' and send(packet) then for id,sig in pairs(signatures) do A.lastSent[id]=sig end end
+   packet='C|';signatures={}
+  end
   for id,s in pairs(m.states) do
    local e=A.index[id];A.advance(s,t)
    if e and not e.pet and (s.sampleAt and t-s.sampleAt<3 or id==86949 or id==20608 or id==108501 or (id==208683 and A.medallionKind(m)==214027 and m.medallionEvent)) and A.applicable(m,e,false,true) then
     local rem=math.max(0,(s.endAt or t)-t)
     local signature=string.format('%d:%d:%.1f:%.1f',s.charges,s.max,s.duration,s.endAt or 0)
-    if A.lastSent[id]~=signature and #data<14 then
-     A.lastSent[id]=signature
-     -- Send an exact ready transition too. Time-sensitive samples are sent immediately, not queued behind metadata.
-     data[#data+1]=string.format('%d:%.2f:%.2f:%d:%d',id,rem,s.duration,s.charges,s.max)
+    if A.lastSent[id]~=signature and count<14 then
+     local v=string.format('%d:%.2f:%.2f:%d:%d',id,rem,s.duration,s.charges,s.max)
+     if #packet+#v+1>235 then flush() end
+     packet=packet..v..',';signatures[id]=signature;count=count+1
     end
    end
   end
-  local packet='C|';local sent=0
-  for _,v in ipairs(data) do
-   if #packet+#v+1>235 then send(packet);sent=sent+1;packet='C|' end
-   packet=packet..v..','
-  end
-  if packet~='C|' then send(packet) end
+  flush()
  end
- -- Rate-limit metadata; each batch is atomic on reception.
- if t-(A.lastPacket or 0)>=.18 and #A.syncQueue>0 then A.lastPacket=t;send(table.remove(A.syncQueue,1)) end
 end
 local function senderMember(sender)
  if type(sender)~='string' then return end
@@ -858,20 +911,32 @@ local function allowed(m,id,spec)
  if spec and not A.specMatches(e,{class=m.class,spec=spec}) then return false end
  return true
 end
+local function completeEntries(entries,pattern)
+ local pos=1
+ while pos<=#entries do
+  local first,last=entries:find(pattern,pos)
+  if first~=pos then return false end
+  pos=last+1
+ end
+ return pos>1
+end
 function A.receive(prefix,message,ch,sender)
  if prefix~=PREFIX or not A.db.sync or type(message)~='string' or #message>255 or (ch~='PARTY' and ch~='RAID' and ch~='INSTANCE_CHAT') then return end
  local m=senderMember(sender);if not m then return end
  local t=now();local kind,body=message:match('^(%u)|(.+)$')
  if message=='Q' then if t-(m.lastRequest or -100)>5 then m.lastRequest=t;A.sendMetaSoon=true;A.lastSent={} end;return end
  if kind=='B' then
-  local gen,spec,pvp,inst,haste=body:match('^(%d+)|(%d+)|([01])|([01])|(%d+)$');gen,spec,haste=tonumber(gen),tonumber(spec),tonumber(haste)
-  if not gen or gen>10000000 or A.specOwner[spec]~=m.class or not A.num(haste,0,500) then return end
-  m.pendingMeta={gen=gen,spec=spec,pvp=pvp=='1',instance=inst=='1',haste=haste,talents={},granted={},ranks={},at=t};return
+  local gen,spec,pvp,inst,haste,total=body:match('^(%d+)|(%d+)|([01])|([01])|(%d+)|(%d+)$');gen,spec,haste,total=tonumber(gen),tonumber(spec),tonumber(haste),tonumber(total)
+  if not A.num(gen,1,10000000) or A.specOwner[spec]~=m.class or not A.num(haste,0,500) or not A.num(total,0,MAX_META_CHUNKS) then return end
+  if m.pendingMeta and m.pendingMeta.gen==gen then m.pendingMeta=nil;return end
+  m.pendingMeta={channel=ch,gen=gen,spec=spec,pvp=pvp=='1',instance=inst=='1',haste=haste,talents={},granted={},ranks={},at=t,total=total,received=0};return
  end
  if kind=='T' or kind=='R' or kind=='E' then
-  local p=m.pendingMeta;if not p or t-p.at>12 then m.pendingMeta=nil;return end
+  local p=m.pendingMeta;if not p or t-p.at>20 then m.pendingMeta=nil;return end
+  if p.channel~=ch then return end
   if kind=='E' then
-   if tonumber(body)~=p.gen then return end
+   if not body:match('^%d+$') or tonumber(body)~=p.gen then return end
+   if p.received~=p.total then m.pendingMeta=nil;return end
    local scope={class=m.class,spec=p.spec};local used,extra={},{}
    for id,v in pairs(p.talents) do
     local r=A.talentRow(scope,id)
@@ -885,19 +950,24 @@ function A.receive(prefix,message,ch,sender)
      end
     end
    end
-   if m.spec and m.spec~=p.spec then m.states={};m.observed={};m.talentChoices={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
+   if m.spec and m.spec~=p.spec then m.states={};m.observed={};m.talentChoices={};m.talentSpec=nil;m.medallionFallback=nil;m.medallionEvent=nil;m.auras={};m.marks={};m.guardianCast=nil;m.dedup={};m.castPackets=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.glows={} end
    m.spec=p.spec;m.frameSortSpecPending=nil;m.grantedTalents=p.granted;A.commitTalents(m,p.talents);m.ranks=p.ranks;m.haste=p.haste;m.metaAt=t;m.pvp=p.pvp or m.pvpInstance
    m.remotePvp=p.pvp;m.remotePvpAt=t;m.pendingMeta=nil;m.dirty=true;return
   end
-  local gen,entries=body:match('^(%d+)|(.+)$');if tonumber(gen)~=p.gen then return end
+  local gen,seq,entries=body:match('^(%d+)|(%d+)|(.+)$');if tonumber(gen)~=p.gen then return end
+  seq=tonumber(seq);if seq~=p.received+1 or seq>p.total then m.pendingMeta=nil;return end
+  if not completeEntries(entries,kind=='T' and '%d+:[P1G],' or '%d+:%d+:%d+,') then m.pendingMeta=nil;return end
+  p.received=seq
   if kind=='T' then
-   for raw,flag in entries:gmatch('(%d+):([P1G]),') do local id=tonumber(raw);if A.LegionModifierIDSet[id] or A.talentMeta[id] or allowed(m,id,p.spec) then p.talents[id]=flag=='P' and 'PVP' or true;if flag=='G' then p.granted[id]=true end end end
+   for raw,flag in entries:gmatch('(%d+):([P1G]),') do local id=tonumber(raw);if A.LegionModifierIDSet[id] or A.talentMeta[id] or allowed(m,id,p.spec) then local v=flag=='P' and 'PVP' or true;if p.talents[id]~=nil and (p.talents[id]~=v or not not p.granted[id]~=(flag=='G')) then m.pendingMeta=nil;return end;p.talents[id]=v;if flag=='G' then p.granted[id]=true end end end
   else
-   for raw,b,r in entries:gmatch('(%d+):(%d+):(%d+),') do local id=tonumber(raw);b,r=tonumber(b),tonumber(r);if A.LegionModifierIDSet[id] and A:LegionValidArtifactRank(p.spec,id,b,r) then p.ranks[id]={base=b,total=r} end end
+   for raw,b,r in entries:gmatch('(%d+):(%d+):(%d+),') do local id=tonumber(raw);b,r=tonumber(b),tonumber(r);if A.LegionModifierIDSet[id] and A:LegionValidArtifactRank(p.spec,id,b,r) then local old=p.ranks[id];if old and (old.base~=b or old.total~=r) then m.pendingMeta=nil;return end;p.ranks[id]={base=b,total=r} end end
   end
   return
  end
  if kind=='C' then
+  if m.pendingMeta and t-m.pendingMeta.at<=20 then return end
+  if not completeEntries(body,'%d+:%d+%.?%d*:%d+%.?%d*:%d+:%d+,') then return end
   for raw,rem,d,c,n in body:gmatch('(%d+):([%d.]+):([%d.]+):(%d+):(%d+),') do
    local id=tonumber(raw)
    if (id~=208683 or A.medallionKind(m)~=196029) and allowed(m,id,m.spec) and not A.replacement(m,id) and (not A.talentControlled(m,id) or A.selected(m,id) or id==208683 and A.medallionSelected(m)) then
@@ -1498,7 +1568,7 @@ end
 
 function ATT:PLAYER_ENTERING_WORLD()
  PlayerGUID=UnitGUID('player');local _,kind=IsInInstance();local old=A.instanceKind;A.instanceKind=kind
- if old and old~='arena' and kind=='arena' then for _,m in pairs(A.members) do m.states={};m.dedup={};m.auras={};m.marks={};m.guardianCast=nil;m.glows={};m.medallionEvent=nil;m.medallionFallback=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.dirty=true end;A.lastSent={};A.auraCache={};A.auraDirty={};A.glowSoon=true end
+ if old and old~='arena' and kind=='arena' then for _,m in pairs(A.members) do m.states={};m.dedup={};m.castPackets=nil;m.auras={};m.marks={};m.guardianCast=nil;m.glows={};m.medallionEvent=nil;m.medallionFallback=nil;m.bone=nil;m.souls=nil;m.solarPending=nil;m.dirty=true end;A.lastSent={};A.auraCache={};A.auraDirty={};A.glowSoon=true end
  self:UpdateGroup();self:Dampening()
 end
 
@@ -1601,16 +1671,21 @@ function ATT:CVAR_UPDATE(cvar)
 end
 
 function ATT:CheckProfile()
-    selectedDB.ProfileSelected = selectedDB.ProfileSelected or "DEFAULT"
+    local function validProfile(key)
+        return key == "DEFAULT" or key == "HEALER" or key == "TANK"
+            or key == "Extra1" or key == "Extra2" or key == "DAMAGER"
+    end
+    if not validProfile(selectedDB.ProfileSelected) then selectedDB.ProfileSelected = "DEFAULT" end
 
-    if selectedDB.autoselectprofile then
+    if selectedDB.autoselectprofile == true then
         local _,_,classid = UnitClass("player")
         local specNum =  GetSpecialization()
         local spec = specNum and select(5,GetSpecializationInfo(specNum))
-        if spec then selectedDB.ProfileSelected = spec end
+        if validProfile(spec) then selectedDB.ProfileSelected = spec end
     end
 
-    db = selectedDB[selectedDB.ProfileSelected] or selectedDB.DEFAULT
+    db = selectedDB[selectedDB.ProfileSelected]
+    if type(db) ~= "table" then selectedDB.ProfileSelected = "DEFAULT"; db = selectedDB.DEFAULT end
     A.db=db
     if not A.specs[db.classSelected] then db.classSelected="WARRIOR" end
     if A.specOwner[tonumber(db.specSelected)]~=db.classSelected then db.specSelected=tostring(A.specs[db.classSelected][1])
@@ -1643,14 +1718,14 @@ function ATT:LoadProfiles()
    for k,v in pairs(p.positions) do if type(v)~='table' or not A.num(v.x,-100000,100000) or not A.num(v.y,-100000,100000) then p.positions[k]=nil end end
   end
  end
- selectedDB=ATTDB.profilebychar and ATTCharDB or ATTDB
+ selectedDB=ATTDB.profilebychar == true and ATTCharDB or ATTDB
 end
 
 local function ATT_OnLoad(self,event,name)
  if name~=addon then return end
  self:UnregisterEvent('ADDON_LOADED')
  ATTDB=type(ATTDB)=='table' and ATTDB or {};ATTCharDB=type(ATTCharDB)=='table' and ATTCharDB or {}
- ATTLegionScanDB=type(ATTDB.legionScan)=='table' and ATTDB.legionScan or {};ATTDB.legionScan=ATTLegionScanDB
+ A:LegionBindScanDB(ATTDB)
  self:LoadProfiles();self:CheckProfile();self:CreateAnchors();self:CreateOptions();self:UpdateScrollBar();self:FindFrameType()
  A.initSync();ATTInspectFrame:Hide();ATTDampframe:Hide()
  if type(hooksecurefunc)=='function' and type(NotifyInspect)=='function' then
@@ -1740,7 +1815,14 @@ function ATT:PLAYER_REGEN_ENABLED()
 end
 function ATT:PLAYER_LOGIN() self:RefreshMasque() end
 function ATT:ADDON_LOADED(name) if name=="Masque" or name=="Masque_Caith" then C_Timer.After(0,function() self:RefreshMasque() end) elseif name=="FrameSort" then A.registerFrameSort();A.frameSortChanged=true end end
-function ATT:UNIT_SPELL_HASTE(unit) if unit=='player' and A.player then A.player.haste=A.call(UnitSpellHaste,unit) or 0;A.player.dirty=true end end
+function ATT:UNIT_SPELL_HASTE(unit)
+ local m=A.player;if unit~='player' or not m then return end
+ local old=m.haste;local value=A.readLocalHaste(old)
+ if old==value then return end
+ m.haste=value;m.dirty=true;A.sampleSoon=true
+ -- Coalesce integer changes through the existing rate-limited metadata queue.
+ if A.hastePacket(old)~=A.hastePacket(value) then A.sendMetaSoon=true end
+end
 function ATT:TestMode(refresh)
  if self.testMode and not refresh then self.testMode=false;self.testAnchor=nil;self:UpdateGroup();return end
  self.testMode=true;local m=A.player;if not m then self.testMode=false;return end
@@ -1839,7 +1921,7 @@ local function LayoutAbilityRow(button, width, orderbtn)
 end
 
 local function CreateListButton(parent,index)
-    local button = CreateFrame("CheckButton",parent:GetName()..index,parent,"InterfaceOptionsCheckButtonTemplate")
+    local button = CreateFrame("CheckButton",parent:GetName().."Row"..index,parent,"InterfaceOptionsCheckButtonTemplate")
     button:SetSize(24,32)
     button.Text:SetFont(GameFontNormal:GetFont(),11)
     button.Text:ClearAllPoints();button.Text:SetPoint("LEFT",button,"RIGHT",2,0)

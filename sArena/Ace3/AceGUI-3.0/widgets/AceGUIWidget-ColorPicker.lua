@@ -1,7 +1,7 @@
 --[[-----------------------------------------------------------------------------
 ColorPicker Widget
 -------------------------------------------------------------------------------]]
-local Type, Version = "ColorPicker", 29
+local Type, Version = "ColorPicker", 30
 local AceGUI = sArenaLegionLibStub and sArenaLegionLibStub("AceGUI-3.0", true)
 if not AceGUI or (AceGUI:GetWidgetVersion(Type) or 0) >= Version then return end
 
@@ -16,21 +16,22 @@ local CreateFrame, UIParent = CreateFrame, UIParent
 --[[-----------------------------------------------------------------------------
 Support functions
 -------------------------------------------------------------------------------]]
-local function ColorCallback(self, r, g, b, a, isAlpha)
-	if a then
-		a = 1 - a
-	end
-	if not self.HasAlpha then
-		a = 1
-	end
+local function ColorCallback(self, r, g, b, a, confirmed)
 	local changed = r ~= self.r or g ~= self.g or b ~= self.b or a ~= self.a
 	if changed then self:SetColor(r, g, b, a) end
-	if ColorPickerFrame:IsVisible() then
-		if changed then self:Fire("OnValueChanged", r, g, b, a) end
-	elseif isAlpha then
-		-- The final legacy opacity callback must confirm even if the live value
-		-- was already applied. AceConfigDialog refreshes on confirmation.
+	if confirmed then
 		self:Fire("OnValueConfirmed", r, g, b, a)
+	elseif changed then
+		self:Fire("OnValueChanged", r, g, b, a)
+	end
+end
+
+local function ReleasePicker(self)
+	local owns = self.pickerFunc and ColorPickerFrame.func == self.pickerFunc
+	self.pickerToken, self.pickerFunc = nil, nil
+	if owns then
+		ColorPickerFrame.func, ColorPickerFrame.opacityFunc, ColorPickerFrame.cancelFunc = nil, nil, nil
+		ColorPickerFrame:Hide()
 	end
 end
 
@@ -46,45 +47,52 @@ local function Control_OnLeave(frame)
 end
 
 local function ColorSwatch_OnClick(frame)
-	ColorPickerFrame:Hide()
 	local self = frame.obj
-	if not self.disabled then
-		ColorPickerFrame:SetFrameStrata("FULLSCREEN_DIALOG")
-		ColorPickerFrame:SetFrameLevel(frame:GetFrameLevel() + 10)
-		ColorPickerFrame:SetClampedToScreen(true)
+	if self.disabled then return end
+	ReleasePicker(self)
+	ColorPickerFrame:Hide()
+	ColorPickerFrame:SetFrameStrata("FULLSCREEN_DIALOG")
+	ColorPickerFrame:SetFrameLevel(frame:GetFrameLevel() + 10)
+	ColorPickerFrame:SetClampedToScreen(true)
 
-		local token = {}
-		self.pickerToken = token
-		local function colorFunc()
-			if self.pickerToken ~= token then return end
-			local r, g, b = ColorPickerFrame:GetColorRGB()
-			local a = OpacitySliderFrame:GetValue()
-			ColorCallback(self, r, g, b, a)
-		end
-
-		self.pickerFunc = colorFunc
-		ColorPickerFrame.func = colorFunc
-		ColorPickerFrame.hasOpacity = self.HasAlpha
-		ColorPickerFrame.opacityFunc = function()
-			if self.pickerToken ~= token then return end
-			local r, g, b = ColorPickerFrame:GetColorRGB()
-			local a = OpacitySliderFrame:GetValue()
-			ColorCallback(self, r, g, b, a, true)
-		end
-
-		local r, g, b, a = self.r, self.g, self.b, 1 - (self.a or 1)
-		if self.HasAlpha then
-			ColorPickerFrame.opacity = a
-		end
-		ColorPickerFrame:SetColorRGB(r, g, b)
-
-		ColorPickerFrame.cancelFunc = function()
-			if self.pickerToken ~= token then return end
-			ColorCallback(self, r, g, b, a, true)
-		end
-
-		ColorPickerFrame:Show()
+	local token = {}
+	self.pickerToken = token
+	local r0, g0, b0, a0 = self.r, self.g, self.b, self.a or 1
+	local initializing = true
+	local function active()
+		return self.pickerToken == token and not self.disabled and not initializing
 	end
+	local function finish(r, g, b, a)
+		-- Invalidate callbacks before Fire: AceConfigDialog may release/reuse us.
+		ReleasePicker(self)
+		ColorCallback(self, r, g, b, self.HasAlpha and a or 1, true)
+	end
+
+	local function colorFunc()
+		if not active() or ColorPickerFrame.func ~= self.pickerFunc then return end
+		-- On OK, the opacity callback is the final confirmation, even without alpha.
+		if not ColorPickerFrame:IsVisible() then return end
+		local r, g, b = ColorPickerFrame:GetColorRGB()
+		ColorCallback(self, r, g, b, self.HasAlpha and (1 - OpacitySliderFrame:GetValue()) or 1, false)
+	end
+	self.pickerFunc = colorFunc
+	ColorPickerFrame.func = colorFunc
+	ColorPickerFrame.hasOpacity = self.HasAlpha
+	ColorPickerFrame.opacityFunc = function()
+		if not active() or ColorPickerFrame.func ~= colorFunc then return end
+		local r, g, b = ColorPickerFrame:GetColorRGB()
+		local a = self.HasAlpha and (1 - OpacitySliderFrame:GetValue()) or 1
+		if ColorPickerFrame:IsVisible() then ColorCallback(self, r, g, b, a, false)
+		else finish(r, g, b, a) end
+	end
+	ColorPickerFrame.cancelFunc = function()
+		if not active() or ColorPickerFrame.func ~= colorFunc then return end
+		finish(r0, g0, b0, a0)
+	end
+	if self.HasAlpha then ColorPickerFrame.opacity = 1 - a0 end
+	ColorPickerFrame:SetColorRGB(r0, g0, b0)
+	ColorPickerFrame:Show()
+	initializing = false
 	AceGUI:ClearFocus()
 end
 
@@ -110,14 +118,7 @@ local methods = {
 		self:SetLabel(nil)
 	end,
 
-	["OnRelease"] = function(self)
-		self.pickerToken = nil
-		if self.pickerFunc and ColorPickerFrame.func == self.pickerFunc then
-			ColorPickerFrame:Hide()
-			ColorPickerFrame.func, ColorPickerFrame.opacityFunc, ColorPickerFrame.cancelFunc = nil, nil, nil
-		end
-		self.pickerFunc = nil
-	end,
+	["OnRelease"] = ReleasePicker,
 
 	["OnWidthSet"] = function(self, width)
         LayoutLabel(self, width)
