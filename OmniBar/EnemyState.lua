@@ -143,6 +143,19 @@ end
 function E:HasAura(s,id,now)
     local a=s.auras[id]; return a==true or (type(a)=='number' and a>now)
 end
+local function SeenPacket(s,field,id,now,stamp,dest)
+    if type(stamp)~='number' or stamp~=stamp or math.abs(stamp)==math.huge then return false end
+    local recent=s[field] or {}
+    s[field]=recent
+    for i=#recent,1,-1 do
+        local p=recent[i]
+        if now-p.at>1 or now<p.at then table.remove(recent,i)
+        elseif p.stamp==stamp and p.id==id and p.dest==dest then return true end
+    end
+    if #recent>=32 then table.remove(recent,1) end
+    recent[#recent+1]={stamp=stamp,id=id,dest=dest,at=now}
+    return false
+end
 function E:Cast(s,id,now,stamp,dest,spec)
     local key=Canon(id); if not key then return end
     if not addon.cooldowns[key] then return end
@@ -151,6 +164,10 @@ function E:Cast(s,id,now,stamp,dest,spec)
     -- Earthen Grasp is an observed Feral honor-talent cast, never a PvE baseline root.
     if id==235963 and (s.mode=='pve' or (spec and spec~=103)) then return end
     local c=s.spells[key]
+    -- The last cast alone misses exact duplicates interleaved with another
+    -- cast (or the alternate ID of an already paired activation).
+    -- Preserve distinct timestamps/targets and unstamped real uses.
+    if SeenPacket(s,'castPackets',id,now,stamp,dest) then return c,true end
     if c then self:Advance(c,now) end
     -- Honorable Medallion can be the ambiguous cast packet for Adaptation.
     -- A matching lockout aura identifies the same use, not a second spend.
@@ -338,22 +355,9 @@ function E:Effects(s,id,now,notify,stamp,dest)
 end
 -- Keep independent bounded histories for damage and heal packets. A single
 -- last-packet slot cannot reject duplicates interleaved with other hits.
-local function SeenProcPacket(s,field,id,now,stamp,dest)
-    if type(stamp)~='number' or stamp~=stamp or math.abs(stamp)==math.huge then return false end
-    local recent=s[field] or {}
-    s[field]=recent
-    for i=#recent,1,-1 do
-        local p=recent[i]
-        if now-p.at>1 or now<p.at then table.remove(recent,i)
-        elseif p.stamp==stamp and p.id==id and p.dest==dest then return true end
-    end
-    if #recent>=32 then table.remove(recent,1) end
-    recent[#recent+1]={stamp=stamp,id=id,dest=dest,at=now}
-    return false
-end
 function E:Proc(s,id,now,notify,critical,stamp,dest)
     if critical==true and s.spec==63 and R.fireCrit[id] and self:HasAura(s,155148,now) then
-        if not SeenProcPacket(s,'damagePackets',id,now,stamp,dest) then
+        if not SeenPacket(s,'damagePackets',id,now,stamp,dest) then
             reduce(self,s,190319,1,now,notify)
         end
     end
@@ -361,7 +365,7 @@ function E:Proc(s,id,now,notify,critical,stamp,dest)
         s.iceAt=now; reduce(self,s,51271,1,now,notify)
     end
     if id==R.hunterHit and s.spec==254 and s.mode=='pvp' and self:HasAura(s,248443,now) and s.vulnerable and dest and (s.vulnerable[dest] or 0)>now then
-        if not SeenProcPacket(s,'damagePackets',id,now,stamp,dest) then
+        if not SeenPacket(s,'damagePackets',id,now,stamp,dest) then
             for _,target in ipairs({186257,186265,109304}) do reduce(self,s,target,5,now,notify) end
         end
     end
@@ -375,10 +379,10 @@ end
 function E:Heal(s,id,now,notify,stamp,dest)
     if not R.soulHeal[id] then return end
     if s.spec==577 and self:HasAura(s,201468,now) then
-        if SeenProcPacket(s,'healPackets',id,now,stamp,dest) then return end
+        if SeenPacket(s,'healPackets',id,now,stamp,dest) then return end
         reduce(self,s,198013,5,now,notify); reduce(self,s,179057,5,now,notify)
     elseif s.spec==581 and (id==203794 or id==210042) and self:HasAura(s,218612,now) then
-        if SeenProcPacket(s,'healPackets',id,now,stamp,dest) then return end
+        if SeenPacket(s,'healPackets',id,now,stamp,dest) then return end
         reduce(self,s,203720,1,now,notify)
     end
 end

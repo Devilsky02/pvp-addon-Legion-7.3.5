@@ -177,6 +177,14 @@ function sArenaFrameMixin:FindDR(combatEvent, spellID, sourceGUID, timestamp)
     end
     if not newApplication and previous and auraRemaining <= 0 then return end
     active[key] = auraRemaining > 0 and (currTime + auraRemaining) or math.max(previous or 0, currTime)
+    -- The first CLEU application can arrive after UNIT_AURA. Its matching
+    -- visible aura is already a confirmed observation; otherwise a subsequent
+    -- disappearance without CLEU removal leaves a stale predicted end time.
+    -- Do not confirm a refresh from the potentially still-visible old aura.
+    if newApplication and not previous and auraRemaining > 0 then
+        frame.confirmedAuras = frame.confirmedAuras or {}
+        frame.confirmedAuras[key] = true
+    end
     local remaining = math.max(0, (frame.lastControlEnd or 0) - currTime)
     for _, expires in pairs(active) do remaining = math.max(remaining, expires - currTime) end
     frame.lastDRSpell = spellID
